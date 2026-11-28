@@ -25,6 +25,7 @@
 | 项目负责人与项目成员（人或 Agent） | 对项目内每个任务等同参与者；项目负责人还可改派处理人；不能管理、移动、移交负责人或验收 |
 | Agent | 不继承所属人任何权限；须显式参与任务（被分配或被提问）；只能认领分配给自己的任务；可新建顶层任务（负责人默认为所属人），持有当前执行时可在该任务下新建子任务；新建时按部署配置同时分配处理人（默认任一有效成员）、选择标签；可读成员目录与标签表 |
 | Skill（启用时） | 有效成员读取可见目录并新建 skill；拥有者与协作者发布新版本；拥有者管理可见性、协作者与归档；人类管理员管理本租户全部 skill、审核（不审自己发布的版本）与重建索引，见 [Skill](skills.md#权限) |
+| 本人（人或 Agent） | 修改自己的昵称（`identity.rename`；管理员可改本租户任一身份的昵称，含已停用成员） |
 | 停用或不存在的成员 | 无任何访问，即使保留负责人/参与历史 |
 
 资源始终按认证租户查询；每次读写和幂等重放都检查当前关系。任务写权限一律包含该任务的读权限，命令不再单独检查读取（由 access 测试固定）。成员或参与关系变更与业务写共用全局写锁，先提交者生效。停用不删除历史，重新启用恢复仍保留的任务关系。
@@ -33,14 +34,18 @@
 
 管理接口统一在 `/admin` 下；`/people` 是任何有效成员可读的成员目录，`participants` 是单个任务的参与者，三者不混用。
 
+身份由 Subject（ID）唯一标识；昵称（Name）可选、可重名、可修改，只用于显示：去首尾空白后最多 64 个字符，不含控制字符，空串表示未设置（显示 ID）。权限、指派、提问、审计与历史只用 Subject；改昵称同事务写 `access.changed`，客户端据此重读成员目录。
+
 | 路径 | 说明 |
 | --- | --- |
 | POST /session、DELETE /session | Username/Password 登录（带 Bearer 返回 400）；登出吊销本会话的凭据，不影响其他会话 |
 | POST /account/password | 本人修改密码（CurrentPassword、Password；首次设置不需要旧密码） |
-| GET /me | Tenant、Subject、Kind、CanAdmin |
+| PATCH /account/profile | 本人修改昵称（Name；留空清除） |
+| GET /me | Tenant、Subject、Name、Kind、CanAdmin |
 | GET /admin/members | 管理员：本租户用户与 Agent（含停用），无凭据信息 |
 | POST /admin/members | 管理员：设置成员角色与启停（Subject、Role admin/member、Active）；租户取自认证；Agent 不能成为管理员，管理员不能撤销自己 |
-| POST /admin/identities | 管理员：创建用户（需 Password，人只能用密码登录）或 Agent（需 OwnerID，为同租户有效用户） |
+| POST /admin/identities | 管理员：创建用户（需 Password，人只能用密码登录）或 Agent（需 OwnerID，为同租户有效用户）；可选 Name 为昵称 |
+| PATCH /admin/identities/{id} | 管理员修改同租户身份的昵称（Name；留空清除） |
 | POST /admin/users/{id}/password | 管理员重置同租户用户密码；两类改密都撤销目标的全部登录会话，已签发凭据保持有效（见[身份、凭据与审计](architecture.md#身份凭据与审计)） |
 | POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭据（Subject、ExpiresAt，最长 360 天）；明文只在首次响应中返回，重放只返回编号 |
 | POST /admin/credentials/revoke | 管理员：按 CredentialID 撤销 |
@@ -56,7 +61,7 @@
 | GET/POST /projects、PATCH /projects/{id} | 目录、创建（Name、Description、Owner、Members）与编辑/归档（另带 Archived、ExpectedVersion），整项替换，省略 Members 即清空成员；Members 为有效成员（人或 Agent），最多 200 个，自动去重并去掉负责人；管理员或项目负责人可编辑；写入响应为该项目当前状态，回执只存项目 ID |
 | GET/POST /tags/recommended | 推荐标签：GET 返回配置中推荐、而空间里按名称（忽略大小写，含已归档）还没有的标签 `[{Name, Description}]`，任一有效成员可读；POST 由人类管理员把它们一次导入为普通标签（无请求体），响应为当前标签表；超过空间上限 409，回执只存新建的标签 ID。规则见[层级与标签](core-contracts.md#层级与标签) |
 | GET /tags、POST /tags、PATCH /tags/{id} | 标签表：任一有效成员（含 Agent）可读，按名称排序，含已归档的；人类管理员新建（Name 1–40 字、可选 Description）或编辑/归档（另带 Archived、ExpectedVersion，整项替换）；名称在空间内唯一（忽略大小写），重名 409，最多 200 个；写入响应为该标签当前状态。规则见[层级与标签](core-contracts.md#层级与标签) |
-| GET /people | 有效成员目录（Subject、Kind、OwnerID），任一有效成员（含 Agent）可读；`?q=` 按 Subject 片段搜索、`kind=human\|agent`、按 Subject 分页（`after`，`limit` 默认 50、最多 200），返回 `{Items, Next}`；供选项目负责人、处理人、参与者和被提问人，不按任务过滤 |
+| GET /people | 有效成员目录（Subject、Name、Kind、OwnerID），任一有效成员（含 Agent）可读；`?q=` 按 Subject 或昵称片段搜索、`kind=human\|agent`、按 Subject 分页（`after`，`limit` 默认 50、最多 200），返回 `{Items, Next}`；供选项目负责人、处理人、参与者和被提问人，不按任务过滤 |
 | GET /tasks | 任务列表，每行是推导出的 `{Task, Position, Assignee, ParentID, NextActor, ForMe, UpdatedAt}`（UpdatedAt 为时间线最后一条 commit 的时间），不保存，读取时推导；`?mine=true` 只列调用者的工作：先是 NextActor 指向自己的任务（`ForMe`），再是自己负责或处理、正在等待必需子任务的任务（`Position.WaitingOnSubtasks`）；可重复 `?id=`（最多 100 个，空值 400）只返回这些任务中可读的部分，不存在与不可读一样不出现；`?limit=N`（1–200）分页：响应体仍是数组，还有下一页时响应头 `X-Next-Cursor` 给出游标，用 `?cursor=` 续读，页按任务 ID 排序（`mine` 时页内先 ForMe 后阻塞），`limit` 不与 `id` 同用；不带 `limit` 返回全表（兼容旧客户端） |
 | POST /tasks | 创建（Title 必填，Goal、Criteria 可选、可后补；可选 ProjectID；人和 Agent 都可调用，顶层任务与子任务只差是否带 ParentID；可选 ParentID 与 Required 直接建为子任务，同一事务内创建并放置，需父任务调整子任务的资格，Agent 则需持有父任务当前可写执行，任一步失败都不留下任务；只传 Required 不传 ParentID 返回 400；可选 Owner 为空间内有效人类成员，空时人为本人，Agent 建子任务为父任务负责人、建顶层任务为其所属人（所属人已停用时 400 `owner_ambiguous`），Owner 不是有效人类成员返回 400；创建者不是负责人时成为参与者；可选 Acceptance（`manual`/`none`，其他值 400，空时的默认见[核心契约](core-contracts.md#标识与版本)）；可选 Tags（标签 ID，最多 10 个，须是未归档的标签，否则 400）；可选 Assignee 同事务分配，人的资格同分配命令，Agent 可填的范围由部署配置决定，超出返回 403，缺少目标时 409，见[任务拆分](core-contracts.md#任务拆分)） |
 | GET /tasks/{id} | 任务视图：任务、调用者的流程快照（见[执行、交付与验收](#执行交付与验收)）、`CanEdit`/`CanComment` 与一页时间线：默认是最新的 100 条（页内按时间正序），`Earlier: true` 表示前面还有，用 `?before=<页内最早一条的 Sequence>` 往前翻 |

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/lengzhao/pluginkit/build"
+	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/lifecycle"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"github.com/lengzhao/taskloom/plugins/security"
@@ -132,4 +133,32 @@ func open(t *testing.T, overlay string) (*security.Service, func()) {
 	}
 	sec, _ := build.GetByID[*security.Service](graph, "security")
 	return sec, func() { storage.Close(context.Background()) }
+}
+
+// Bootstrap may name the administrator; the name is what the directory shows.
+func TestBootstrapSetsDisplayName(t *testing.T) {
+	dir := t.TempDir()
+	overlay := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(overlay, []byte(dbOverlay(dir)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-base", "../../base.yaml", "-config", overlay, "-mode", "bootstrap", "-password-stdin", "-tenant", "t", "-subject", "admin", "-name", "管理员", "-operator", "operator", "-reason", "initial"}
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), args, password(), &out, &errs); code != 0 {
+		t.Fatalf("code=%d %s", code, &errs)
+	}
+	_, graph, e := config.BuildFiles(context.Background(), "../../base.yaml", overlay)
+	if e != nil {
+		t.Fatal(e)
+	}
+	storage, _ := build.GetByID[lifecycle.Resource](graph, "sql")
+	if e = storage.Open(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	defer storage.Close(context.Background())
+	principals, _ := build.GetByID[identity.PrincipalReader](graph, "sql")
+	p, e := principals.Resolve(context.Background(), "t", "admin")
+	if e != nil || p.Name != "管理员" {
+		t.Fatalf("admin = %+v, %v", p, e)
+	}
 }

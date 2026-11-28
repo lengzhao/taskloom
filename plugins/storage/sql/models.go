@@ -19,6 +19,7 @@ type principalRow struct {
 	Kind    string `gorm:"size:16;not null"`
 	OwnerID string `gorm:"size:128"`
 }
+
 // principalRecord is the current principal model; principalRow stays frozen
 // for identity/001. Principals stored before identity/003 have no name.
 type principalRecord struct {

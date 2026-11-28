@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
@@ -149,5 +150,57 @@ func TestConstructionDoesNotOpenDatabase(t *testing.T) {
 	}
 	if _, err = store.New(store.Config{Driver: "unknown", DSN: "secret"}); err == nil {
 		t.Fatal("unknown driver accepted")
+	}
+}
+
+func TestPrincipalNameMigrationSearchAndRename(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "t.db"))
+	if err := s.Do(ctx, func(tx context.Context) error {
+		if err := s.CreatePrincipal(tx, identity.Principal{Tenant: "t", ID: "zs", Kind: "human", Name: "张三"}); err != nil {
+			return err
+		}
+		if err := s.CreatePrincipal(tx, identity.Principal{Tenant: "t", ID: "bot", Kind: "agent", OwnerID: "zs"}); err != nil {
+			return err
+		}
+		for _, id := range []string{"zs", "bot"} {
+			if err := s.SetMember(tx, az.Member{Tenant: "t", Subject: id, Role: "member", Active: true}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rename := func(subject, name string) error {
+		return s.Do(ctx, func(tx context.Context) error { return s.RenamePrincipal(tx, "t", subject, name) })
+	}
+	if p, err := s.Resolve(ctx, "t", "zs"); err != nil || p.Name != "张三" {
+		t.Fatalf("resolve = %+v, %v", p, err)
+	}
+	got, err := s.ListActiveMembers(ctx, "t", az.MemberQuery{Search: "张"})
+	if err != nil || len(got) != 1 || got[0].Subject != "zs" || got[0].Name != "张三" {
+		t.Fatalf("search by name = %+v, %v", got, err)
+	}
+	if got, err = s.ListActiveMembers(ctx, "t", az.MemberQuery{Search: "%"}); err != nil || len(got) != 0 {
+		t.Fatalf("literal search = %+v, %v", got, err)
+	}
+	all, err := s.ListMembers(ctx, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range all {
+		if m.Subject == "bot" && m.Name != "" {
+			t.Fatalf("unnamed agent = %+v", m)
+		}
+	}
+	if err = rename("bot", "机器人"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Resolve(ctx, "t", "bot"); p.Name != "机器人" {
+		t.Fatalf("renamed = %+v", p)
+	}
+	if err = rename("nobody", "x"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("rename missing = %v", err)
 	}
 }

@@ -14,6 +14,9 @@ type Principal struct {
 	ID      string
 	Kind    string // human or agent
 	OwnerID string // attribution only, never inherited permissions
+	// Name is an optional display name; empty shows the ID. Business facts,
+	// audit and history use ID only.
+	Name string
 	// CredentialID is set by authentication: the credential this request used.
 	// It is the only verifiable identity of a running Agent instance.
 	CredentialID string
@@ -44,6 +47,8 @@ type PrincipalReader interface {
 type Principals interface {
 	PrincipalReader
 	CreatePrincipal(ctx context.Context, value Principal) error
+	// RenamePrincipal sets the display name; fault.ErrNotFound when absent.
+	RenamePrincipal(ctx context.Context, tenant, subject, name string) error
 }
 type Credentials interface {
 	SaveCredential(ctx context.Context, value Credential) error

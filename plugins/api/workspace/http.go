@@ -96,6 +96,12 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	switch {
+	// Checked first: the {id} may itself contain "/" and end like another route.
+	case r.Method == http.MethodPatch && strings.Contains(path, "/admin/identities/"):
+		result, err = m.administration(w, r, token)
+		if err == errDecoded {
+			return
+		}
 	case strings.HasSuffix(path, "/space"):
 		if r.Method == "GET" {
 			result, err = m.d.Catalog.Space(ctx, token)

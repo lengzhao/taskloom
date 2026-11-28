@@ -234,6 +234,12 @@ func TestProfileAndAdminRenameRoutes(t *testing.T) {
 	must(request(user.Secret, "PATCH", "/account/profile", "unknown", map[string]any{"Name": "x", "Subject": "admin"}), 400)
 	must(request(user.Secret, "PATCH", "/admin/identities/admin", "member-renames-admin", map[string]any{"Name": "x"}), 403)
 	must(request(admin.Secret, "PATCH", "/admin/identities/user", "admin-renames", map[string]any{"Name": "阿明"}), 200)
+	// An ID containing "/" travels escaped and must still reach the rename.
+	must(request(admin.Secret, "POST", "/admin/identities", "create-slash", map[string]any{"Subject": "ops/space", "Kind": "agent", "OwnerID": "user"}), 200)
+	must(request(admin.Secret, "PATCH", "/admin/identities/ops%2Fspace", "rename-slash", map[string]any{"Name": "运维"}), 200)
+	if members = request(admin.Secret, "GET", "/admin/members", "", nil); !bytes.Contains(members.Body.Bytes(), []byte(`"Name":"运维"`)) {
+		t.Fatal("slash id rename", members.Body.String())
+	}
 	if me = request(user.Secret, "GET", "/me", "", nil); !bytes.Contains(me.Body.Bytes(), []byte(`"Name":"阿明"`)) {
 		t.Fatal("admin rename", me.Body.String())
 	}

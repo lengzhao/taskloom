@@ -44,7 +44,16 @@ func (s *Store) RenamePrincipal(ctx context.Context, tenant, subject, name strin
 		if r.Error != nil {
 			return r.Error
 		}
-		if r.RowsAffected != 1 {
+		if r.RowsAffected == 1 {
+			return nil
+		}
+		// MySQL reports changed, not matched, rows: an unchanged name affects
+		// none, so tell "same name" apart from "no such principal".
+		var n int64
+		if e := db.Model(&principalRecord{}).Where("row_key = ?", key(tenant, subject)).Count(&n).Error; e != nil {
+			return e
+		}
+		if n != 1 {
 			return fault.ErrNotFound
 		}
 		return nil

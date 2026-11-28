@@ -200,6 +200,9 @@ func TestPrincipalNameMigrationSearchAndRename(t *testing.T) {
 	if p, _ := s.Resolve(ctx, "t", "bot"); p.Name != "机器人" {
 		t.Fatalf("renamed = %+v", p)
 	}
+	if err = rename("bot", "机器人"); err != nil {
+		t.Fatalf("unchanged name: %v", err)
+	}
 	if err = rename("nobody", "x"); !errors.Is(err, fault.ErrNotFound) {
 		t.Fatalf("rename missing = %v", err)
 	}

@@ -154,7 +154,7 @@ ul.attachments.chosen li { margin: 2px 0 }
 <body>
 <header>
   <h1>Taskloom <span>/</span> 工作台</h1>
-  <div class="actions" style="margin:0"><button id="desktop-notify" hidden>开启桌面通知</button><button id="account-password" hidden>修改密码</button><button id="logout" hidden>退出</button></div>
+  <div class="actions" style="margin:0"><button id="desktop-notify" hidden>开启桌面通知</button><button id="account-name" hidden>修改昵称</button><button id="account-password" hidden>修改密码</button><button id="logout" hidden>退出</button></div>
 </header>
 <div id="notice" role="status" aria-live="polite"></div>
 
@@ -377,7 +377,7 @@ function pill(s) { return el('span', s.text, 'pill ' + s.cls) }
 let viewer = null;
 function showLogin() {
   viewer = null; retryKeys.clear();
-  $('account-password').hidden=true;
+  $('account-password').hidden=true;$('account-name').hidden=true;
   $('password-dialog').close();$('change-password').reset();
   $('project-dialog').close();$('catalog-content').replaceChildren();projectID='';
   $('members-dialog').close();
@@ -390,13 +390,14 @@ function showLogin() {
 }
 async function start() {
   viewer = await api('/me');
-  $('viewer-name').textContent=viewer.Subject;
-  $('account-password').hidden=false;
+  showViewer();
+  $('account-password').hidden=false;$('account-name').hidden=false;
   const p = await api('/changes');
   cursor = p.Cursor;
   // Open on "待我处理" only when something is actually waiting.
   view = (await allTasks('&mine=true')).length ? 'mine' : 'all';
-  await Promise.all([list(), directory(), probeSkills()]);
+  await directory();
+  await Promise.all([list(), probeSkills()]);
   $('work').hidden = false; $('login').hidden = true; $('logout').hidden = false;
   $('desktop-notify').hidden = !('Notification' in window) || Notification.permission !== 'default';
   // A shared link opens one task directly: /v1/app?task=<ID>.
@@ -501,7 +502,7 @@ function projectOptions(select,filter=false,current=''){
  const none=el('option','未归属项目');none.value=filter?'none':'';select.append(none);
  for(const p of projects.filter(p=>filter||!p.Archived||p.ID===current)){const o=el('option',p.Name+(p.Archived?'（已归档）':''));o.value=p.ID;select.append(o)}
 }
-const memberText=p=>'成员 '+((p.Members||[]).join('、')||'无');
+const memberText=p=>'成员 '+((p.Members||[]).map(who).join('、')||'无');
 function counts(id){const ts=taskCache.filter(d=>d.Task.ProjectID===id);const done=ts.filter(d=>d.Position.Status==='completed').length;const cancelled=ts.filter(d=>d.Position.Status==='cancelled').length;return `可见任务 ${ts.length} · 完成 ${done} · 未完成 ${ts.length-done-cancelled} · 取消 ${cancelled}`}
 function renderBrowse(){
  const root=$('catalog-content');root.replaceChildren();$('task-area').hidden=view==='projects'||view==='space'||view==='skills'||view==='goals';
@@ -530,14 +531,14 @@ function renderBrowse(){
   const grid=h('div','project-grid');root.append(grid);
   for(const p of projects.filter(p=>showArchived||!p.Archived)){
    const card=button('',async()=>{view='project';projectID=p.ID;selected='';await list() },'project-card');
-   card.append(el('strong',p.Name+(p.Archived?' · 已归档':'')),el('p',p.Description||'尚未填写项目说明','muted small'),el('p','负责人 '+p.Owner+' · '+memberText(p),'small'),el('p',counts(p.ID),'small'));grid.append(card)
+   card.append(el('strong',p.Name+(p.Archived?' · 已归档':'')),el('p',p.Description||'尚未填写项目说明','muted small'),el('p','负责人 '+who(p.Owner)+' · '+memberText(p),'small'),el('p',counts(p.ID),'small'));grid.append(card)
   }
   if(!grid.children.length)grid.append(el('p','还没有项目。你也可以直接在“全部任务”中创建任务。','empty'));
   return;
  }
  if(view==='project'){
   const p=projects.find(p=>p.ID===projectID);if(!p){view='projects';renderBrowse();return}
-  $('page-title').textContent=p.Name;root.append(el('p',p.Description||'尚未填写项目说明','muted'),el('p','负责人 '+p.Owner+' · '+memberText(p)+' · '+counts(p.ID),'small'));
+  $('page-title').textContent=p.Name;root.append(el('p',p.Description||'尚未填写项目说明','muted'),el('p','负责人 '+who(p.Owner)+' · '+memberText(p)+' · '+counts(p.ID),'small'));
   const actions=h('div','actions',button('← 所有项目',async()=>{view='projects';projectID='';await list()}));root.append(actions);
   if(viewer.CanAdmin||p.Owner===viewer.Subject){
    actions.append(button('编辑项目',()=>openProject(p)),button(p.Archived?'恢复项目':'归档项目',()=>confirmThen(p.Archived?'恢复后可以向项目添加任务。继续？':'归档后不能新增或移入任务，已有任务及历史保留。继续？',async()=>{await api('/projects/'+p.ID,'PATCH',{Name:p.Name,Description:p.Description,Owner:p.Owner,Members:p.Members||[],Archived:!p.Archived,ExpectedVersion:p.Version});await list()})))
@@ -551,7 +552,7 @@ let showArchived=false;
 // so filtering needs no extra request; "me" is always first.
 function peopleFilters(){
  const fill=(id,all,mine,names,extra=[])=>{const sel=$(id),prev=sel.value;sel.replaceChildren();
-  for(const [v,t] of [['',all],['me',mine],...extra,...[...names].filter(n=>n&&n!==viewer.Subject).sort().map(n=>[n,n])]){const o=el('option',t);o.value=v;sel.append(o)}
+  for(const [v,t] of [['',all],['me',mine],...extra,...[...names].filter(n=>n&&n!==viewer.Subject).sort().map(n=>[n,who(n)])]){const o=el('option',t);o.value=v;sel.append(o)}
   sel.value=[...sel.options].some(o=>o.value===prev)?prev:''};
  fill('owner-filter','全部负责人','我负责的',new Set(taskCache.map(d=>d.Task.Owner)));
  fill('assignee-filter','全部处理人','我处理的',new Set([...overview.values()].map(o=>o.Assignee)),[['none','未分配']]);
@@ -599,7 +600,7 @@ function renderGoals(root){
   const forMe=[g,...all].filter(d=>inboxIDs.has(d.Task.ID));
   const pct=live.length?Math.round(done.length*100/live.length):0;
   const card=h('div','panel goal-card');
-  const head=h('div','head',h('div',null,button(g.Task.Title,open(g.Task.ID),'link'),h('div','meta muted small',el('span','负责人 '+g.Task.Owner),el('span',projects.find(p=>p.ID===g.Task.ProjectID)?.Name||'未归属项目'),...tagPills(g.Task.Tags))),pill(stateOf(g.Position,overview.get(g.Task.ID)?.Assignee)));
+  const head=h('div','head',h('div',null,button(g.Task.Title,open(g.Task.ID),'link'),h('div','meta muted small',el('span','负责人 '+who(g.Task.Owner)),el('span',projects.find(p=>p.ID===g.Task.ProjectID)?.Name||'未归属项目'),...tagPills(g.Task.Tags))),pill(stateOf(g.Position,overview.get(g.Task.ID)?.Assignee)));
   const bar=h('div','progress');const fill=el('span');fill.style.width=pct+'%';bar.append(fill);
   const facts=[`子任务完成 ${done.length}/${live.length}`,auto.length?`其中免验收自动完成 ${auto.length}`:null,unassigned.length?`待分配 ${unassigned.length}`:null,all.length-live.length?`已取消 ${all.length-live.length}`:null].filter(Boolean).join(' · ');
   card.append(head,bar,el('p',facts,'small'));
@@ -652,7 +653,7 @@ function renderTasks(){
   const project=projects.find(p=>p.ID===d.Task.ProjectID);
   const state=stateOf(d.Position,o.Assignee);
   // Only the exception is named in the list; the detail names either mode.
-  const facts=[project?.Name||'未归属项目','处理人 '+(o.Assignee||'—'),d.Position.Acceptance==='none'?'免验收':null,o.UpdatedAt?'最近动态 '+ago(o.UpdatedAt):null].filter(Boolean).join(' · ');
+  const facts=[project?.Name||'未归属项目','处理人 '+(who(o.Assignee)||'—'),d.Position.Acceptance==='none'?'免验收':null,o.UpdatedAt?'最近动态 '+ago(o.UpdatedAt):null].filter(Boolean).join(' · ');
   b.append(el('strong',d.Task.Title),h('span','meta',levelOf(d,kids)==='goal'?el('span','目标','pill goal'):null,pill(state),d.Position.WaitingOnSubtasks?el('span','阻塞：等待子任务','pill blocked'):null,inboxIDs.has(d.Task.ID)?el('span','等你：'+ACTOR_LABEL[inboxMap.get(d.Task.ID)],'pill mine'):null,freshIDs.has(d.Task.ID)?el('span','新','pill mine'):null),
    el('p',facts,'muted small'));
   if(titles.has(o.ParentID))b.append(el('p','属于「'+titles.get(o.ParentID)+'」','muted small'));
@@ -663,9 +664,9 @@ function renderTasks(){
 }
 async function openProject(p=null){
  editingProject=p;const people=await directory();$('project-form').reset();$('project-notice').textContent='';$('project-title').textContent=p?'编辑项目':'新建项目';$('project-name').value=p?.Name||'';$('project-description').value=p?.Description||'';
- const owner=$('project-owner');owner.replaceChildren();for(const m of people.filter(m=>m.Kind==='human')){const o=el('option',m.Subject);o.value=m.Subject;owner.append(o)}owner.value=p?.Owner||viewer.Subject;
+ const owner=$('project-owner');owner.replaceChildren();for(const m of people.filter(m=>m.Kind==='human')){const o=el('option',memberLabel(m));o.value=m.Subject;owner.append(o)}owner.value=p?.Owner||viewer.Subject;
  const box=$('project-members');box.replaceChildren();const current=new Set(p?.Members||[]);
- for(const m of people){const c=el('input');c.type='checkbox';c.value=m.Subject;c.checked=current.has(m.Subject);c.style.width='auto';const l=el('label','',null);l.style.display='inline-flex';l.style.gap='4px';l.style.marginRight='14px';l.append(c,document.createTextNode(m.Subject+(m.Kind==='agent'?' · Agent':'')));box.append(l)}
+ for(const m of people){const c=el('input');c.type='checkbox';c.value=m.Subject;c.checked=current.has(m.Subject);c.style.width='auto';const l=el('label','',null);l.style.display='inline-flex';l.style.gap='4px';l.style.marginRight='14px';l.append(c,document.createTextNode(memberLabel(m)+(m.Kind==='agent'?' · Agent':'')));box.append(l)}
  // The owner already belongs to the project, so their own box is hidden (and
  // left out on save); a tick survives switching the owner back and forth.
  const sync=()=>{for(const c of box.querySelectorAll('input'))c.parentElement.hidden=c.value===owner.value};
@@ -706,7 +707,7 @@ async function renderSkills(root) {
       const card = h('div', 'panel skill-card');
       card.append(h('div', 'meta', el('strong', c.Name + ' · v' + c.Release.Version), el('span', TRUST_LABEL[c.Trust] || c.Trust, 'pill ' + (c.Trust === 'approved' ? 'done' : c.Trust === 'rejected' ? 'stopped' : 'mine'))),
         el('p', c.Release.Description || '（无描述）', 'muted small'),
-        el('p', '拥有者 ' + c.Owner + ' · 发布者 ' + c.Release.Publisher + ' · ' + (c.Visibility === 'tenant' ? '空间内可见' : '仅拥有者与协作者可见') + ' · ' + time(c.Release.CreatedAt), 'small'));
+        el('p', '拥有者 ' + who(c.Owner) + ' · 发布者 ' + who(c.Release.Publisher) + ' · ' + (c.Visibility === 'tenant' ? '空间内可见' : '仅拥有者与协作者可见') + ' · ' + time(c.Release.CreatedAt), 'small'));
       const actions = h('div', 'actions');
       const dl = el('a', '下载 zip'); dl.href = prefix + '/skills/releases/' + encodeURIComponent(c.Release.Ref) + '/artifact'; actions.append(dl);
       if (viewer.CanAdmin && viewer.Kind !== 'agent' && c.Release.Publisher !== viewer.Subject) {
@@ -805,7 +806,7 @@ function renderHead(ctx) {
   const { d } = ctx;
   const p = projects.find(p => p.ID === d.Task.ProjectID);
   const mode = ACCEPTANCE_LABEL[ctx.w.Position.Acceptance];
-  const meta = h('div', 'meta muted small', el('span', '负责人 ' + d.Task.Owner), el('span', '项目 ' + (p?.Name || '未归属')), mode ? el('span', mode) : null);
+  const meta = h('div', 'meta muted small', el('span', '负责人 ' + who(d.Task.Owner)), el('span', '项目 ' + (p?.Name || '未归属')), mode ? el('span', mode) : null);
   const panel = h('div', 'panel', h('div', 'head', h('div', null, el('h2', d.Task.Title), meta)));
   if (d.Task.Tags?.length) panel.append(h('div', 'meta', ...tagPills(d.Task.Tags)));
   // Tags only classify; the owner or an administrator (who may edit) changes them.
@@ -898,7 +899,7 @@ function renderQuestions(ctx, panel) {
     const canAnswer = q.Addressee === viewer.Subject;
     mine = mine || canAnswer;
     const box = h('div', 'result',
-      el('div', q.Asker + ' 问 ' + (q.Addressee === ctx.d.Task.Owner ? '负责人 ' : '') + q.Addressee + ' · ' + time(q.AskedAt), 'muted small'),
+      el('div', who(q.Asker) + ' 问 ' + (q.Addressee === ctx.d.Task.Owner ? '负责人 ' : '') + who(q.Addressee) + ' · ' + time(q.AskedAt), 'muted small'),
       el('p', q.Body));
     if (canAnswer) {
       const body = textarea('Body', true, '回答后处理人可在任务中查看');
@@ -924,7 +925,7 @@ function memberSelect(members, placeholder) {
   const empty = el('option', placeholder); empty.value = ''; empty.disabled = true; empty.selected = true;
   select.append(empty);
   for (const m of members) {
-    const option = el('option', m.Subject + (m.Kind === 'agent' ? ' · Agent' + (m.OwnerID ? ' · 所属人：' + m.OwnerID : '') : ' · 用户'));
+    const option = el('option', memberLabel(m) + (m.Kind === 'agent' ? ' · Agent' + (m.OwnerID ? ' · 所属人：' + who(m.OwnerID) : '') : ' · 用户'));
     option.value = m.Subject;
     select.append(option);
   }
@@ -943,6 +944,18 @@ function assignForm(ctx, text) {
 
 // The member directory pages by subject; selectors here take the first page of 200.
 async function directory() { return people ||= (await api('/people?limit=200')).Items }
+// who shows a member's display name; IDs missing from the active directory
+// (inactive members) or without a name show as the ID itself.
+function who(s) { const m = s && (people || []).find(m => m.Subject === s); return m && m.Name ? m.Name : s }
+// memberLabel is a selector option's text: name and ID together.
+function memberLabel(m) { return m.Name ? m.Name + '（' + m.Subject + '）' : m.Subject }
+function showViewer() { const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject }
+async function renameSelf() {
+  const name = prompt('昵称（最多 64 个字符，留空则显示 ID）', viewer.Name || '');
+  if (name === null) return;
+  await api('/account/profile', 'PATCH', { Name: name });
+  viewer = await api('/me'); showViewer(); people = null; await directory(); await list();
+}
 
 // Creation choices shared by the task and subtask forms. Empty acceptance
 // keeps the deployment default; an empty assignee leaves the task to assign later.
@@ -954,7 +967,7 @@ function assigneeOptions(select, members) {
   const prev = select.value;
   select.replaceChildren();
   const none = el('option', '暂不分配'); none.value = ''; select.append(none);
-  for (const m of members) { const o = el('option', m.Subject + (m.Kind === 'agent' ? ' · Agent' : ' · 用户')); o.value = m.Subject; select.append(o) }
+  for (const m of members) { const o = el('option', memberLabel(m) + (m.Kind === 'agent' ? ' · Agent' : ' · 用户')); o.value = m.Subject; select.append(o) }
   select.value = members.some(m => m.Subject === prev) ? prev : '';
 }
 // The server rejects assigning work without a goal; say so before sending.
@@ -1125,7 +1138,7 @@ function renderTimeline({ d, w, path, files, more }, commits) {
   if (!commits.length) ul.append(el('p', '暂无记录', 'muted'));
   for (const c of commits) {
     const li = h('li', c.Kind === 'result' ? 'result' : '',
-      el('div', (KIND_LABEL[c.Kind] || c.Kind) + ' · ' + c.Author + ' · ' + time(c.CreatedAt), 'who'),
+      el('div', (KIND_LABEL[c.Kind] || c.Kind) + ' · ' + who(c.Author) + ' · ' + time(c.CreatedAt), 'who'),
       (c.Kind === 'answer' || c.Kind === 'question.closed') && byID.has(c.RefID) ? el('div', (c.Kind === 'answer' ? '回答：' : '关闭的问题：') + byID.get(c.RefID).Body, 'muted small') : null,
       c.Kind === 'result' ? (c.Body ? folded(c.Body) : null) : c.Body || c.Kind !== 'comment' ? el('p', c.Kind === 'plan.changed' ? planText(c, d, w) : c.Kind === 'task.basis' ? basisText(c) : c.Kind === 'task.owner' ? ownerText(c) : c.Body) : null,
       attachmentsView(c, files, path),
@@ -1228,7 +1241,7 @@ function renderExecution(ctx) {
   const { w, ex } = ctx;
   const dl = el('dl', undefined, 'kv');
   const add = (k, v) => dl.append(el('dt', k), el('dd', v));
-  add('处理人', w.Assignee || '待分配');
+  add('处理人', who(w.Assignee) || '待分配');
   if (ex) {
     add('状态', execLabel(ex, w.Position) + (ex.CredentialID ? '' : ' · 人工处理'));
     if (ex.ProgressAt && !ex.ProgressAt.startsWith('0001')) add('最近进展', ago(ex.ProgressAt) + '（' + time(ex.ProgressAt) + '）');
@@ -1245,11 +1258,11 @@ function renderAsk(ctx) {
   const { d, w, active, candidates, send } = ctx;
   if (!active) return null;
   const to = el('select');
-  if (d.Task.Owner !== viewer.Subject) { const o = el('option', '负责人 ' + d.Task.Owner); o.value = ''; to.append(o); }
+  if (d.Task.Owner !== viewer.Subject) { const o = el('option', '负责人 ' + who(d.Task.Owner)); o.value = ''; to.append(o); }
   const joined = new Set(w.Participants || []);
   for (const m of candidates || []) {
     if (m.Subject === viewer.Subject || m.Subject === d.Task.Owner) continue;
-    const o = el('option', m.Subject + (m.Kind === 'agent' ? ' · Agent' : ' · 用户') + (joined.has(m.Subject) ? ' · 参与者' : '')); o.value = m.Subject; to.append(o);
+    const o = el('option', memberLabel(m) + (m.Kind === 'agent' ? ' · Agent' : ' · 用户') + (joined.has(m.Subject) ? ' · 参与者' : '')); o.value = m.Subject; to.append(o);
   }
   if (!to.children.length) return null;
   const body = textarea('Body', true, '说明问题、为什么卡住、需要对方做什么');
@@ -1271,7 +1284,7 @@ function renderParticipants({ d, w, path, candidates }) {
   };
   const ul = el('ul', undefined, 'timeline');
   for (const s of current) {
-    const li = h('li', null, el('span', s));
+    const span = el('span', who(s)); span.title = s; const li = h('li', null, span);
     if (d.CanEdit) li.append(' ', button('移出', () => confirmThen('移出后不能再向对方提问。继续？', set(s, false)), 'link'));
     ul.append(li);
   }
@@ -1319,28 +1332,34 @@ async function openMembers(preselect = '') {
   for (const m of members) {
     const actions = h('div', 'actions');
     if(m.Kind==='human') actions.append(button('设置 / 重置密码',()=>openPassword(m.Subject)));
+    actions.append(button('改昵称', async () => {
+      const name = prompt('「' + m.Subject + '」的昵称（最多 64 个字符，留空则显示 ID）', m.Name || '');
+      if (name === null) return;
+      await api('/admin/identities/' + encodeURIComponent(m.Subject), 'PATCH', { Name: name }); people = null; await openMembers();
+    }));
     if (m.Active) actions.append(button('签发凭据', () => { subject.value = m.Subject; credentialForm.scrollIntoView({block:'center'}); }));
     if (m.Subject !== viewer.Subject) actions.append(button(m.Active ? '停用' : '启用', () => confirmThen(
       m.Active ? '停用后，该成员将不能访问和处理任务。继续？' : '启用后将恢复仍保留的任务关系。继续？',
       async () => { await api('/admin/members', 'POST', {Subject:m.Subject,Role:m.Role,Active:!m.Active}); await openMembers(); }), m.Active ? 'danger' : ''));
-    directory.append(h('article', 'member-row', h('div', null, el('strong',m.Subject),
+    directory.append(h('article', 'member-row', h('div', null, el('strong',memberLabel(m)),
       el('p',(m.Kind === 'agent' ? 'Agent · 所属人：'+m.OwnerID : '用户')+' · '+(m.Role === 'admin' ? '管理员' : '成员')+' · '+(m.Active ? '已启用' : '已停用'),'muted small')),actions));
   }
   root.append(directory);
   const kind=el('select');
   for (const [value,text] of [['human','用户'],['agent','Agent']]) {const o=el('option',text);o.value=value;kind.append(o)}
   const id=el('input');id.required=true;id.maxLength=128;id.placeholder='例如 zhangsan 或 assistant-1';
+  const displayName=el('input');displayName.maxLength=64;displayName.placeholder='可选，例如 张三；留空则显示标识';
   const initialPassword=el('input');initialPassword.type='password';initialPassword.autocomplete='new-password';initialPassword.minLength=8;initialPassword.maxLength=128;initialPassword.placeholder='8–128 位';
   const passwordField=field('初始密码',initialPassword);
   const owner=memberSelect(members.filter(m=>m.Kind==='human' && m.Active),'请选择所属用户');
   const ownerField=field('Agent 所属用户',owner);
   function chooseKind(){ownerField.hidden=kind.value!=='agent';owner.required=kind.value==='agent';passwordField.hidden=kind.value!=='human';initialPassword.required=kind.value==='human';if(kind.value==='agent')initialPassword.value=''}
   kind.onchange=chooseKind;chooseKind();
-  const create=h('form',null,el('h3','添加用户或 Agent'),field('成员类型',kind),field('用户名 / Agent 标识',id),passwordField,ownerField,
+  const create=h('form',null,el('h3','添加用户或 Agent'),field('成员类型',kind),field('用户名 / Agent 标识',id),field('昵称',displayName),passwordField,ownerField,
     el('p','用户创建后即可用用户名和密码登录，也可签发凭据供脚本或工具调用 API；Agent 添加后签发接入凭据。','muted small'),h('div','actions',el('button','添加成员','primary')));
   create.onsubmit=handle(async()=>{
     const subjectID=id.value.trim();
-    await api('/admin/identities','POST',{Subject:subjectID,Kind:kind.value,OwnerID:kind.value==='agent'?owner.value:'',Password:kind.value==='human'?initialPassword.value:''});
+    await api('/admin/identities','POST',{Subject:subjectID,Kind:kind.value,OwnerID:kind.value==='agent'?owner.value:'',Password:kind.value==='human'?initialPassword.value:'',Name:displayName.value});
     const human=kind.value==='human';
     await openMembers(human?'':subjectID);
     notice(human?'用户已创建，可用用户名和密码登录。':'Agent 已添加，请签发接入凭据。');
@@ -1406,6 +1425,7 @@ function openPassword(target=null){
   if(!$('password-dialog').open)$('password-dialog').showModal();
 }
 $('account-password').onclick=()=>openPassword();
+$('account-name').onclick=handle(renameSelf);
 $('password-close').onclick=()=>{$('change-password').reset();$('password-dialog').close()};
 $('password-dialog').addEventListener('close',()=>{$('change-password').reset()});
 $('password-dialog').addEventListener('cancel',()=>{$('change-password').reset()});
@@ -1469,7 +1489,7 @@ setInterval(async () => {
     if (due && !editing && !document.querySelector('dialog[open]')) {
       const all = pendingRefresh || pendingIDs.size > 100, open = selected && (pendingRefresh || pendingIDs.has(selected));
       if (pendingRefresh) people = null;
-      if (all) await Promise.all([list(), directory()]); else await refresh([...pendingIDs]);
+      if (all) { await directory(); await list(); } else await refresh([...pendingIDs]);
       if (open && selected) await show();
       pendingRefresh = false; pendingIDs.clear();
     } else if (due && editing) notice('任务有新变化，已保留你的输入；完成编辑后刷新。');
@@ -1479,7 +1499,7 @@ setInterval(async () => {
     if (e.code === 'resync_required') {
       try {
         cursor = (await api('/changes')).Cursor; people = null; pendingRefresh = false; pendingIDs.clear();
-        await Promise.all([list(), directory()]);
+        await directory(); await list();
         if (selected) await show();
         notice('已重新同步任务列表');
       } catch (e2) { cursor = ''; notice(e2.message + '；请刷新同步。') }

@@ -97,8 +97,8 @@ type Commands interface {
 	SetTags(ctx context.Context, credential, idempotencyKey string, value TagChange) error
 }
 type Viewer struct {
-	Tenant, Subject, Kind string
-	CanAdmin              bool
+	Tenant, Subject, Name, Kind string
+	CanAdmin                    bool
 }
 
 // PeoplePage is one page of the member directory; Next, when set, is the

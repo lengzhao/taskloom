@@ -75,12 +75,13 @@
 
 1. 登录页通过 `GET /v1/session/providers`（无需登录）取得 `[{ID, Label}]`，为每个来源显示一个“用 Label 登录”按钮，指向 `GET /v1/session/oauth/{id}`。没有配置来源时返回空数组，不显示按钮。
 2. 发起授权 `GET /v1/session/oauth/{id}`：
-   - 生成随机 `state` 和 PKCE `code_verifier`；
-   - 二者写入一个短期 Cookie：10 分钟，HttpOnly，SameSite=Lax，作用路径限于 `/v1/session/oauth/`。用 Lax 是因为回调是从外部站点跳回来的，Strict Cookie 不会被带上。
+   - 只生成一个随机 PKCE `code_verifier`，`state` 取 `base64url(sha256(verifier))`，与 S256 的 `code_challenge` 是同一个值；
+   - verifier 写入一个短期 Cookie：10 分钟，HttpOnly，SameSite=Lax，作用路径限于 `/v1/session/oauth/`。用 Lax 是因为回调是从外部站点跳回来的，Strict Cookie 不会被带上。
    - 302 到 `authURL`，参数为 `response_type=code`、`client_id`、`redirect_uri`、`scope`（空格分隔）、`state`、`code_challenge`（S256）、`code_challenge_method=S256`。
    - 未知的 `{id}` 返回 404。
 3. 回调 `GET /v1/session/oauth/{id}/callback?code&state`：
-   - 比对 Cookie 中的 state（一次性，无论成败都清除）。不匹配、缺失、带 `error` 参数时都视为失败。
+   - 由 Cookie 中的 verifier 重新算出 state，与回调参数比较。Cookie 一次性使用，无论成败都清除。不匹配、缺失、带 `error` 参数时都视为失败。
+   - state 本来就出现在地址栏里，verifier 不离开 Cookie 和 token 请求，因此只存一个值不降低安全性（设计者决定）。
 4. **事务外**换取 token：
    - 向 `tokenURL` 发表单 POST：`grant_type=authorization_code`、`code`、`redirect_uri`、`client_id`、`client_secret`、`code_verifier`；
    - 从 JSON 响应顶层取 `access_token`，非 2xx 或没有 access_token 即失败；
@@ -89,7 +90,7 @@
    - token 只存在于这次请求的内存中，不落库、不记日志。
 5. 按配置从用户信息中取值（见下文“字段映射”）：
    - `require` 中的每一项都必须相等；
-   - `subject` 必须是非空字符串或整数。
+   - `subject` 必须是非空字符串。
    - 任一项不满足即失败。
 6. 调用 `ExternalLogin`（见下文），在一个事务内完成解析或开通、成员检查、签发会话和审计。
 7. 回调成功后：
@@ -107,12 +108,13 @@
 ### 字段映射
 
 - `subject`、`name` 和 `require` 的键都是用户信息 JSON 中的点路径，例如 `data.user_id`。只支持对象字段逐级访问，不支持数组下标、通配或表达式。
-- `require` 的值一律是字符串。比较时，JSON 字符串原样比较，布尔值和数字转成文本后比较，例如 `true`、`123`。缺失或为 null 视为不满足。
+- `require` 的值一律是字符串。比较时，JSON 字符串原样比较，布尔值转成 `true`/`false` 后比较（Google 的 `email_verified` 是布尔值）；数字、对象、数组、缺失或 null 都视为不满足。
 - `name` 可选：取不到值或校验不通过（`domain/security.ValidName`）时不设昵称，不影响登录。
 
 ### 身份映射与来源区分（不建绑定表、不存来源字段）
 
-- subject 值转成文本后，派生出的完整 Subject 须满足现有主体 ID 的长度和字符要求（与密码账号相同的存储上限），不满足即失败。数字按整数原样转写，不经浮点数（解码时使用 `json.Number`）。
+- subject 只接受字符串：飞书的 `user_id` 和 Google 的 `sub` 都是字符串，不为尚不存在的来源支持数字（设计者决定）。
+- 派生出的完整 Subject 是否满足主体 ID 的长度和字符要求，只由 `ExternalLogin` 判断；OAuth 模块不重复检查，被拒即按登录失败处理。
 - Subject 是确定性派生的：`<来源 id>:<subject 值>`，例如 `lark:ou_123`。同一外部账号每次都得到同一个 Subject，所以不需要“外部账号 → 主体”的绑定表。
 - 来源 `id` 须匹配 `^[a-z][a-z0-9-]{0,31}$`，且在配置中唯一。改名等于换了一批身份，部署者需自行负责。
 - **新规则：密码账号的 ID 不能含 `:`。**
@@ -139,6 +141,7 @@
 - 已有主体登录时**不**更新昵称，昵称由本人或管理员修改。
 - 不走 `command.Run`：登录不是客户端幂等命令，与密码 `Login` 一致。
 - 并发首次登录依靠主体唯一约束：发生冲突后重读主体再签发，结果只开通一次。
+- 审计不另记来源：来源可从 Subject 前缀推导。
 - 首次开通写一条 `access.changed` 事件，使已打开的工作台重读成员目录。
 
 ### 模块与配置
@@ -174,11 +177,9 @@
   - `id` 合法且唯一。
 - 不强制要求配置 `require`：一个提供方本来就只服务一家企业时（例如飞书企业自建应用），这层检查是第二道防线，不是唯一防线。但示例和文档要明确推荐配置。
 - 新增 `examples/login/oauth.config.yaml`，作为能真实构建的覆盖示例（`examples/flows/` 只放流程示例，见 AGENTS.md），内容为上面的飞书配置。文档另给一个 Google 片段：`subject: sub`、`name: name`、`require: {hd: example.com, email_verified: "true"}`，`userinfoURL` 为 `https://openidconnect.googleapis.com/v1/userinfo`，scope 为 `openid email profile`。
-- 限流（设计者决定）：发起和回调两个端点合计，按 IP 每分钟 200 次。
-  - 这与密码登录中“每个 IP”那一层的数值相同。密码登录另有“每个 IP + 用户名 20 次”一层，外部登录没有用户名，所以只用这一层。
-  - 不用 20 次：部署在反向代理后面时，所有人共用一个地址，20 次会变成全公司每分钟约 10 次登录。
-  - 实现位置见 `plugins/api/workspace/authentication.go` 的 `admitLogin`，复用还是抽出由实现者定。
-  - 不在本设计内引入“信任代理头”。
+- 不限流（用户 2026-11-29 决定）：
+  - 密码登录限流是为了防止猜密码；外部登录没有可猜的东西，因为授权码由外部来源签发，state 绑定在发起者自己的 Cookie 上。
+  - 伪造回调最多换来一次被外部来源拒绝的换 token 请求，外部来源自有限流。
 
 ### 前端
 
@@ -200,7 +201,7 @@
   - state 缺失、不匹配，或回调带 `error`；
   - PKCE `code_verifier` 被正确发送；
   - `require` 不满足（不同的 tenant_key）、字段缺失或为 null；
-  - 非字符串值的比较（布尔值、数字）；
+  - 布尔值的比较，以及数字 subject 被拒；
   - subject 缺失；
   - 首次开通：human、member、Active、昵称来自 `name`、写 `access.changed`；
   - 再次登录得到同一 Subject，且不覆盖已修改的昵称；

@@ -20,13 +20,14 @@
 - `Recover` 遇到含 `:` 的主体：重新启用并设为 admin，撤销凭据，写审计 `identity.recover`，**不设密码**，忽略密码参数。
 - 事务外调用外部服务。token、code、client secret、用户信息原文都不落库，也不进日志或审计。
 - 授权请求始终带 PKCE S256；换 token 用表单提交（client_secret_post），从 JSON 顶层取 `access_token`；用户信息带 `Authorization: Bearer` 请求。
-- 字段映射只支持点路径。`require` 的值一律是字符串：JSON 字符串原样比较，布尔值和数字转成文本后比较，缺失或 null 视为不满足。数字 subject 用 `json.Number`，只接受整数。
+- 字段映射只支持点路径。`require` 的值一律是字符串：JSON 字符串原样比较，布尔值转成 `true`/`false` 后比较，其他类型、缺失或 null 都视为不满足。subject 只接受非空字符串。
 - 外部 `name` 只作为首次开通时的初始昵称：用 `domain/security.ValidName` 校验，不合法就置空；已有主体登录时不更新昵称。
 - 首次开通：human、`member`、Active，审计 `identity.create` 加 `identity.login`，写 `access.changed` 事件。
 - 已存在但不是 human、或成员已停用时拒绝，不自动重新启用。
-- state Cookie 有效 10 分钟，HttpOnly、SameSite=Lax、一次性；回调成功后返回 HTML 中转页，不用 302。会话 Cookie 与密码登录完全一致。
+- 只生成一个随机 verifier，`state = code_challenge = base64url(sha256(verifier))`；verifier 存在 Cookie 中，有效 10 分钟，HttpOnly、SameSite=Lax、一次性；回调成功后返回 HTML 中转页，不用 302。会话 Cookie 与密码登录完全一致。
 - 失败一律跳回 `app?login=failed`。在 `ExternalLogin` 之前的失败只写 slog（来源 id 和原因类别），不写审计。
-- 限流：发起和回调两个端点合计，按 IP 每分钟 200 次。
+- OAuth 端点不限流（用户决定），workspace 现有限流代码不动。
+- 主体 ID 的合法性只由 `ExternalLogin` 判断，OAuth 模块不重复检查；审计不另记来源。
 - URL 必须是 https，只有回环地址可用 http。
 - base.yaml 不加入这个模块；配置只放在覆盖文件里。
 
@@ -34,7 +35,7 @@
 
 1. **代理或回环地址下的 Cookie**：本地 http 时 state Cookie 和会话 Cookie 都不带 Secure，部署在 https 时都带。回调能读到 state Cookie（路径匹配）。
 2. **并发首次登录**：两个回调同时为同一个新外部账号开通，结果只有一个主体、一条成员记录，两边都拿到会话。SQLite 测试要真的并发。
-3. **外部来源返回的异常数据**：超大响应体、非 JSON、`data` 是数组、subject 是浮点数或超长、subject 含 `*` 或换行，都应失败，并且不调用 `ExternalLogin`。
+3. **外部来源返回的异常数据**：超大响应体、非 JSON、`data` 是数组、subject 不是字符串时，应失败且不调用 `ExternalLogin`；subject 超长或含 `*`、换行时，由 `ExternalLogin` 拒绝，同样按登录失败处理。
 4. **重放回调**：同一个 `code` 和 `state` 再次回调时，state Cookie 已经清除，应当失败。
 5. **外部账号在工作台里不出现改密码入口**：本人和管理员都看不到；即使绕过界面直接调用接口，也会被服务端拒绝。
 
@@ -48,15 +49,10 @@
 - Test: `plugins/workspace/external_login_test.go`（新建，复用 `fixtureWithStore`），`cmd/taskloom-admin/main_test.go`
 
 **Interfaces:**
-- Produces（在 `domain/security` 中）：
-  - `func External(subject string) bool`：主体 ID 含 `:` 即为外部身份。
-  - `func ValidSubject(subject string) bool`：规则与 `plugins/security` 的 `valid` 相同，即 1–128 字节、无首尾空白、不含 `\x00\n\r*`；`valid` 改为调用它。
+- Produces: `func External(subject string) bool` in `domain/security`（主体 ID 含 `:` 即为外部身份）
 
 - [ ] **Step 1: 写失败测试**
   - `TestExternal`：`External("lark:ou_1")==true`，`External("alice")==false`，`External(":")==true`。
-  - `TestValidSubject`：
-    - `"lark:u1"` 合法；
-    - `""`、`" a"`、`"a*"`、`"a\nb"`、129 字节的字符串不合法。
   - `TestPasswordPathsRejectExternalSubjects`，分以下几种情况：
     - `CreateUser` 建 `"lark:x"` → `fault.Input` code `invalid`，field `Username`；
     - `Bootstrap` 建 `"lark:x"` → error；
@@ -115,6 +111,7 @@
     - 主体不含 `:` → `identity.ErrUnauthenticated`，并且不产生任何主体；
     - 成员已停用 → `ErrUnauthenticated`，且成员仍为停用；
     - 同 ID 的 Agent（用 `Create` 建 `"lark:bot"`，kind agent）→ `ErrUnauthenticated`；
+    - Subject 为 `"lark:a*"`、或超过 128 字节 → `ErrUnauthenticated`，并且不产生任何主体；
     - `Tenant:""` 且库中只有一个租户时成功（走 `SingleLoginTenant`）。
   - `TestExternalLoginConcurrentFirstLogin`：
     - 8 个 goroutine 同时以 `lark:ou_9` 登录，全部成功；
@@ -127,7 +124,7 @@
   - `!domain.External(in.Subject) || !valid(in.Subject)` 时返回 `ErrUnauthenticated`。
   - `Tenant` 为空时用 `SingleLoginTenant`。
   - 事务体：
-    - 用 `Resolve` 解析主体；遇到 `fault.ErrNotFound` 时执行 `CreatePrincipal`（human，Name 为 ValidName 的结果）、`SetMember` 设为 member 且 Active、写审计 `identity.create`（Subject=Resource=新 ID，`Reason: "external"`）、写 `AppendEvent` access.changed。
+    - 用 `Resolve` 解析主体；遇到 `fault.ErrNotFound` 时执行 `CreatePrincipal`（human，Name 为 ValidName 的结果）、`SetMember` 设为 member 且 Active、写审计 `identity.create`（Subject=Resource=新 ID）、写 `AppendEvent` access.changed。
     - 然后执行与 `Login` 相同的 human、Active 和角色检查，签发 Session 凭据，写审计 `identity.login`。
   - 如果 `Transactions.Do` 返回 `fault.ErrConflict`，**重跑整个事务一次**（第二次会解析到已有主体）。
   - 签发和审计部分与 `Login` 共用一个私有 helper，避免复制代码。
@@ -173,8 +170,8 @@
     - tenant_key 是 `"X"` → reason `require`；
     - 缺少 tenant_key 或其值为 `null` → `require`；
     - `{"sub":"1","email_verified":true,"hd":"ex.com"}`，require 为 `{email_verified:"true", hd:"ex.com"}` → 通过；
-    - `{"sub":123}` → `"123"`；
-    - `{"sub":1.5}` 和 `{"sub":1e3}` → reason `subject`；
+    - `{"sub":123}` → reason `subject`；
+    - require 期望 `"1"`，而值为 JSON 数字 `1` → reason `require`；
     - `{"sub":""}` 和 `{"sub":{}}` → `subject`；
     - `{"data":[1]}` 配 `subject: data.user_id` → `subject`；
     - 非 JSON 或 JSON 数组 → reason `userinfo`；
@@ -185,8 +182,8 @@
 - [ ] **Step 3: 实现**
   - `Validate` 按全局约束检查。
   - `identify` 用 `json.Decoder.UseNumber()` 解码成 `map[string]any`，按点路径逐级取值。
-  - `require` 中的值转文本：字符串原样；`bool` 转 `true`/`false`；`json.Number` 取其 `String()`。
-  - subject 只接受非空字符串，或不含 `.`、`e`、`E` 的 `json.Number`。
+  - `require` 中的值：字符串原样；`bool` 转 `true`/`false`；其他类型视为不满足。
+  - subject 只接受非空字符串。
 - [ ] **Step 4: 运行同上命令**
   - Expected：PASS。
 - [ ] **Step 5: 提交** `feat(oauth): provider config and userinfo mapping`
@@ -195,8 +192,8 @@
 
 **Files:**
 - Create: `plugins/identity/oauth/oauth.go`（Module、路由、发起、回调、外部调用），`plugins/identity/oauth/oauth_test.go`
-- Create: `runtime/httpx/session.go`（`SetSession`），`runtime/httpx/ratelimit.go`（`Windows`）
-- Modify: `plugins/api/workspace/http.go`、`plugins/api/workspace/authentication.go`（改用上面两个共用实现，行为不变），`plugins/all.go`（空白导入新插件）
+- Create: `runtime/httpx/session.go`（`SetSession`）
+- Modify: `plugins/api/workspace/http.go`（改用 `SetSession`，行为不变），`plugins/all.go`（空白导入新插件）
 
 **Interfaces:**
 - Consumes: `capsecurity.ExternalLogin`；Task 3 的 `Config`、`identify`
@@ -204,9 +201,6 @@
   ```go
   // runtime/httpx
   func SetSession(w http.ResponseWriter, r *http.Request, value string, maxAge int) // the same attributes as today's workspace setSession
-  type Windows struct{ … }                    // one-minute counting windows; capacity 10000, the oldest gives way
-  func NewWindows() *Windows
-  func (w *Windows) Admit(key string, limit int) bool
   // plugins/identity/oauth
   type Deps struct{ Logins capsecurity.ExternalLogin `json:"logins"` }
   func New(c Config, d Deps) (*Module, error) // registered as "identity/oauth"
@@ -229,7 +223,7 @@
       - 未知来源返回 404。
     - `TestCallbackSuccess`：
       - 先发起，再带同一个 state 和 Cookie 回调 `?code=c`。
-      - token 端收到的表单包含 `grant_type=authorization_code`、`code=c`、`code_verifier`，且其 S256 结果等于发起时的 `code_challenge`，还有 client_id 和 client_secret。
+      - token 端收到的表单包含 `grant_type=authorization_code`、`code=c`、`code_verifier`，且其 S256 结果等于发起时的 `code_challenge` 和 `state`，还有 client_id 和 client_secret。
       - userinfo 请求带 `Bearer <token>`。
       - stub 收到 `{Tenant:"", Subject:"lark:u1", Name:"张三"}`。
       - 响应为 200 `text/html`，正文包含 `location.replace("../../../app")`。
@@ -244,30 +238,25 @@
       - userinfo 返回非 JSON；
       - userinfo 超过上限（返回 2 MiB）；
       - require 不满足；
-      - subject 超过 128 字节或含 `*`。
     - `TestCallbackReplayFails`：成功一次后，用同样的 URL 和旧 Cookie 再回调 → failed。
     - `TestCallbackLoginRejected`：stub 返回 `ErrUnauthenticated` → failed。
-    - `TestOAuthRateLimit`：同一 RemoteAddr 第 201 次请求返回 429 并带 `Retry-After`。
     - `TestCookiesSecureOffLoopback`：Host 为 `taskloom.example.com` 时，两个 Cookie 都带 Secure。
-  - workspace 现有的限流和会话测试必须继续通过（行为不变）。
+  - workspace 现有的会话测试必须继续通过（行为不变）。
 - [ ] **Step 2: 运行**
-  - 命令：`go test ./plugins/identity/oauth/ ./plugins/api/workspace/ ./runtime/httpx/`
+  - 命令：`go test ./plugins/identity/oauth/ ./plugins/api/workspace/`
   - Expected：oauth 包 FAIL（Module 未定义）。
 - [ ] **Step 3: 实现**
-  - 先抽出共用实现：
-    - `SetSession`：移出 workspace 的 `setSession`，原调用改用它。
-    - `Windows`：移出 `admitWindow` 和过期清理逻辑，workspace 的 `admitLogin` 改用它，两层计数保留。
+  - 先抽出 `SetSession`：移出 workspace 的 `setSession`，原调用改用它。
   - 发起：
-    - 32 字节随机 state 和 verifier（base64url）；
-    - Cookie 名为 `taskloom_oauth`，值为 `state.verifier`，Path 为 `r.URL.Path`。
+    - 32 字节随机 verifier（base64url）；state 和 `code_challenge` 都取 `base64url(sha256(verifier))`；
+    - Cookie 名为 `taskloom_oauth`，值为 verifier，Path 为 `r.URL.Path`。
   - 回调：
-    - 读出并立即清除 Cookie，用常数时间比较 state。
+    - 读出并立即清除 Cookie，由 verifier 重新算出 state，与参数做常数时间比较。
     - 外部调用用一个模块内的 `http.Client{Timeout: 10s}`，响应体用 `io.LimitReader` 限制在 1 MiB。
-    - subject 拼成 `id+":"+value` 后，必须满足 `domain/security.ValidSubject`。
+    - subject 拼成 `id+":"+value` 后直接交给 `ExternalLogin`，不重复检查合法性。
     - 调用 `ExternalLogin` 时，`Tenant` 取自配置项 `c.Tenant`。
     - 失败时 `slog.Warn("oauth login failed", "provider", id, "reason", reason)`。
   - 中转页：`<!doctype html><meta charset="utf-8"><title>Taskloom</title><script>location.replace("../../../app")</script>`。
-  - 限流：每个 IP 用一个 key（`oauth\x00`+host），两个端点共用，上限 200。
   - 在 `plugins/all.go` 中注册。
 - [ ] **Step 4: 运行同上命令，并加跑 `go test -race ./plugins/identity/oauth/`**
   - Expected：PASS。

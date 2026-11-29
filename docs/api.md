@@ -39,7 +39,7 @@
 | 路径 | 说明 |
 | --- | --- |
 | POST /session、DELETE /session | Username/Password 登录（带 Bearer 返回 400）；登出吊销本会话的凭据，不影响其他会话 |
-| GET /session/providers | 无需登录：已配置的外部登录来源 `[{ID, Label}]`，未启用时为空数组 |
+| GET /session/providers | 无需登录：已配置的外部登录来源 `[{ID, Label}]`；未启用外部登录时该路由不存在（404） |
 | GET /session/oauth/{id} | 浏览器跳转到该来源授权（未知来源 404） |
 | GET /session/oauth/{id}/callback | 来源回跳：成功时设置会话 Cookie 并返回跳转到 `app` 的页面；任何失败都 302 到 `app?login=failed`，不区分原因 |
 | POST /account/password | 本人修改密码（CurrentPassword、Password；首次设置不需要旧密码） |

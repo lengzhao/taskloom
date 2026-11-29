@@ -112,9 +112,6 @@ func (s *Service) savePassword(ctx context.Context, tenant, subject, hash string
 	return s.d.Credentials.RevokeSubjectSessions(ctx, tenant, subject)
 }
 func (s *Service) ChangePassword(ctx context.Context, token, key string, in api.ChangePasswordInput) error {
-	if domain.External(in.Subject) {
-		return fault.Input(fault.CodeInvalid, "Subject")
-	}
 	old, e := s.d.Passwords.PasswordHash(ctx, in.Tenant, in.Subject)
 	if e != nil && !errors.Is(e, fault.ErrNotFound) {
 		return e

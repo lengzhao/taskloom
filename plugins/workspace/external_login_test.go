@@ -39,8 +39,10 @@ func TestPasswordPathsRejectExternalSubjects(t *testing.T) {
 	if _, f := codeOf(sec.SetPassword(ctx, admin, "set", capsecurity.PasswordInput{Tenant: "t", Subject: "lark:x", Password: "UserPassword123!"})); f != "Subject" {
 		t.Fatalf("set external password: field %q", f)
 	}
-	if _, f := codeOf(sec.ChangePassword(ctx, admin, "change", capsecurity.ChangePasswordInput{PasswordInput: capsecurity.PasswordInput{Tenant: "t", Subject: "lark:x", Password: "UserPassword123!"}})); f != "Subject" {
-		t.Fatalf("change external password: field %q", f)
+	// No path ever stores a password for an external subject, so changing one
+	// fails the current-password check like any wrong password.
+	if e := sec.ChangePassword(ctx, admin, "change", capsecurity.ChangePasswordInput{PasswordInput: capsecurity.PasswordInput{Tenant: "t", Subject: "lark:x", Password: "UserPassword123!"}}); !errors.Is(e, az.ErrForbidden) {
+		t.Fatalf("change external password: %v", e)
 	}
 	if e := sec.Bootstrap(ctx, security.AdminInput{Tenant: "t2", Subject: "lark:y", Operator: "op", Reason: "r", Password: "AdminPassword123!"}); e == nil || !strings.Contains(e.Error(), "external") {
 		t.Fatalf("bootstrap external subject: %v", e)

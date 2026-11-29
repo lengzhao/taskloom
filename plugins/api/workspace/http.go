@@ -72,12 +72,6 @@ func (m *Module) Routes() []httpapi.Route {
 	return routes
 }
 
-// setSession writes the session cookie. It is Secure except on a loopback
-// host, where traffic never leaves the machine and plain HTTP is allowed.
-func (m *Module) setSession(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: httpx.SessionCookie, Value: value, Path: "/", HttpOnly: true, Secure: !httpx.LoopbackHost(r.Host), SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
-}
-
 func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	token := httpx.Credential(r)
 	path := r.URL.Path

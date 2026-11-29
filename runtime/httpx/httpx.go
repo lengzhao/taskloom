@@ -122,6 +122,13 @@ func Fail(w http.ResponseWriter, e error) {
 // a password login issued; the credential store alone decides its validity.
 const SessionCookie = "taskloom_session"
 
+// SetSession writes the session cookie. It is Secure except on a loopback
+// host, where traffic never leaves the machine and plain HTTP is allowed.
+// Every login path uses it so the cookie's attributes never drift apart.
+func SetSession(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: value, Path: "/", HttpOnly: true, Secure: !LoopbackHost(r.Host), SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
+}
+
 // Credential returns the request's credential: a Bearer token, else the
 // session cookie. The HTTP transport has already checked Origin and CSRF.
 func Credential(r *http.Request) string {

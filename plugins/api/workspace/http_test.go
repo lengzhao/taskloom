@@ -472,7 +472,7 @@ func TestPasswordLoginCreationAndReset(t *testing.T) {
 	must(userLogin, 200)
 	userCookie := userLogin.Result().Cookies()[0]
 	must(request("GET", "/admin/members", "", nil, "", userCookie), 403)
-	must(request("POST", "/admin/users/admin/password", "escalate", map[string]string{"Password": "OtherPassword123!"}, "", userCookie), 403)
+	must(request("POST", "/admin/users/password", "escalate", map[string]string{"Subject": "admin", "Password": "OtherPassword123!"}, "", userCookie), 403)
 	must(request("POST", "/account/password", "wrong-current", map[string]string{"CurrentPassword": "wrong", "Password": "NewPassword123!"}, "", userCookie), 403)
 	issuedResp := request("POST", "/admin/credentials", "alice-token", map[string]any{"Subject": "alice", "ExpiresAt": time.Now().Add(time.Hour)}, "", adminCookie)
 	must(issuedResp, 200)
@@ -487,7 +487,7 @@ func TestPasswordLoginCreationAndReset(t *testing.T) {
 	changed := login("alice", "NewPassword123!")
 	must(changed, 200)
 	newCookie := changed.Result().Cookies()[0]
-	must(request("POST", "/admin/users/alice/password", "reset", map[string]string{"Password": "ResetPassword123!"}, "", adminCookie), 200)
+	must(request("POST", "/admin/users/password", "reset", map[string]string{"Subject": "alice", "Password": "ResetPassword123!"}, "", adminCookie), 200)
 	must(request("GET", "/me", "", nil, "", newCookie), 401)
 	must(request("GET", "/me", "", nil, aliceToken.Secret, nil), 200)
 	must(request("GET", "/me", "", nil, "", adminCookie), 200)

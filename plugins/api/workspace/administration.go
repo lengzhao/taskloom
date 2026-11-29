@@ -56,11 +56,11 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		e = m.d.Security.Rename(ctx, token, key, security.RenameInput{Tenant: p.Tenant, Subject: in.Subject, Name: in.Name})
 		return map[string]bool{"ok": e == nil}, e
 	case strings.HasSuffix(r.URL.Path, "/password"):
-		var in struct{ Password string }
+		var in struct{ Subject, Password string }
 		if !httpx.Decode(w, r, &in) {
 			return nil, errDecoded
 		}
-		e = m.d.Security.SetPassword(ctx, token, key, security.PasswordInput{Tenant: p.Tenant, Subject: r.PathValue("id"), Password: in.Password})
+		e = m.d.Security.SetPassword(ctx, token, key, security.PasswordInput{Tenant: p.Tenant, Subject: in.Subject, Password: in.Password})
 		return map[string]bool{"ok": e == nil}, e
 	case strings.HasSuffix(r.URL.Path, "/identities"):
 		var in struct{ Subject, Kind, OwnerID, Password, Name string }

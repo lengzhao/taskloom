@@ -1433,8 +1433,8 @@ $('change-password').onsubmit=handle(async()=>{
   if($('new-password').value!==$('confirm-password').value)throw Error('两次输入的密码不一致');
   const subject=viewer.Subject, target=passwordTarget;
   const body={Password:$('new-password').value};
-  if(!target)body.CurrentPassword=$('current-password').value;
-  await api(target?'/admin/users/'+encodeURIComponent(target)+'/password':'/account/password','POST',body);
+  if(target)body.Subject=target; else body.CurrentPassword=$('current-password').value;
+  await api(target?'/admin/users/password':'/account/password','POST',body);
   $('change-password').reset();$('password-dialog').close();
   if(!target || target===subject){await api('/session','DELETE');showLogin();$('username').value=subject;notice('密码已设置，请用用户名和新密码登录。')}
   else notice('用户密码已更新，旧会话已失效，已签发的凭据不受影响。');

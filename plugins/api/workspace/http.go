@@ -64,7 +64,7 @@ func (m *Module) Routes() []httpapi.Route {
 		{"GET", "/people", "people.list"}, {"GET", "/changes", "changes.read"},
 		{"GET", "/admin/members", "members.list"}, {"POST", "/admin/members", "members.set"},
 		{"POST", "/admin/identities", "identity.create"}, {"POST", "/admin/identities/rename", "identity.rename"},
-		{"POST", "/admin/users/{id}/password", "identity.password"},
+		{"POST", "/admin/users/password", "identity.password"},
 		{"POST", "/admin/credentials", "identity.issue"}, {"POST", "/admin/credentials/revoke", "identity.revoke"},
 	} {
 		routes = append(routes, httpapi.Route{Method: r.method, Path: r.path, Operation: r.op, Handler: http.HandlerFunc(m.serve)})

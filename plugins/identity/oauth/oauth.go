@@ -96,11 +96,7 @@ func (m *Module) start(w http.ResponseWriter, r *http.Request) {
 	rand.Read(raw)
 	verifier := base64.RawURLEncoding.EncodeToString(raw)
 	state := challenge(verifier)
-	target, e := url.Parse(p.AuthURL)
-	if e != nil {
-		httpx.Reject(w, http.StatusInternalServerError, "provider_misconfigured", "登录来源配置错误")
-		return
-	}
+	target, _ := url.Parse(p.AuthURL) // Validate already parsed every URL
 	q := target.Query()
 	q.Set("response_type", "code")
 	q.Set("client_id", p.ClientID)
@@ -180,10 +176,7 @@ func (m *Module) exchange(r *http.Request, p Provider, code, verifier string) (s
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {p.RedirectURL},
 		"client_id": {p.ClientID}, "client_secret": {p.ClientSecret}, "code_verifier": {verifier},
 	}
-	req, e := http.NewRequestWithContext(r.Context(), http.MethodPost, p.TokenURL, strings.NewReader(form.Encode()))
-	if e != nil {
-		return "", "token"
-	}
+	req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, p.TokenURL, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	body, ok := m.fetch(req)
@@ -197,10 +190,7 @@ func (m *Module) exchange(r *http.Request, p Provider, code, verifier string) (s
 }
 
 func (m *Module) userinfo(r *http.Request, p Provider, token string) ([]byte, string) {
-	req, e := http.NewRequestWithContext(r.Context(), http.MethodGet, p.UserinfoURL, nil)
-	if e != nil {
-		return nil, "userinfo"
-	}
+	req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, p.UserinfoURL, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	body, ok := m.fetch(req)

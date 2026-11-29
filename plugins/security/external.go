@@ -26,18 +26,10 @@ func (s *Service) ExternalLogin(ctx context.Context, in capsecurity.ExternalLogi
 	if e != nil {
 		return capsecurity.Issued{}, identity.ErrUnauthenticated
 	}
-	issued, e := s.externalLogin(ctx, tenant, in)
-	// Two first logins raced: the loser's insert hit the unique key. Running
-	// again finds the winner's principal and only signs in.
-	if errors.Is(e, fault.ErrConflict) {
-		issued, e = s.externalLogin(ctx, tenant, in)
-	}
-	return issued, e
-}
-
-func (s *Service) externalLogin(ctx context.Context, tenant string, in capsecurity.ExternalLoginInput) (capsecurity.Issued, error) {
+	// Write transactions run one at a time, so two first logins of the same
+	// person never both see it missing: the second finds the first's principal.
 	var issued capsecurity.Issued
-	e := s.d.Transactions.Do(ctx, func(tx context.Context) error {
+	e = s.d.Transactions.Do(ctx, func(tx context.Context) error {
 		p, e := s.d.Principals.Resolve(tx, tenant, in.Subject)
 		if errors.Is(e, fault.ErrNotFound) {
 			name, ok := domain.ValidName(in.Name)

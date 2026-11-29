@@ -48,12 +48,12 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		return nil, az.ErrForbidden
 	}
 	switch {
-	case r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/admin/identities/"):
-		var in struct{ Name string }
+	case strings.HasSuffix(r.URL.Path, "/identities/rename"):
+		var in struct{ Subject, Name string }
 		if !httpx.Decode(w, r, &in) {
 			return nil, errDecoded
 		}
-		e = m.d.Security.Rename(ctx, token, key, security.RenameInput{Tenant: p.Tenant, Subject: r.PathValue("id"), Name: in.Name})
+		e = m.d.Security.Rename(ctx, token, key, security.RenameInput{Tenant: p.Tenant, Subject: in.Subject, Name: in.Name})
 		return map[string]bool{"ok": e == nil}, e
 	case strings.HasSuffix(r.URL.Path, "/password"):
 		var in struct{ Password string }

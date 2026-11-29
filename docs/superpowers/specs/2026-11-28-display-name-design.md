@@ -64,8 +64,8 @@
 | 初始化 `Bootstrap`（CLI） | 可选 `-name` |
 | `POST /admin/identities` 建用户 / Agent | 请求增加可选 `Name` |
 | 签发凭据时隐式建 Agent | 不填昵称（显示 ID），之后可改 |
-| 新增 `PATCH /v1/account/profile` `{Name}` | 本人改自己的昵称（人；Agent 用自己的凭据也可调用） |
-| 新增 `PATCH /v1/admin/identities/{id}` `{Name}` | 管理员改本租户任一身份（沿用 `/admin` 的管理员检查） |
+| 新增 `POST /v1/account/profile` `{Name}` | 本人改自己的昵称（人；Agent 用自己的凭据也可调用） |
+| 新增 `POST /v1/admin/identities/rename` `{Subject, Name}`（ID 可含 `/`，不放进路径） | 管理员改本租户任一身份（沿用 `/admin` 的管理员检查） |
 
 - 授权：在 access 增加固定操作 `identity.rename`，资源为目标 Subject。满足下列任一即可：调用者本人；同租户有效人类管理员。Agent 的所属人不单独开放（作者决定）：非管理员所属人在工作台没有入口，需要时请管理员修改，避免为此新增“我的 Agent”页面和 `/admin` 路由例外。
 - 均走 `command.Run`（幂等键；命令生命周期统一生成审计 `identity.rename`，资源为目标 Subject；审计不记新旧昵称——作者决定：当前昵称在主体上可读，旧昵称没有读取方，不为它扩展 `record.Audit` 或改变 Reason 含义），同事务写 `access.changed` 事件，使工作台重读成员目录。

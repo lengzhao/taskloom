@@ -953,7 +953,7 @@ function showViewer() { const n = $('viewer-name'); n.textContent = viewer.Name 
 async function renameSelf() {
   const name = prompt('昵称（最多 64 个字符，留空则显示 ID）', viewer.Name || '');
   if (name === null) return;
-  await api('/account/profile', 'PATCH', { Name: name });
+  await api('/account/profile', 'POST', { Name: name });
   viewer = await api('/me'); showViewer(); people = null; await directory(); await list();
 }
 
@@ -1335,7 +1335,7 @@ async function openMembers(preselect = '') {
     actions.append(button('改昵称', async () => {
       const name = prompt('「' + m.Subject + '」的昵称（最多 64 个字符，留空则显示 ID）', m.Name || '');
       if (name === null) return;
-      await api('/admin/identities/' + encodeURIComponent(m.Subject), 'PATCH', { Name: name }); people = null; await openMembers();
+      await api('/admin/identities/rename', 'POST', { Subject: m.Subject, Name: name }); people = null; await openMembers();
     }));
     if (m.Active) actions.append(button('签发凭据', () => { subject.value = m.Subject; credentialForm.scrollIntoView({block:'center'}); }));
     if (m.Subject !== viewer.Subject) actions.append(button(m.Active ? '停用' : '启用', () => confirmThen(

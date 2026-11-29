@@ -224,19 +224,19 @@ func TestProfileAndAdminRenameRoutes(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	must(request(user.Secret, "PATCH", "/account/profile", "self", map[string]any{"Name": "小明"}), 200)
+	must(request(user.Secret, "POST", "/account/profile", "self", map[string]any{"Name": "小明"}), 200)
 	me := request(user.Secret, "GET", "/me", "", nil)
 	must(me, 200)
 	if !bytes.Contains(me.Body.Bytes(), []byte(`"Name":"小明"`)) {
 		t.Fatal("me name", me.Body.String())
 	}
-	must(request(user.Secret, "PATCH", "/account/profile", "", map[string]any{"Name": "x"}), 400)
-	must(request(user.Secret, "PATCH", "/account/profile", "unknown", map[string]any{"Name": "x", "Subject": "admin"}), 400)
-	must(request(user.Secret, "PATCH", "/admin/identities/admin", "member-renames-admin", map[string]any{"Name": "x"}), 403)
-	must(request(admin.Secret, "PATCH", "/admin/identities/user", "admin-renames", map[string]any{"Name": "阿明"}), 200)
-	// An ID containing "/" travels escaped and must still reach the rename.
+	must(request(user.Secret, "POST", "/account/profile", "", map[string]any{"Name": "x"}), 400)
+	must(request(user.Secret, "POST", "/account/profile", "unknown", map[string]any{"Name": "x", "Subject": "admin"}), 400)
+	must(request(user.Secret, "POST", "/admin/identities/rename", "member-renames-admin", map[string]any{"Subject": "admin", "Name": "x"}), 403)
+	must(request(admin.Secret, "POST", "/admin/identities/rename", "admin-renames", map[string]any{"Subject": "user", "Name": "阿明"}), 200)
+	// An ID containing "/" is just a body field.
 	must(request(admin.Secret, "POST", "/admin/identities", "create-slash", map[string]any{"Subject": "ops/space", "Kind": "agent", "OwnerID": "user"}), 200)
-	must(request(admin.Secret, "PATCH", "/admin/identities/ops%2Fspace", "rename-slash", map[string]any{"Name": "运维"}), 200)
+	must(request(admin.Secret, "POST", "/admin/identities/rename", "rename-slash", map[string]any{"Subject": "ops/space", "Name": "运维"}), 200)
 	if members = request(admin.Secret, "GET", "/admin/members", "", nil); !bytes.Contains(members.Body.Bytes(), []byte(`"Name":"运维"`)) {
 		t.Fatal("slash id rename", members.Body.String())
 	}

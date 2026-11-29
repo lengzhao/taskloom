@@ -56,14 +56,14 @@ func (m *Module) Routes() []httpapi.Route {
 	for _, r := range []struct{ method, path, op string }{
 		{"GET", "/app", "ui.app"}, {"POST", "/session", "session.login"}, {"DELETE", "/session", "session.logout"},
 		{"GET", "/me", "session.viewer"}, {"POST", "/account/password", "identity.password.change"},
-		{"PATCH", "/account/profile", "identity.rename.self"},
+		{"POST", "/account/profile", "identity.rename.self"},
 		{"GET", "/space", "space.read"}, {"PATCH", "/space", "space.edit"},
 		{"GET", "/projects", "projects.list"}, {"POST", "/projects", "project.create"}, {"PATCH", "/projects/{id}", "project.edit"},
 		{"GET", "/tags", "tags.list"}, {"POST", "/tags", "tag.create"}, {"PATCH", "/tags/{id}", "tag.edit"},
 		{"GET", "/tags/recommended", "tags.recommended"}, {"POST", "/tags/recommended", "tag.import"},
 		{"GET", "/people", "people.list"}, {"GET", "/changes", "changes.read"},
 		{"GET", "/admin/members", "members.list"}, {"POST", "/admin/members", "members.set"},
-		{"POST", "/admin/identities", "identity.create"}, {"PATCH", "/admin/identities/{id}", "identity.rename"},
+		{"POST", "/admin/identities", "identity.create"}, {"POST", "/admin/identities/rename", "identity.rename"},
 		{"POST", "/admin/users/{id}/password", "identity.password"},
 		{"POST", "/admin/credentials", "identity.issue"}, {"POST", "/admin/credentials/revoke", "identity.revoke"},
 	} {
@@ -96,12 +96,6 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	switch {
-	// Checked first: the {id} may itself contain "/" and end like another route.
-	case r.Method == http.MethodPatch && strings.Contains(path, "/admin/identities/"):
-		result, err = m.administration(w, r, token)
-		if err == errDecoded {
-			return
-		}
 	case strings.HasSuffix(path, "/space"):
 		if r.Method == "GET" {
 			result, err = m.d.Catalog.Space(ctx, token)
@@ -156,7 +150,7 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 		result, err = m.d.Queries.Viewer(ctx, token)
 	case strings.HasSuffix(path, "/members") && r.Method == "GET":
 		result, err = m.d.Queries.Members(ctx, token)
-	case strings.HasSuffix(path, "/password"), strings.HasSuffix(path, "/identities"), strings.HasSuffix(path, "/account/profile"), strings.Contains(path, "/admin/identities/"), strings.HasSuffix(path, "/credentials"), strings.HasSuffix(path, "/credentials/revoke"):
+	case strings.HasSuffix(path, "/password"), strings.HasSuffix(path, "/identities"), strings.HasSuffix(path, "/account/profile"), strings.HasSuffix(path, "/identities/rename"), strings.HasSuffix(path, "/credentials"), strings.HasSuffix(path, "/credentials/revoke"):
 		result, err = m.administration(w, r, token)
 		if err == errDecoded {
 			return

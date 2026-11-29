@@ -40,12 +40,12 @@
 | --- | --- |
 | POST /session、DELETE /session | Username/Password 登录（带 Bearer 返回 400）；登出吊销本会话的凭据，不影响其他会话 |
 | POST /account/password | 本人修改密码（CurrentPassword、Password；首次设置不需要旧密码） |
-| PATCH /account/profile | 本人修改昵称（Name；留空清除） |
+| POST /account/profile | 本人修改昵称（Name；留空清除） |
 | GET /me | Tenant、Subject、Name、Kind、CanAdmin |
 | GET /admin/members | 管理员：本租户用户与 Agent（含停用），无凭据信息 |
 | POST /admin/members | 管理员：设置成员角色与启停（Subject、Role admin/member、Active）；租户取自认证；Agent 不能成为管理员，管理员不能撤销自己 |
 | POST /admin/identities | 管理员：创建用户（需 Password，人只能用密码登录）或 Agent（需 OwnerID，为同租户有效用户）；可选 Name 为昵称 |
-| PATCH /admin/identities/{id} | 管理员修改同租户身份的昵称（Name；留空清除） |
+| POST /admin/identities/rename | 管理员修改同租户身份的昵称（Subject、Name；Name 留空清除） |
 | POST /admin/users/{id}/password | 管理员重置同租户用户密码；两类改密都撤销目标的全部登录会话，已签发凭据保持有效（见[身份、凭据与审计](architecture.md#身份凭据与审计)） |
 | POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭据（Subject、ExpiresAt，最长 360 天）；明文只在首次响应中返回，重放只返回编号 |
 | POST /admin/credentials/revoke | 管理员：按 CredentialID 撤销 |

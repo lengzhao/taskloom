@@ -51,6 +51,9 @@ func passwordMaterial(tenant, subject, key, password string) (hash, proof string
 	return
 }
 func (s *Service) CreateUser(ctx context.Context, token, key string, in api.UserInput) error {
+	if domain.External(in.Username) {
+		return fault.Input(fault.CodeInvalid, "Username")
+	}
 	name, ok := domain.ValidName(in.Name)
 	if !ok {
 		return fault.Input(fault.CodeInvalid, "Name")
@@ -75,6 +78,9 @@ func (s *Service) CreateUser(ctx context.Context, token, key string, in api.User
 	return e
 }
 func (s *Service) SetPassword(ctx context.Context, token, key string, in api.PasswordInput) error {
+	if domain.External(in.Subject) {
+		return fault.Input(fault.CodeInvalid, "Subject")
+	}
 	hash, proof, e := passwordMaterial(in.Tenant, in.Subject, key, in.Password)
 	if e != nil {
 		return e
@@ -106,6 +112,9 @@ func (s *Service) savePassword(ctx context.Context, tenant, subject, hash string
 	return s.d.Credentials.RevokeSubjectSessions(ctx, tenant, subject)
 }
 func (s *Service) ChangePassword(ctx context.Context, token, key string, in api.ChangePasswordInput) error {
+	if domain.External(in.Subject) {
+		return fault.Input(fault.CodeInvalid, "Subject")
+	}
 	old, e := s.d.Passwords.PasswordHash(ctx, in.Tenant, in.Subject)
 	if e != nil && !errors.Is(e, fault.ErrNotFound) {
 		return e

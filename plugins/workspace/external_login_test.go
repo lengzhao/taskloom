@@ -87,7 +87,7 @@ func TestExternalLoginProvisionsMember(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	issued, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: "lark:ou_1", Name: " 张三 "})
+	issued, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:ou_1", Name: " 张三 "})
 	if e != nil || issued.Secret == "" {
 		t.Fatalf("login: %+v %v", issued, e)
 	}
@@ -109,7 +109,7 @@ func TestExternalLoginProvisionsMember(t *testing.T) {
 		t.Fatalf("audit = %v", ops)
 	}
 	// A later login creates nothing and announces nothing.
-	if _, e = sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: "lark:ou_1"}); e != nil {
+	if _, e = sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:ou_1"}); e != nil {
 		t.Fatal(e)
 	}
 	if again, _ := s.Changes(ctx, admin, page.Cursor); len(again.Changes) != 0 {
@@ -123,13 +123,13 @@ func TestExternalLoginProvisionsMember(t *testing.T) {
 func TestExternalLoginKeepsEditedName(t *testing.T) {
 	s, sec, admin, _ := fixtureWithStore(t)
 	ctx := context.Background()
-	if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: "lark:ou_1", Name: "张三"}); e != nil {
+	if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:ou_1", Name: "张三"}); e != nil {
 		t.Fatal(e)
 	}
 	if e := sec.Rename(ctx, admin, "rename", capsecurity.RenameInput{Tenant: "t", Subject: "lark:ou_1", Name: "小张"}); e != nil {
 		t.Fatal(e)
 	}
-	issued, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: "lark:ou_1", Name: "张三"})
+	issued, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:ou_1", Name: "张三"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -141,7 +141,7 @@ func TestExternalLoginKeepsEditedName(t *testing.T) {
 func TestExternalLoginInvalidNameIsDropped(t *testing.T) {
 	s, sec, _, _ := fixtureWithStore(t)
 	ctx := context.Background()
-	issued, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: "lark:ou_1", Name: strings.Repeat("名", 65)})
+	issued, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:ou_1", Name: strings.Repeat("名", 65)})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -154,7 +154,7 @@ func TestExternalLoginRejects(t *testing.T) {
 	_, sec, admin, db := fixtureWithStore(t)
 	ctx := context.Background()
 	for _, subject := range []string{"alice", "lark:a*", "lark:" + strings.Repeat("x", 124), "lark:a\nb", " lark:a"} {
-		if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: subject}); !errors.Is(e, identity.ErrUnauthenticated) {
+		if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: subject}); !errors.Is(e, identity.ErrUnauthenticated) {
 			t.Fatalf("%q: %v", subject, e)
 		}
 		if _, e := db.Resolve(ctx, "t", subject); !errors.Is(e, fault.ErrNotFound) {
@@ -162,7 +162,7 @@ func TestExternalLoginRejects(t *testing.T) {
 		}
 	}
 	externalPerson(t, db, "lark:gone", false)
-	if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: "lark:gone"}); !errors.Is(e, identity.ErrUnauthenticated) {
+	if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:gone"}); !errors.Is(e, identity.ErrUnauthenticated) {
 		t.Fatalf("inactive: %v", e)
 	}
 	if m, _ := db.GetMember(ctx, "t", "lark:gone"); m.Active {
@@ -171,12 +171,23 @@ func TestExternalLoginRejects(t *testing.T) {
 	if e := sec.Create(ctx, admin, "bot", identity.Principal{Tenant: "t", ID: "lark:bot", Kind: "agent", OwnerID: "u"}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: "lark:bot"}); !errors.Is(e, identity.ErrUnauthenticated) {
+	if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:bot"}); !errors.Is(e, identity.ErrUnauthenticated) {
 		t.Fatalf("agent: %v", e)
 	}
-	// One tenant in the database: an empty tenant logs into it.
-	if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:ou_2"}); e != nil {
-		t.Fatalf("single tenant: %v", e)
+	// A second tenant makes the target ambiguous: nobody is provisioned.
+	e := db.Do(ctx, func(tx context.Context) error {
+		return db.CreatePrincipal(tx, identity.Principal{Tenant: "other", ID: "someone", Kind: "human"})
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:ou_2"}); !errors.Is(e, identity.ErrUnauthenticated) {
+		t.Fatalf("two tenants: %v", e)
+	}
+	for _, tenant := range []string{"t", "other"} {
+		if _, e := db.Resolve(ctx, tenant, "lark:ou_2"); !errors.Is(e, fault.ErrNotFound) {
+			t.Fatalf("provisioned into %s: %v", tenant, e)
+		}
 	}
 }
 
@@ -189,7 +200,7 @@ func TestExternalLoginConcurrentFirstLogin(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Tenant: "t", Subject: "lark:ou_9"})
+			_, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:ou_9"})
 			errs <- e
 		}()
 	}

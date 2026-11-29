@@ -38,7 +38,7 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 
 `identity/oauth` 不在 base 中，按 [examples/login/oauth.config.yaml](../examples/login/oauth.config.yaml) 合并进 config.yaml 启用，并把 `oauth-login` 加进 `http.deps.modules`（列表整体替换）。行为见[外部登录](architecture.md#外部登录)。
 
-- `tenant`：登录到的空间，空时按单租户规则确定（同 `workspace-api.config.loginTenant` 的语义）。
+- 外部登录只加入库中唯一的租户，不能配置租户：多租户数据库拒绝外部登录，配错的租户名也不会凭空开通出一个新租户。
 - `providers`：列表，每项为一个来源：
   - `id`：Subject 前缀和路由段，须匹配 `^[a-z][a-z0-9-]{0,31}$` 且不重复。改 id 等于换一批身份。
   - `label`：登录按钮文字。

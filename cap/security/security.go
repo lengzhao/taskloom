@@ -32,8 +32,8 @@ type ExternalLogin interface {
 
 // ExternalLoginInput names the verified person. Subject is
 // "<provider>:<external ID>"; Name is only used when the person is first
-// provisioned. An empty Tenant means the database's single tenant.
-type ExternalLoginInput struct{ Tenant, Subject, Name string }
+// provisioned. The tenant is always the database's only one.
+type ExternalLoginInput struct{ Subject, Name string }
 
 type Issued struct{ ID, Secret string }
 type IssueInput struct {

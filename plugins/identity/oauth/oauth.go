@@ -55,7 +55,11 @@ func New(c Config, d Deps) (*Module, error) {
 	if d.Logins == nil {
 		return nil, errors.New("external login capability required")
 	}
-	m := &Module{c: c, d: d, providers: map[string]Provider{}, client: &http.Client{Timeout: 10 * time.Second}}
+	// Redirects are not followed: a moved token endpoint would otherwise get
+	// the client secret and verifier re-sent to wherever it points, and an
+	// https endpoint could hand the request to plain http.
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	m := &Module{c: c, d: d, providers: map[string]Provider{}, client: client}
 	for _, p := range c.Providers {
 		m.providers[p.ID] = p
 	}
@@ -161,7 +165,7 @@ func (m *Module) callback(w http.ResponseWriter, r *http.Request) {
 		fail(reason)
 		return
 	}
-	issued, e := m.d.Logins.ExternalLogin(r.Context(), capsecurity.ExternalLoginInput{Tenant: m.c.Tenant, Subject: p.ID + ":" + subject, Name: name})
+	issued, e := m.d.Logins.ExternalLogin(r.Context(), capsecurity.ExternalLoginInput{Subject: p.ID + ":" + subject, Name: name})
 	if e != nil {
 		fail("login")
 		return

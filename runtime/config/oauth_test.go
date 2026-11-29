@@ -29,3 +29,20 @@ func TestOAuthExampleOverlayBuilds(t *testing.T) {
 		t.Fatalf("plain http authURL: %v", err)
 	}
 }
+
+// External login joins the database's only tenant; naming one is refused, so
+// a typo can never provision people into a tenant that does not exist.
+func TestOAuthTenantIsNotConfigurable(t *testing.T) {
+	raw, err := os.ReadFile("../../examples/login/oauth.config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = bytes.Replace(raw, []byte("    providers:\n"), []byte("    tenant: acme\n    providers:\n"), 1)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = cfg.BuildFiles(context.Background(), "../../base.yaml", path); err == nil {
+		t.Fatal("tenant accepted")
+	}
+}

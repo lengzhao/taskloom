@@ -20,31 +20,31 @@ func (s *Service) ExternalLogin(ctx context.Context, in capsecurity.ExternalLogi
 	if !domain.External(in.Subject) || !valid(in.Subject) {
 		return capsecurity.Issued{}, identity.ErrUnauthenticated
 	}
-	if in.Tenant == "" {
-		var e error
-		if in.Tenant, e = s.d.Passwords.SingleLoginTenant(ctx); e != nil {
-			return capsecurity.Issued{}, identity.ErrUnauthenticated
-		}
+	// Only an existing, single tenant is joined: provisioning must never be
+	// the act that creates a tenant.
+	tenant, e := s.d.Passwords.SingleLoginTenant(ctx)
+	if e != nil {
+		return capsecurity.Issued{}, identity.ErrUnauthenticated
 	}
-	issued, e := s.externalLogin(ctx, in)
+	issued, e := s.externalLogin(ctx, tenant, in)
 	// Two first logins raced: the loser's insert hit the unique key. Running
 	// again finds the winner's principal and only signs in.
 	if errors.Is(e, fault.ErrConflict) {
-		issued, e = s.externalLogin(ctx, in)
+		issued, e = s.externalLogin(ctx, tenant, in)
 	}
 	return issued, e
 }
 
-func (s *Service) externalLogin(ctx context.Context, in capsecurity.ExternalLoginInput) (capsecurity.Issued, error) {
+func (s *Service) externalLogin(ctx context.Context, tenant string, in capsecurity.ExternalLoginInput) (capsecurity.Issued, error) {
 	var issued capsecurity.Issued
 	e := s.d.Transactions.Do(ctx, func(tx context.Context) error {
-		p, e := s.d.Principals.Resolve(tx, in.Tenant, in.Subject)
+		p, e := s.d.Principals.Resolve(tx, tenant, in.Subject)
 		if errors.Is(e, fault.ErrNotFound) {
 			name, ok := domain.ValidName(in.Name)
 			if !ok {
 				name = ""
 			}
-			p = identity.Principal{Tenant: in.Tenant, ID: in.Subject, Kind: "human", Name: name}
+			p = identity.Principal{Tenant: tenant, ID: in.Subject, Kind: "human", Name: name}
 			if e = s.provision(tx, p); e != nil {
 				return e
 			}

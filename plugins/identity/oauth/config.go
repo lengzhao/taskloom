@@ -26,9 +26,10 @@ type Provider struct {
 	Require      map[string]string `json:"require"` // every path must equal its value
 }
 
+// Config has no tenant: people join the database's only tenant, so a
+// misconfigured name can never provision anyone into a tenant that does not
+// exist. A multi-tenant database refuses external login.
 type Config struct {
-	// Tenant is the space people log into; empty means the database's only one.
-	Tenant    string     `json:"tenant"`
 	Providers []Provider `json:"providers"`
 }
 

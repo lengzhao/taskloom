@@ -132,8 +132,8 @@
 
 ### `ExternalLogin` 窄能力
 
-- `cap/security` 增加 `ExternalLogin(ctx, ExternalLoginInput{Tenant, Subject, Name}) (Issued, error)`。只有 OAuth 模块消费它，不直接暴露给 HTTP。
-- `Tenant` 为空时按 `SingleLoginTenant` 确定，与密码登录一致。
+- `cap/security` 增加 `ExternalLogin(ctx, ExternalLoginInput{Subject, Name}) (Issued, error)`。只有 OAuth 模块消费它，不直接暴露给 HTTP。
+- 租户一律按 `SingleLoginTenant` 确定，不可配置（实施审阅后决定，2026-11-29）：开通会建主体，如果允许配置租户，配错的名字会凭空建出一个新租户，并让单租户部署的密码登录全部失效。多租户数据库因此拒绝外部登录，需要时再按真实需求加回。
 - 在一个事务内依次：
   - 按 Subject 解析主体。不存在时创建 human 主体（`Name` 为初始昵称，校验不通过则为空），设为 `member`、`Active`，并写审计 `identity.create`。
   - 存在但不是 human、或成员已停用时拒绝，不会自动重新启用。
@@ -154,7 +154,6 @@
 - id: oauth-login
   use: identity/oauth
   config:
-    tenant: ""                     # 可选；空时按 SingleLoginTenant
     providers:                     # 列表整体替换，沿用两层合并规则
       - id: lark                   # Subject 前缀与路由段
         label: 飞书

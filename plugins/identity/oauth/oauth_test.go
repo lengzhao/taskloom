@@ -35,11 +35,12 @@ func (s *stubLogins) ExternalLogin(_ context.Context, in capsecurity.ExternalLog
 // fakeProvider is an OAuth server whose token and userinfo answers a test sets.
 type fakeProvider struct {
 	*httptest.Server
-	mu       sync.Mutex
-	form     url.Values
-	bearer   string
-	token    func(w http.ResponseWriter)
-	userinfo func(w http.ResponseWriter)
+	mu         sync.Mutex
+	form       url.Values
+	bearer     string
+	redirected url.Values
+	token      func(w http.ResponseWriter)
+	userinfo   func(w http.ResponseWriter)
 }
 
 func newProvider(t *testing.T) *fakeProvider {
@@ -57,6 +58,10 @@ func newProvider(t *testing.T) *fakeProvider {
 			r.ParseForm()
 			f.form = r.PostForm
 			f.token(w)
+		case "/moved":
+			r.ParseForm()
+			f.redirected = r.PostForm
+			w.Write([]byte(`{"access_token":"at"}`))
 		case "/userinfo":
 			f.bearer = r.Header.Get("Authorization")
 			f.userinfo(w)
@@ -287,5 +292,22 @@ func TestCookiesSecureOffLoopback(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if s := cookie(w, httpx.SessionCookie); s == nil || !s.Secure {
 		t.Fatalf("session cookie = %+v", s)
+	}
+}
+
+// A token endpoint that redirects must not get the client secret re-sent to
+// wherever it points: redirects are not followed.
+func TestTokenRedirectNotFollowed(t *testing.T) {
+	f := newProvider(t)
+	f.token = func(w http.ResponseWriter) {
+		w.Header().Set("Location", f.URL+"/moved")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}
+	logins := &stubLogins{}
+	h := harness(t, f, logins)
+	state, c := start(t, h)
+	w := get(h, "/v1/session/oauth/lark/callback?code=c&state="+url.QueryEscape(state), c)
+	if w.Code != http.StatusFound || f.redirected != nil || len(logins.calls) != 0 {
+		t.Fatalf("redirect followed: %d %v %+v", w.Code, f.redirected, logins.calls)
 	}
 }

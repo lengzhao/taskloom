@@ -2,7 +2,9 @@
 # the provider's userinfo endpoint). Merge into the root config.yaml.
 #
 # A person a provider admits becomes "<provider id>:<subject>", e.g.
-# lark:ou_123, an ordinary member, named by the provider on first login only.
+# lark:ou_123, an ordinary member of the database's only tenant (a
+# multi-tenant database refuses external login), named by the provider on
+# first login only.
 # Such accounts never have a password. Fill in real values: the secret comes
 # only from this file. See docs/configuration.md#外部登录.
 http:
@@ -13,7 +15,6 @@ http:
 oauth-login:
   use: identity/oauth
   config:
-    # tenant: ""                    # the space to log into; empty = the only one
     providers:
       # Feishu enterprise self-built app. user_id needs the permission
       # contact:user.employee_id:readonly; register redirectURL in the app.

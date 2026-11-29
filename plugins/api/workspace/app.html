@@ -165,6 +165,7 @@ ul.attachments.chosen li { margin: 2px 0 }
     <label>密码<input id="password" type="password" autocomplete="current-password" required maxlength="128"></label>
     <div class="actions"><button class="primary">登录</button></div>
   </form>
+  <div id="providers" class="actions" hidden></div>
 </section>
 
 <main id="work" hidden>
@@ -375,6 +376,28 @@ function pill(s) { return el('span', s.text, 'pill ' + s.cls) }
 // ---------- Session ----------
 // Leaving the session must not leave another user's task details on screen.
 let viewer = null;
+// External identities are "<provider>:<ID>" and never have a password.
+function external(subject) { return subject.includes(':') }
+// A failed external login comes back as ?login=failed; say so once and drop it.
+let loginFailed = false;
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get('login') === 'failed') {
+    loginFailed = true; q.delete('login');
+    history.replaceState(null, '', location.pathname + (q.size ? '?' + q : ''));
+  }
+}
+// The buttons only appear for providers the deployment configured.
+async function loadProviders() {
+  let list = [];
+  try { const r = await fetch(prefix + '/session/providers'); if (r.ok) list = await r.json() } catch (e) {}
+  $('providers').replaceChildren(...list.map(p => {
+    const b = el('button', '用' + p.Label + '登录'); b.type = 'button';
+    b.onclick = () => { location.href = prefix + '/session/oauth/' + encodeURIComponent(p.ID) };
+    return b;
+  }));
+  $('providers').hidden = !list.length;
+}
 function showLogin() {
   viewer = null; retryKeys.clear();
   $('account-password').hidden=true;$('account-name').hidden=true;
@@ -387,11 +410,13 @@ function showLogin() {
   $('detail').replaceChildren(h('div', 'panel empty', '选择左侧任务，或新建一个任务。'));
   $('tasks').replaceChildren();
   $('work').hidden = true; $('login').hidden = false; $('logout').hidden = true;
+  loadProviders();
+  if (loginFailed) { loginFailed = false; notice('外部登录失败或无权访问') }
 }
 async function start() {
   viewer = await api('/me');
   showViewer();
-  $('account-password').hidden=false;$('account-name').hidden=false;
+  $('account-password').hidden=external(viewer.Subject);$('account-name').hidden=false;
   const p = await api('/changes');
   cursor = p.Cursor;
   // Open on "待我处理" only when something is actually waiting.
@@ -1331,7 +1356,7 @@ async function openMembers(preselect = '') {
   const directory = h('section', null, el('h3', '已登记成员'));
   for (const m of members) {
     const actions = h('div', 'actions');
-    if(m.Kind==='human') actions.append(button('设置 / 重置密码',()=>openPassword(m.Subject)));
+    if(m.Kind==='human' && !external(m.Subject)) actions.append(button('设置 / 重置密码',()=>openPassword(m.Subject)));
     actions.append(button('改昵称', async () => {
       const name = prompt('「' + m.Subject + '」的昵称（最多 64 个字符，留空则显示 ID）', m.Name || '');
       if (name === null) return;

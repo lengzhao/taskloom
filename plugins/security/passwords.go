@@ -181,26 +181,35 @@ func (s *Service) Login(ctx context.Context, in api.LoginInput) (api.Issued, err
 			return identity.ErrUnauthenticated
 		}
 		p, e := s.d.Principals.Resolve(tx, in.Tenant, in.Username)
-		if e != nil || p.Kind != "human" {
-			return identity.ErrUnauthenticated
-		}
-		m, e := s.d.Members.GetMember(tx, p.Tenant, p.ID)
-		if e != nil || !m.Active || (m.Role != "admin" && m.Role != "member") {
-			return identity.ErrUnauthenticated
-		}
-		c, v, e := credential(p, time.Now().Add(time.Hour))
 		if e != nil {
-			return e
+			return identity.ErrUnauthenticated
 		}
-		c.Session = true
-		if e = s.d.Credentials.SaveCredential(tx, c); e != nil {
-			return e
-		}
-		if e = s.d.Audit.AppendAudit(tx, record.Audit{Tenant: p.Tenant, Subject: p.ID, Operation: "identity.login", Resource: p.ID, Outcome: "committed"}); e != nil {
-			return e
-		}
-		issued = v
-		return nil
+		issued, e = s.startSession(tx, p)
+		return e
 	})
 	return issued, e
+}
+
+// startSession issues a one-hour session to an active person and audits the
+// login. Password and external logins differ only in how they verify.
+func (s *Service) startSession(tx context.Context, p identity.Principal) (api.Issued, error) {
+	if p.Kind != "human" {
+		return api.Issued{}, identity.ErrUnauthenticated
+	}
+	m, e := s.d.Members.GetMember(tx, p.Tenant, p.ID)
+	if e != nil || !m.Active || (m.Role != "admin" && m.Role != "member") {
+		return api.Issued{}, identity.ErrUnauthenticated
+	}
+	c, v, e := credential(p, time.Now().Add(time.Hour))
+	if e != nil {
+		return api.Issued{}, e
+	}
+	c.Session = true
+	if e = s.d.Credentials.SaveCredential(tx, c); e != nil {
+		return api.Issued{}, e
+	}
+	if e = s.d.Audit.AppendAudit(tx, record.Audit{Tenant: p.Tenant, Subject: p.ID, Operation: "identity.login", Resource: p.ID, Outcome: "committed"}); e != nil {
+		return api.Issued{}, e
+	}
+	return v, nil
 }

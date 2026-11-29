@@ -39,6 +39,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 	passwordStdin := f.Bool("password-stdin", false, "bootstrap and recover: read the administrator password from the first stdin line")
 	path := f.String("credential-file", "", "enroll-agent: new private credential output file")
 	owner := f.String("owner", "", "enroll-agent: human owner ID")
+	name := f.String("name", "", "bootstrap: optional display name")
 	ttl := f.Duration("ttl", 24*time.Hour, "enroll-agent: credential lifetime (maximum 360 days)")
 	if err := f.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -92,7 +93,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 			return 1
 		}
 		defer resource.Close(context.Background())
-		in := security.AdminInput{Tenant: *tenant, Subject: *subject, Operator: *operator, Reason: *reason, Password: password}
+		in := security.AdminInput{Tenant: *tenant, Subject: *subject, Operator: *operator, Reason: *reason, Password: password, Name: *name}
 		if *mode == "bootstrap" {
 			err = svc.Bootstrap(ctx, in)
 		} else {

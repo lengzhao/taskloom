@@ -22,7 +22,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | read_task | workflow.Read（最新一页）+ file.Queries.List | 你是谁（you）、目标、标准、标签名称（tags）、状态、等谁、can/blocked 原因、待答问题（for_you 标出问你的）、已在任务中的其他参与者（participants）、当前结果的稳定 `result_id`、最多 512 字符正文预览（`truncated` 标示未读完）、最近进展时间、可读的父任务与子任务、最近 20 条时间线（每条带 id、文件名与链接；result 只列 result_id，不重复正文）及 basis；更早的记录存在时返回 `earlier_before`，作为 `before` 传入向前翻页 |
 | start_work | ExecutionCommands.Open | 认领执行 |
 | post_message | workspace.Comment | 留言：进度、回复人的引导，可带 files（file_id 字符串数组）与 links（`{url, title}` 对象数组）；记录最近进展，不算交付 |
-| list_people | workspace.People | 空间内有效成员（subject、kind），可按 ID 片段与 kind 过滤，按 subject 分页（next/after，每页 50）；供 ask 的 `to` 与 create_task 的 owner/assignee 选人 |
+| list_people | workspace.People | 空间内有效成员（subject、name、kind），可按 ID 或昵称片段与 kind 过滤，按 subject 分页（next/after，每页 50）；供 ask 的 `to` 与 create_task 的 owner/assignee 选人 |
 | ask | QuestionCommands.Ask | 提问或请求协助：默认问负责人，`to` 可填任一有效成员（不在任务中时自动加为参与者）；未答前任务不能完成 |
 | answer_question | QuestionCommands.Answer | 回答别人向自己提的问题（open_questions 中 for_you 为 true） |
 | close_question | QuestionCommands.Close | 撤回自己提的、已不需要回答的问题（须写理由），撤回后不再阻止完成 |

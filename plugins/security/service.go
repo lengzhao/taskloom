@@ -51,6 +51,7 @@ func New(d Deps) *Service { return &Service{d} }
 type AdminInput struct {
 	Tenant, Subject, Operator, Reason string
 	Password                          string
+	Name                              string // optional display name
 }
 
 func valid(s string) bool {
@@ -74,7 +75,11 @@ func (s *Service) Bootstrap(ctx context.Context, in AdminInput) error {
 	if !valid(in.Tenant) || !valid(in.Subject) || !valid(in.Operator) || !valid(in.Reason) {
 		return errors.New("bootstrap requires tenant, subject, operator and reason")
 	}
-	p := identity.Principal{Tenant: in.Tenant, ID: in.Subject, Kind: "human"}
+	name, ok := domain.ValidName(in.Name)
+	if !ok {
+		return fault.Input(fault.CodeInvalid, "Name")
+	}
+	p := identity.Principal{Tenant: in.Tenant, ID: in.Subject, Kind: "human", Name: name}
 	hash, err := passwordHash(in.Password)
 	if err != nil {
 		return err
@@ -99,6 +104,11 @@ func request(token, key, op, tenant string) capcommand.Request {
 	return capcommand.Request{Token: token, Key: key, Operation: op, Resource: tenant}
 }
 func (s *Service) Create(ctx context.Context, token, key string, p identity.Principal) error {
+	name, ok := domain.ValidName(p.Name)
+	if !ok {
+		return fault.Input(fault.CodeInvalid, "Name")
+	}
+	p.Name = name
 	_, err := command.Run(ctx, s.d.Commands, request(token, key, "identity.create", p.Tenant), p, func(tx context.Context, actor identity.Principal) ([]byte, error) {
 		if p.Tenant != actor.Tenant {
 			return nil, authorization.ErrForbidden
@@ -296,4 +306,25 @@ func (s *Service) EnrollAgent(ctx context.Context, in AgentEnrollment) (capsecur
 		return capsecurity.Issued{}, e
 	}
 	return issued, nil
+}
+
+// Rename sets a display name. Authorization (self or administrator) is the
+// identity.rename check on the target subject; the target is resolved only
+// within the caller's tenant. Audit comes from the command lifecycle.
+func (s *Service) Rename(ctx context.Context, token, key string, in capsecurity.RenameInput) error {
+	name, ok := domain.ValidName(in.Name)
+	if !ok {
+		return fault.Input(fault.CodeInvalid, "Name")
+	}
+	input := struct{ Subject, Name string }{in.Subject, name}
+	_, err := command.Run(ctx, s.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "identity.rename", Resource: in.Subject}, input, func(tx context.Context, actor identity.Principal) ([]byte, error) {
+		if in.Tenant != actor.Tenant {
+			return nil, authorization.ErrForbidden
+		}
+		if err := s.d.Principals.RenamePrincipal(tx, actor.Tenant, in.Subject, name); err != nil {
+			return nil, err
+		}
+		return nil, s.d.Events.AppendEvent(tx, record.Event{Tenant: actor.Tenant, Resource: in.Subject, Kind: record.EventAccessChanged})
+	})
+	return err
 }

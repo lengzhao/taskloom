@@ -189,3 +189,32 @@ func TestFreshSchemaHasRelationshipsAndNoGrantTable(t *testing.T) {
 		t.Fatal("missing relationship schema")
 	}
 }
+
+// A database from before identity/003 keeps its principals, unnamed.
+func TestDisplayNameMigrationUpgradesExistingPrincipals(t *testing.T) {
+	ctx := context.Background()
+	c := Config{DSN: filepath.Join(t.TempDir(), "db")}
+	s, _ := New(c)
+	if err := s.Open(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec("ALTER TABLE principal_rows DROP COLUMN name").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Delete(&migrationRecord{}, "id = ?", "identity/003").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Create(&principalRow{Key: key("t", "old"), Tenant: "t", Subject: "old", Kind: "human"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close(ctx)
+	upgraded, _ := New(c)
+	if err := upgraded.Open(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close(ctx)
+	p, err := upgraded.Resolve(ctx, "t", "old")
+	if err != nil || p.ID != "old" || p.Name != "" {
+		t.Fatalf("upgraded principal = %+v, %v", p, err)
+	}
+}

@@ -19,6 +19,20 @@ type principalRow struct {
 	Kind    string `gorm:"size:16;not null"`
 	OwnerID string `gorm:"size:128"`
 }
+
+// principalRecord is the current principal model; principalRow stays frozen
+// for identity/001. Principals stored before identity/003 have no name.
+type principalRecord struct {
+	Key     string `gorm:"primaryKey;size:64;column:row_key"`
+	Tenant  string `gorm:"size:128;not null"`
+	Subject string `gorm:"size:128;not null"`
+	Kind    string `gorm:"size:16;not null"`
+	OwnerID string `gorm:"size:128"`
+	Name    string `gorm:"size:256;not null;default:''"`
+}
+
+func (principalRecord) TableName() string { return "principal_rows" }
+
 type credentialRow struct {
 	ID           string       `gorm:"primaryKey;size:128"`
 	PrincipalKey string       `gorm:"size:64;not null;index"`

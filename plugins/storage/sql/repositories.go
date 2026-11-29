@@ -30,13 +30,34 @@ func toPrincipal(r principalRow) identity.Principal {
 }
 func (s *Store) CreatePrincipal(ctx context.Context, p identity.Principal) error {
 	return s.use(ctx, true, func(db *gorm.DB) error {
-		return db.Create(&principalRow{Key: key(p.Tenant, p.ID), Tenant: p.Tenant, Subject: p.ID, Kind: p.Kind, OwnerID: p.OwnerID}).Error
+		return db.Create(&principalRecord{Key: key(p.Tenant, p.ID), Tenant: p.Tenant, Subject: p.ID, Kind: p.Kind, OwnerID: p.OwnerID, Name: p.Name}).Error
 	})
 }
 func (s *Store) Resolve(ctx context.Context, tenant, id string) (identity.Principal, error) {
-	var row principalRow
+	var row principalRecord
 	err := s.use(ctx, false, func(db *gorm.DB) error { return db.First(&row, "row_key = ?", key(tenant, id)).Error })
-	return toPrincipal(row), err
+	return identity.Principal{Tenant: row.Tenant, ID: row.Subject, Kind: row.Kind, OwnerID: row.OwnerID, Name: row.Name}, err
+}
+func (s *Store) RenamePrincipal(ctx context.Context, tenant, subject, name string) error {
+	return s.use(ctx, true, func(db *gorm.DB) error {
+		r := db.Model(&principalRecord{}).Where("row_key = ?", key(tenant, subject)).Update("name", name)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected == 1 {
+			return nil
+		}
+		// MySQL reports changed, not matched, rows: an unchanged name affects
+		// none, so tell "same name" apart from "no such principal".
+		var n int64
+		if e := db.Model(&principalRecord{}).Where("row_key = ?", key(tenant, subject)).Count(&n).Error; e != nil {
+			return e
+		}
+		if n != 1 {
+			return fault.ErrNotFound
+		}
+		return nil
+	})
 }
 func (s *Store) SaveCredential(ctx context.Context, c identity.Credential) error {
 	return s.use(ctx, true, func(db *gorm.DB) error {

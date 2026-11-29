@@ -53,6 +53,13 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
+	case "identity.rename":
+		// Resource is the target subject. The command resolves it within the
+		// caller's tenant, so an administrator reaches only their own tenant.
+		if resource == p.ID || (m.Role == "admin" && p.Kind == "human") {
+			return nil
+		}
+		return az.ErrForbidden
 	case "tasks.list":
 		// Any active member may list; each task is still filtered by task.read.
 		if resource == p.Tenant {

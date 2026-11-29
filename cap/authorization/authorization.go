@@ -49,13 +49,13 @@ type Authorizer interface {
 }
 
 // MemberOption is public directory metadata, never credentials or runtime identity.
-type MemberOption struct{ Subject, Kind, OwnerID string }
+type MemberOption struct{ Subject, Name, Kind, OwnerID string }
 
 // MemberQuery narrows and pages the active member directory, which is ordered
-// by subject. Search matches part of the subject; Kind is human, agent or empty
+// by subject. Search matches part of the subject or name; Kind is human, agent or empty
 // for both; After is the last subject of the previous page; Limit 0 lists all.
 // MemberQuery filters active members. Subject matches one member exactly;
-// Search matches any part of the subject.
+// Search matches any part of the subject or display name.
 type MemberQuery struct {
 	Subject, Search, Kind, After string
 	Limit                        int
@@ -70,6 +70,6 @@ type MemberDirectory interface {
 
 // DirectoryMember is administrative metadata; inactive members remain visible here.
 type DirectoryMember struct {
-	Subject, Kind, OwnerID, Role string
-	Active                       bool
+	Subject, Name, Kind, OwnerID, Role string
+	Active                             bool
 }

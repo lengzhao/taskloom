@@ -226,3 +226,41 @@ func TestTaskCreate(t *testing.T) {
 		t.Fatal("unknown principal kind", e)
 	}
 }
+
+type inactive struct{ fixedRelations }
+
+func (inactive) GetMember(context.Context, string, string) (az.Member, error) {
+	return az.Member{Role: "member", Active: false}, nil
+}
+
+// Only the identity itself or a human administrator may rename it.
+func TestIdentityRename(t *testing.T) {
+	ctx := context.Background()
+	check := func(store az.Relations, p identity.Principal, target string) error {
+		s, e := access.New(access.Deps{Store: store, Tasks: taskLookup{}, Projects: projects{}, Skills: skillCaps{}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return s.Check(ctx, p, "identity.rename", target)
+	}
+	member := fixedRelations{role: "member"}
+	admin := fixedRelations{role: "admin"}
+	for _, c := range []struct {
+		name   string
+		store  az.Relations
+		p      identity.Principal
+		target string
+		ok     bool
+	}{
+		{"member renames self", member, identity.Principal{Tenant: "t", ID: "alice", Kind: "human"}, "alice", true},
+		{"agent renames self", member, identity.Principal{Tenant: "t", ID: "bot", Kind: "agent", CredentialID: "c"}, "bot", true},
+		{"member renames other", member, identity.Principal{Tenant: "t", ID: "alice", Kind: "human"}, "bob", false},
+		{"admin renames other", admin, identity.Principal{Tenant: "t", ID: "root", Kind: "human"}, "bob", true},
+		{"inactive self", inactive{}, identity.Principal{Tenant: "t", ID: "alice", Kind: "human"}, "alice", false},
+	} {
+		err := check(c.store, c.p, c.target)
+		if (err == nil) != c.ok || (err != nil && !errors.Is(err, az.ErrForbidden)) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}

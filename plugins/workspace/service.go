@@ -534,7 +534,14 @@ func (s *Service) Viewer(ctx context.Context, token string) (api.Viewer, error) 
 		if e != nil || !member.Active {
 			return az.ErrForbidden
 		}
-		out = api.Viewer{Tenant: p.Tenant, Subject: p.ID, Kind: p.Kind, CanAdmin: s.d.Authorization.Check(tx, p, "member.set", p.Tenant) == nil}
+		self, e := s.d.Members.ListActiveMembers(tx, p.Tenant, az.MemberQuery{Subject: p.ID})
+		if e != nil {
+			return e
+		}
+		if len(self) != 1 {
+			return az.ErrForbidden
+		}
+		out = api.Viewer{Tenant: p.Tenant, Subject: p.ID, Name: self[0].Name, Kind: p.Kind, CanAdmin: s.d.Authorization.Check(tx, p, "member.set", p.Tenant) == nil}
 		return nil
 	})
 	return out, e

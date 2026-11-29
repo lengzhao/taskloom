@@ -665,3 +665,20 @@ func TestResultHistoryAndReadBoundaries(t *testing.T) {
 		t.Fatal("result page bypassed authorization", resp.StatusCode)
 	}
 }
+
+// Agents see display names in the directory and can search by them; they
+// still address people by subject.
+func TestListPeopleIncludesName(t *testing.T) {
+	f := setup(t)
+	if e := f.security.Rename(context.Background(), f.owner, "name-owner", capsecurity.RenameInput{Tenant: "t", Subject: "owner", Name: "张三"}); e != nil {
+		t.Fatal(e)
+	}
+	people, _ := json.Marshal(f.ok("list_people", map[string]string{"query": "张"}))
+	if !strings.Contains(string(people), `"subject":"owner"`) || !strings.Contains(string(people), `"name":"张三"`) || strings.Contains(string(people), `"subject":"agent"`) {
+		t.Fatal("search by name", string(people))
+	}
+	people, _ = json.Marshal(f.ok("list_people", map[string]string{"kind": "agent"}))
+	if !strings.Contains(string(people), `"name":""`) {
+		t.Fatal("unnamed agent", string(people))
+	}
+}

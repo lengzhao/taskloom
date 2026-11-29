@@ -32,6 +32,14 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		e = m.d.Security.ChangePassword(ctx, token, key, security.ChangePasswordInput{PasswordInput: security.PasswordInput{Tenant: p.Tenant, Subject: p.ID, Password: in.Password}, CurrentPassword: in.CurrentPassword})
 		return map[string]bool{"ok": e == nil}, e
 	}
+	if strings.HasSuffix(r.URL.Path, "/account/profile") {
+		var in struct{ Name string }
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		e = m.d.Security.Rename(ctx, token, key, security.RenameInput{Tenant: p.Tenant, Subject: p.ID, Name: in.Name})
+		return map[string]bool{"ok": e == nil}, e
+	}
 	view, e := m.d.Queries.Viewer(ctx, token)
 	if e != nil {
 		return nil, e
@@ -40,15 +48,22 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		return nil, az.ErrForbidden
 	}
 	switch {
-	case strings.HasSuffix(r.URL.Path, "/password"):
-		var in struct{ Password string }
+	case strings.HasSuffix(r.URL.Path, "/identities/rename"):
+		var in struct{ Subject, Name string }
 		if !httpx.Decode(w, r, &in) {
 			return nil, errDecoded
 		}
-		e = m.d.Security.SetPassword(ctx, token, key, security.PasswordInput{Tenant: p.Tenant, Subject: r.PathValue("id"), Password: in.Password})
+		e = m.d.Security.Rename(ctx, token, key, security.RenameInput{Tenant: p.Tenant, Subject: in.Subject, Name: in.Name})
+		return map[string]bool{"ok": e == nil}, e
+	case strings.HasSuffix(r.URL.Path, "/password"):
+		var in struct{ Subject, Password string }
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		e = m.d.Security.SetPassword(ctx, token, key, security.PasswordInput{Tenant: p.Tenant, Subject: in.Subject, Password: in.Password})
 		return map[string]bool{"ok": e == nil}, e
 	case strings.HasSuffix(r.URL.Path, "/identities"):
-		var in struct{ Subject, Kind, OwnerID, Password string }
+		var in struct{ Subject, Kind, OwnerID, Password, Name string }
 		if !httpx.Decode(w, r, &in) {
 			return nil, errDecoded
 		}
@@ -56,12 +71,12 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 			if in.OwnerID != "" {
 				return nil, fault.Input(fault.CodeInvalid, "OwnerID") // people have no owner
 			}
-			e = m.d.Security.CreateUser(ctx, token, key, security.UserInput{Tenant: p.Tenant, Username: in.Subject, Password: in.Password})
+			e = m.d.Security.CreateUser(ctx, token, key, security.UserInput{Tenant: p.Tenant, Username: in.Subject, Password: in.Password, Name: in.Name})
 		} else {
 			if in.Password != "" {
 				return nil, fault.Input(fault.CodeInvalid, "Password") // Agents sign in with credentials
 			}
-			e = m.d.Security.Create(ctx, token, key, identity.Principal{Tenant: p.Tenant, ID: in.Subject, Kind: in.Kind, OwnerID: in.OwnerID})
+			e = m.d.Security.Create(ctx, token, key, identity.Principal{Tenant: p.Tenant, ID: in.Subject, Kind: in.Kind, OwnerID: in.OwnerID, Name: in.Name})
 		}
 		return map[string]bool{"ok": e == nil}, e
 	case strings.HasSuffix(r.URL.Path, "/credentials/revoke"):

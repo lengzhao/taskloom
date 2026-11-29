@@ -168,6 +168,83 @@ func TestHTTPAuthenticatedWorkspaceLoop(t *testing.T) {
 	}
 }
 
+func TestProfileAndAdminRenameRoutes(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	overlay := filepath.Join(dir, "config.json")
+	raw, _ := json.Marshal(map[string]any{"sql": map[string]any{"config": map[string]any{"dsn": filepath.Join(dir, "db")}}})
+	if e := os.WriteFile(overlay, raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	_, graph, e := config.BuildFiles(ctx, "../../../base.yaml", overlay)
+	if e != nil {
+		t.Fatal(e)
+	}
+	storage, _ := build.GetByID[lifecycle.Resource](graph, "sql")
+	if e = storage.Open(ctx); e != nil {
+		t.Fatal(e)
+	}
+	defer storage.Close(ctx)
+	sec, _ := build.GetByID[*security.Service](graph, "security")
+	if e := sec.Bootstrap(ctx, security.AdminInput{Tenant: "t", Subject: "admin", Operator: "test", Reason: "fixture", Password: "AdminPassword123!"}); e != nil {
+		t.Fatal(e)
+	}
+	admin, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "admin", Password: "AdminPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	mux, _ := build.GetByID[http.Handler](graph, "http")
+	request := func(token, method, path, key string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(method, "/v1"+path, bytes.NewReader(b))
+		r.Header.Set("Origin", "http://127.0.0.1:8080")
+		r.Header.Set("X-Taskloom-Request", "1")
+		r.Header.Set("Idempotency-Key", key)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	must := func(w *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		if w.Code != status {
+			t.Fatalf("status %d expected %d", w.Code, status)
+		}
+	}
+	must(request(admin.Secret, "POST", "/admin/identities", "create-user", map[string]any{"Subject": "user", "Kind": "human", "Password": "userPassword123!", "Name": "新人"}), 200)
+	members := request(admin.Secret, "GET", "/admin/members", "", nil)
+	must(members, 200)
+	if !bytes.Contains(members.Body.Bytes(), []byte(`"Name":"新人"`)) {
+		t.Fatal("created name missing", members.Body.String())
+	}
+	user, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "user", Password: "userPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	must(request(user.Secret, "POST", "/account/profile", "self", map[string]any{"Name": "小明"}), 200)
+	me := request(user.Secret, "GET", "/me", "", nil)
+	must(me, 200)
+	if !bytes.Contains(me.Body.Bytes(), []byte(`"Name":"小明"`)) {
+		t.Fatal("me name", me.Body.String())
+	}
+	must(request(user.Secret, "POST", "/account/profile", "", map[string]any{"Name": "x"}), 400)
+	must(request(user.Secret, "POST", "/account/profile", "unknown", map[string]any{"Name": "x", "Subject": "admin"}), 400)
+	must(request(user.Secret, "POST", "/admin/identities/rename", "member-renames-admin", map[string]any{"Subject": "admin", "Name": "x"}), 403)
+	must(request(admin.Secret, "POST", "/admin/identities/rename", "admin-renames", map[string]any{"Subject": "user", "Name": "阿明"}), 200)
+	// An ID containing "/" is just a body field.
+	must(request(admin.Secret, "POST", "/admin/identities", "create-slash", map[string]any{"Subject": "ops/space", "Kind": "agent", "OwnerID": "user"}), 200)
+	must(request(admin.Secret, "POST", "/admin/identities/rename", "rename-slash", map[string]any{"Subject": "ops/space", "Name": "运维"}), 200)
+	if members = request(admin.Secret, "GET", "/admin/members", "", nil); !bytes.Contains(members.Body.Bytes(), []byte(`"Name":"运维"`)) {
+		t.Fatal("slash id rename", members.Body.String())
+	}
+	if me = request(user.Secret, "GET", "/me", "", nil); !bytes.Contains(me.Body.Bytes(), []byte(`"Name":"阿明"`)) {
+		t.Fatal("admin rename", me.Body.String())
+	}
+}
+
 func TestHTTPMemberAdministration(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -395,7 +472,7 @@ func TestPasswordLoginCreationAndReset(t *testing.T) {
 	must(userLogin, 200)
 	userCookie := userLogin.Result().Cookies()[0]
 	must(request("GET", "/admin/members", "", nil, "", userCookie), 403)
-	must(request("POST", "/admin/users/admin/password", "escalate", map[string]string{"Password": "OtherPassword123!"}, "", userCookie), 403)
+	must(request("POST", "/admin/users/password", "escalate", map[string]string{"Subject": "admin", "Password": "OtherPassword123!"}, "", userCookie), 403)
 	must(request("POST", "/account/password", "wrong-current", map[string]string{"CurrentPassword": "wrong", "Password": "NewPassword123!"}, "", userCookie), 403)
 	issuedResp := request("POST", "/admin/credentials", "alice-token", map[string]any{"Subject": "alice", "ExpiresAt": time.Now().Add(time.Hour)}, "", adminCookie)
 	must(issuedResp, 200)
@@ -410,7 +487,7 @@ func TestPasswordLoginCreationAndReset(t *testing.T) {
 	changed := login("alice", "NewPassword123!")
 	must(changed, 200)
 	newCookie := changed.Result().Cookies()[0]
-	must(request("POST", "/admin/users/alice/password", "reset", map[string]string{"Password": "ResetPassword123!"}, "", adminCookie), 200)
+	must(request("POST", "/admin/users/password", "reset", map[string]string{"Subject": "alice", "Password": "ResetPassword123!"}, "", adminCookie), 200)
 	must(request("GET", "/me", "", nil, "", newCookie), 401)
 	must(request("GET", "/me", "", nil, aliceToken.Secret, nil), 200)
 	must(request("GET", "/me", "", nil, "", adminCookie), 200)

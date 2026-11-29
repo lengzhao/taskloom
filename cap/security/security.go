@@ -20,6 +20,8 @@ type Administration interface {
 	Create(ctx context.Context, credential, idempotencyKey string, value identity.Principal) error
 	Issue(ctx context.Context, credential, idempotencyKey string, value IssueInput) (Issued, error)
 	Revoke(ctx context.Context, credential, idempotencyKey string, value RevokeInput) error
+	// Rename sets a display name; the caller renames itself or is an administrator.
+	Rename(ctx context.Context, credential, idempotencyKey string, value RenameInput) error
 }
 type Issued struct{ ID, Secret string }
 type IssueInput struct {
@@ -28,7 +30,8 @@ type IssueInput struct {
 }
 type RevokeInput struct{ Tenant, CredentialID string }
 
-type UserInput struct{ Tenant, Username, Password string }
+type UserInput struct{ Tenant, Username, Password, Name string }
+type RenameInput struct{ Tenant, Subject, Name string }
 type PasswordInput struct{ Tenant, Subject, Password string }
 type ChangePasswordInput struct {
 	PasswordInput

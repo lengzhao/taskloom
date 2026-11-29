@@ -173,7 +173,7 @@
   - URL 必须是 https，只有回环地址可用 http（供本地测试）；
   - `id` 合法且唯一。
 - 不强制要求配置 `require`：一个提供方本来就只服务一家企业时（例如飞书企业自建应用），这层检查是第二道防线，不是唯一防线。但示例和文档要明确推荐配置。
-- 新增 `examples/flows/oauth-login.config.yaml`，作为能真实构建的覆盖示例，内容为上面的飞书配置。文档另给一个 Google 片段：`subject: sub`、`name: name`、`require: {hd: example.com, email_verified: "true"}`，`userinfoURL` 为 `https://openidconnect.googleapis.com/v1/userinfo`，scope 为 `openid email profile`。
+- 新增 `examples/login/oauth.config.yaml`，作为能真实构建的覆盖示例（`examples/flows/` 只放流程示例，见 AGENTS.md），内容为上面的飞书配置。文档另给一个 Google 片段：`subject: sub`、`name: name`、`require: {hd: example.com, email_verified: "true"}`，`userinfoURL` 为 `https://openidconnect.googleapis.com/v1/userinfo`，scope 为 `openid email profile`。
 - 限流（设计者决定）：发起和回调两个端点合计，按 IP 每分钟 200 次。
   - 这与密码登录中“每个 IP”那一层的数值相同。密码登录另有“每个 IP + 用户名 20 次”一层，外部登录没有用户名，所以只用这一层。
   - 不用 20 次：部署在反向代理后面时，所有人共用一个地址，20 次会变成全公司每分钟约 10 次登录。

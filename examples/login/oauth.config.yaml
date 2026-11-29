@@ -1,0 +1,50 @@
+# External login through OAuth 2.0 providers (authorization code + PKCE, then
+# the provider's userinfo endpoint). Merge into the root config.yaml.
+#
+# A person a provider admits becomes "<provider id>:<subject>", e.g.
+# lark:ou_123, an ordinary member, named by the provider on first login only.
+# Such accounts never have a password. Fill in real values: the secret comes
+# only from this file. See docs/configuration.md#外部登录.
+http:
+  deps:
+    # Lists replace the base list whole: keep every base module.
+    modules: [health, workspace-api, task-api, workflow-api, file-api, mcp-api, audit-api, oauth-login]
+
+oauth-login:
+  use: identity/oauth
+  config:
+    # tenant: ""                    # the space to log into; empty = the only one
+    providers:
+      # Feishu enterprise self-built app. user_id needs the permission
+      # contact:user.employee_id:readonly; register redirectURL in the app.
+      - id: lark
+        label: 飞书
+        clientID: cli_xxxxxxxxxxxxxxxx
+        clientSecret: replace-with-app-secret
+        authURL: https://accounts.feishu.cn/open-apis/authen/v1/authorize
+        tokenURL: https://accounts.feishu.cn/oauth/v3/token
+        userinfoURL: https://open.feishu.cn/open-apis/authen/v1/user_info
+        redirectURL: https://taskloom.example.com/v1/session/oauth/lark/callback
+        scopes: [contact:user.employee_id:readonly]
+        subject: data.user_id
+        name: data.name
+        # Strongly recommended: admit only your own Feishu enterprise.
+        require:
+          data.tenant_key: replace-with-tenant-key
+      # Google Workspace, limited to one domain:
+      # - id: google
+      #   label: Google
+      #   clientID: xxxxx.apps.googleusercontent.com
+      #   clientSecret: replace-with-client-secret
+      #   authURL: https://accounts.google.com/o/oauth2/v2/auth
+      #   tokenURL: https://oauth2.googleapis.com/token
+      #   userinfoURL: https://openidconnect.googleapis.com/v1/userinfo
+      #   redirectURL: https://taskloom.example.com/v1/session/oauth/google/callback
+      #   scopes: [openid, email, profile]
+      #   subject: sub
+      #   name: name
+      #   require:
+      #     hd: example.com
+      #     email_verified: "true"
+  deps:
+    logins: security

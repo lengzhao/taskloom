@@ -4,7 +4,7 @@
 
 ## 通用约定
 
-- **认证**：浏览器只能用用户名和密码登录，登录签发的一小时凭据直接放在 HttpOnly、SameSite=Strict Cookie 中，有效与否只由凭据存储判断，进程重启或多实例不影响会话；非浏览器用 `Authorization: Bearer <凭据>`，这类凭据不能换成浏览器会话。
+- **认证**：浏览器用用户名和密码登录，或用部署配置的外部登录来源登录（见[外部登录](architecture.md#外部登录)）；两种登录都签发一小时凭据，直接放在 HttpOnly、SameSite=Strict Cookie 中，有效与否只由凭据存储判断，进程重启或多实例不影响会话；非浏览器用 `Authorization: Bearer <凭据>`，这类凭据不能换成浏览器会话。
 - **浏览器写入**：HTTP 传输层对所有路由统一要求：带 Origin 时必须等于 `http.config.origin`；无 Authorization 的非 GET 请求必须带 `X-Taskloom-Request: 1`。origin 只有回环主机（localhost、127.0.0.1、::1）可用 http，其余须 https；会话 Cookie 除回环主机外都是 Secure。多租户库须设置 `workspace-api.config.loginTenant`。
 - **写入**：都需 `Idempotency-Key`（缺少时 400 `idempotency_key_required`）；同键同载荷返回原结果，不同载荷 409 `idempotency_key_reused`。回执只存命令固定的引用与一次性返回值（如新建 ID、凭据编号），不存可推导的事实，见[命令生命周期](architecture.md#命令生命周期)。租户和作者来自认证主体，请求体不能指定。
 - **载荷**：JSON 使用导出字段名，路径绑定 ID，未知字段拒绝。正文上限 64KiB，业务文本上限 20000 字节。文件上传例外，见[文件](#文件)。响应不含租户（由认证决定）与任务创建序号。
@@ -39,14 +39,17 @@
 | 路径 | 说明 |
 | --- | --- |
 | POST /session、DELETE /session | Username/Password 登录（带 Bearer 返回 400）；登出吊销本会话的凭据，不影响其他会话 |
+| GET /session/providers | 无需登录：已配置的外部登录来源 `[{ID, Label}]`，未启用时为空数组 |
+| GET /session/oauth/{id} | 浏览器跳转到该来源授权（未知来源 404） |
+| GET /session/oauth/{id}/callback | 来源回跳：成功时设置会话 Cookie 并返回跳转到 `app` 的页面；任何失败都 302 到 `app?login=failed`，不区分原因 |
 | POST /account/password | 本人修改密码（CurrentPassword、Password；首次设置不需要旧密码） |
 | POST /account/profile | 本人修改昵称（Name；留空清除） |
 | GET /me | Tenant、Subject、Name、Kind、CanAdmin |
 | GET /admin/members | 管理员：本租户用户与 Agent（含停用），无凭据信息 |
 | POST /admin/members | 管理员：设置成员角色与启停（Subject、Role admin/member、Active）；租户取自认证；Agent 不能成为管理员，管理员不能撤销自己 |
-| POST /admin/identities | 管理员：创建用户（需 Password，人只能用密码登录）或 Agent（需 OwnerID，为同租户有效用户）；可选 Name 为昵称 |
+| POST /admin/identities | 管理员：创建用户（需 Password；ID 不能含 `:`，该前缀留给[外部登录](architecture.md#外部登录)）或 Agent（需 OwnerID，为同租户有效用户）；可选 Name 为昵称 |
 | POST /admin/identities/rename | 管理员修改同租户身份的昵称（Subject、Name；Name 留空清除） |
-| POST /admin/users/password | 管理员重置同租户用户密码（Subject、Password）；两类改密都撤销目标的全部登录会话，已签发凭据保持有效（见[身份、凭据与审计](architecture.md#身份凭据与审计)） |
+| POST /admin/users/password | 管理员重置同租户用户密码（Subject、Password；外部登录的身份没有密码，400）；两类改密都撤销目标的全部登录会话，已签发凭据保持有效（见[身份、凭据与审计](architecture.md#身份凭据与审计)） |
 | POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭据（Subject、ExpiresAt，最长 360 天）；明文只在首次响应中返回，重放只返回编号 |
 | POST /admin/credentials/revoke | 管理员：按 CredentialID 撤销 |
 | GET /admin/audit?limit=N | 管理员：本租户最近审计记录（默认 100，最多 500） |

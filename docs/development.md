@@ -41,7 +41,7 @@ go run ./cmd/taskloom-admin -mode enroll-agent -tenant example \
 go run ./cmd/taskloom
 ```
 
-打开 `http://127.0.0.1:8080/v1/app`，用 `admin` 和 stdin 给出的密码登录（8–128 字节，不经命令行参数）。浏览器只用密码登录；人需要脚本或工具调用 API 时，由管理员在“用户与 Agent”中签发凭据。初始化和恢复不签发凭据、不写任何文件。遗失密码时用 `-mode recover -password-stdin`：撤销该人全部旧凭据与会话并换成新密码。只有 `enroll-agent` 写 `-credential-file`：文件必须不存在、权限 0600，秘密不打印；数据库与文件不共享事务，写文件失败时换新路径重新登记。`-operator` 是审计声明，可信边界是部署机与数据库运维权限。
+打开 `http://127.0.0.1:8080/v1/app`，用 `admin` 和 stdin 给出的密码登录（8–128 字节，不经命令行参数）。浏览器只用密码登录；人需要脚本或工具调用 API 时，由管理员在“用户与 Agent”中签发凭据。初始化和恢复不签发凭据、不写任何文件。遗失密码时用 `-mode recover -password-stdin`：撤销该人全部旧凭据与会话并换成新密码。外部登录的身份（ID 含 `:`）恢复时不带 `-password-stdin`：只恢复为有效管理员并撤销旧凭据，此人仍用来源登录。启用外部登录见[外部登录配置](configuration.md#外部登录)。只有 `enroll-agent` 写 `-credential-file`：文件必须不存在、权限 0600，秘密不打印；数据库与文件不共享事务，写文件失败时换新路径重新登记。`-operator` 是审计声明，可信边界是部署机与数据库运维权限。
 
 ## 文件存储
 
@@ -67,6 +67,8 @@ AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… TASKLOOM_S3_TEST_ENDPOINT=127.0.
 - 工作台：内置浏览器在独立实例上验证过主路径、增量刷新与新待处理提醒，以及分页读取、负责人/处理人筛选、退回后转交、Skill 页的审核状态筛选与管理员审核；真实系统通知弹窗、resync 的真实触发（需 24h 以上保留期）未在浏览器中验证。
 
 真实 Agent 联调（AgentKit `platform/taskloom` + preset，单实例）：唤醒、认领、提交、验收与退回重交、运行中 steer、提问与回答、取消或改派后旧执行写入被拒并自行结束、Taskloom 停机退避与游标恢复、Agent 重启续用原执行、撤销凭据、拆分必需子任务后父任务重新唤醒并汇总提交。同一 Agent 的新旧两个凭据并存时会互相抢回执行：多实例须各用不同 Agent，或先停旧实例再换凭据。
+
+外部登录：`identity/oauth` 只用本地假来源（`httptest`）测试了授权跳转、PKCE、换 token、用户信息映射与各类失败；真实飞书或其他来源的联调须在部署环境完成。并发首次登录在 SQLite 上测试，冲突重试路径在 MySQL 上未验证。
 
 S3：`storage/s3` 的集成测试在本机 SeaweedFS S3 网关上通过；取消上传可能遗留未完成分段，由桶生命周期规则清理。
 

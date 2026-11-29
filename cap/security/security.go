@@ -23,6 +23,18 @@ type Administration interface {
 	// Rename sets a display name; the caller renames itself or is an administrator.
 	Rename(ctx context.Context, credential, idempotencyKey string, value RenameInput) error
 }
+
+// ExternalLogin admits a person an external provider has just verified. Only
+// the external login module consumes it; it is never an HTTP route itself.
+type ExternalLogin interface {
+	ExternalLogin(ctx context.Context, value ExternalLoginInput) (Issued, error)
+}
+
+// ExternalLoginInput names the verified person. Subject is
+// "<provider>:<external ID>"; Name is only used when the person is first
+// provisioned. The tenant is always the database's only one.
+type ExternalLoginInput struct{ Subject, Name string }
+
 type Issued struct{ ID, Secret string }
 type IssueInput struct {
 	Tenant, Subject string

@@ -75,6 +75,9 @@ func (s *Service) Bootstrap(ctx context.Context, in AdminInput) error {
 	if !valid(in.Tenant) || !valid(in.Subject) || !valid(in.Operator) || !valid(in.Reason) {
 		return errors.New("bootstrap requires tenant, subject, operator and reason")
 	}
+	if domain.External(in.Subject) {
+		return errors.New("bootstrap needs a password account; external subjects cannot have a password")
+	}
 	name, ok := domain.ValidName(in.Name)
 	if !ok {
 		return fault.Input(fault.CodeInvalid, "Name")
@@ -229,9 +232,15 @@ func (s *Service) Recover(ctx context.Context, in AdminInput) error {
 	if !valid(in.Tenant) || !valid(in.Subject) || !valid(in.Operator) || !valid(in.Reason) {
 		return errors.New("recovery requires tenant, subject, operator and reason")
 	}
-	hash, err := passwordHash(in.Password)
-	if err != nil {
-		return err
+	// An external person keeps signing in with their provider: recovery
+	// restores the role and sets no password.
+	external := domain.External(in.Subject)
+	var hash string
+	if !external {
+		var err error
+		if hash, err = passwordHash(in.Password); err != nil {
+			return err
+		}
 	}
 	return s.d.Transactions.Do(ctx, func(tx context.Context) error {
 		p, err := s.d.Principals.Resolve(tx, in.Tenant, in.Subject)
@@ -244,8 +253,10 @@ func (s *Service) Recover(ctx context.Context, in AdminInput) error {
 		if err = s.d.Credentials.RevokeSubjectCredentials(tx, p.Tenant, p.ID); err != nil {
 			return err
 		}
-		if err = s.d.Passwords.SetPasswordHash(tx, p.Tenant, p.ID, hash); err != nil {
-			return err
+		if !external {
+			if err = s.d.Passwords.SetPasswordHash(tx, p.Tenant, p.ID, hash); err != nil {
+				return err
+			}
 		}
 		if err := s.d.Members.SetMember(tx, authorization.Member{Tenant: p.Tenant, Subject: p.ID, Role: "admin", Active: true}); err != nil {
 			return err

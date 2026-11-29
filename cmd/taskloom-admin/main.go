@@ -36,7 +36,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 	subject := f.String("subject", "", "administrator or Agent ID")
 	operator := f.String("operator", "", "audited local operator")
 	reason := f.String("reason", "", "audited reason")
-	passwordStdin := f.Bool("password-stdin", false, "bootstrap and recover: read the administrator password from the first stdin line")
+	passwordStdin := f.Bool("password-stdin", false, "bootstrap and recover: read the administrator password from the first stdin line (not for an external subject)")
 	path := f.String("credential-file", "", "enroll-agent: new private credential output file")
 	owner := f.String("owner", "", "enroll-agent: human owner ID")
 	name := f.String("name", "", "bootstrap: optional display name")
@@ -58,12 +58,19 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 		fmt.Fprintln(errout, "enroll-agent requires credential-file and a ttl within 360 days, and takes no password")
 		return 2
 	}
-	if !agent && (!*passwordStdin || *path != "") {
+	// Recovering an external person restores the role only: they keep signing
+	// in with their provider and never get a password.
+	externalRecover := *mode == "recover" && domain.External(*subject)
+	if externalRecover && (*passwordStdin || *path != "") {
+		fmt.Fprintln(errout, "recovering an external subject takes no password and writes no credential file")
+		return 2
+	}
+	if !agent && !externalRecover && (!*passwordStdin || *path != "") {
 		fmt.Fprintln(errout, "bootstrap and recover require -password-stdin and write no credential file")
 		return 2
 	}
 	var password string
-	if !agent {
+	if !agent && !externalRecover {
 		line, err := bufio.NewReader(stdin).ReadString('\n')
 		password = strings.TrimRight(line, "\r\n")
 		if (err != nil && err != io.EOF) || !domain.ValidPassword(password) {
@@ -102,6 +109,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 		if err != nil {
 			fmt.Fprintln(errout, err)
 			return 1
+		}
+		if externalRecover {
+			fmt.Fprintln(out, "administrator restored; sign in with the external provider")
+			return 0
 		}
 		fmt.Fprintln(out, "administrator password set; sign in with it")
 		return 0

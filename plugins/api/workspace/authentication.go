@@ -82,7 +82,7 @@ func (m *Module) session(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		m.setSession(w, r, "", -1)
+		httpx.SetSession(w, r, "", -1)
 		httpx.Write(w, map[string]bool{"ok": true})
 		return
 	}
@@ -105,6 +105,6 @@ func (m *Module) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The cookie lifetime is only a hint; the credential's own expiry decides.
-	m.setSession(w, r, issued.Secret, int(time.Hour/time.Second))
+	httpx.SetSession(w, r, issued.Secret, int(time.Hour/time.Second))
 	httpx.Write(w, map[string]bool{"ok": true})
 }

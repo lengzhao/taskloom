@@ -33,3 +33,19 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 `http.config.origin`、loginTenant、Cookie 与生产 HTTPS 配置见 [API](api.md#通用约定)。
 
 用户登录默认从主体目录确定唯一的人类成员租户，因此单租户部署无需填写租户。多租户数据库须在 `workspace-api.config.loginTenant` 指定本页面的登录租户；不提供匿名租户目录或跨租户用户名搜索。Agent 凭据仍携带可信租户。
+
+## 外部登录
+
+`identity/oauth` 不在 base 中，按 [examples/login/oauth.config.yaml](../examples/login/oauth.config.yaml) 合并进 config.yaml 启用，并把 `oauth-login` 加进 `http.deps.modules`（列表整体替换）。行为见[外部登录](architecture.md#外部登录)。
+
+- 外部登录只加入库中唯一的租户，不能配置租户：多租户数据库拒绝外部登录，配错的租户名也不会凭空开通出一个新租户。
+- `providers`：列表，每项为一个来源：
+  - `id`：Subject 前缀和路由段，须匹配 `^[a-z][a-z0-9-]{0,31}$` 且不重复。改 id 等于换一批身份。
+  - `label`：登录按钮文字。
+  - `clientID`、`clientSecret`：来源应用凭据，只写在 config 文件里，不做环境插值，不进日志。
+  - `authURL`、`tokenURL`、`userinfoURL`、`redirectURL`：须为 https，只有回环主机可用 http。`redirectURL` 是 `<origin>/v1/session/oauth/<id>/callback`，须在来源应用里登记。
+  - `scopes`：授权范围列表。
+  - `subject`、`name`：用户信息 JSON 中的点路径（只逐级访问对象），`subject` 须取到非空字符串。
+  - `require`：点路径 → 期望值；值一律写字符串，布尔值写 `"true"`/`"false"`。不强制，但强烈建议用它把来源限定到自己的企业或域名。
+
+构建时校验上述规则，失败即拒绝启动。

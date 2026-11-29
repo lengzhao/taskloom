@@ -10,6 +10,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/lifecycle"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"github.com/lengzhao/taskloom/plugins/security"
+	sqlstore "github.com/lengzhao/taskloom/plugins/storage/sql"
 	"github.com/lengzhao/taskloom/runtime/config"
 	"os"
 	"path/filepath"
@@ -160,5 +161,44 @@ func TestBootstrapSetsDisplayName(t *testing.T) {
 	p, e := principals.Resolve(context.Background(), "t", "admin")
 	if e != nil || p.Name != "管理员" {
 		t.Fatalf("admin = %+v, %v", p, e)
+	}
+}
+
+// An external person is restored as administrator without a password: they
+// keep signing in with their provider.
+func TestRecoverExternalNeedsNoPassword(t *testing.T) {
+	dir := t.TempDir()
+	overlay := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(overlay, []byte(dbOverlay(dir)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	bootstrap := []string{"-base", "../../base.yaml", "-config", overlay, "-mode", "bootstrap", "-password-stdin", "-tenant", "t", "-subject", "admin", "-operator", "operator", "-reason", "initial"}
+	if code := run(context.Background(), bootstrap, password(), &out, &errs); code != 0 {
+		t.Fatalf("code=%d %s", code, &errs)
+	}
+	_, graph, e := config.BuildFiles(context.Background(), "../../base.yaml", overlay)
+	if e != nil {
+		t.Fatal(e)
+	}
+	storage, _ := build.GetByID[lifecycle.Resource](graph, "sql")
+	if e = storage.Open(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	db, _ := build.GetByID[*sqlstore.Store](graph, "sql")
+	e = db.Do(context.Background(), func(tx context.Context) error {
+		return db.CreatePrincipal(tx, identity.Principal{Tenant: "t", ID: "lark:ou_1", Kind: "human"})
+	})
+	storage.Close(context.Background())
+	if e != nil {
+		t.Fatal(e)
+	}
+	out.Reset()
+	recover := []string{"-base", "../../base.yaml", "-config", overlay, "-mode", "recover", "-tenant", "t", "-subject", "lark:ou_1", "-operator", "operator", "-reason", "lost admins"}
+	if code := run(context.Background(), recover, strings.NewReader(""), &out, &errs); code != 0 {
+		t.Fatalf("code=%d %s", code, &errs)
+	}
+	if !strings.Contains(out.String(), "sign in with the external provider") {
+		t.Fatalf("out = %q", out.String())
 	}
 }

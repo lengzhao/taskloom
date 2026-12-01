@@ -235,8 +235,12 @@ func (s *Query) List(ctx context.Context, token string, f api.ListFilter) ([]api
 	if f.Limit < 0 || f.Limit > api.MaxListLimit || (f.Limit > 0 && len(f.IDs) > 0) || (f.Limit == 0 && f.Cursor != "") {
 		return nil, "", fault.Input(fault.CodeInvalid, "limit")
 	}
+	words, e := searchWords(f.Query)
+	if e != nil {
+		return nil, "", e
+	}
 	out, next := []api.Summary{}, ""
-	e := s.d.Transactions.View(ctx, func(tx context.Context) error {
+	e = s.d.Transactions.View(ctx, func(tx context.Context) error {
 		p, e := s.d.Identity.Authenticate(tx, token)
 		if e != nil {
 			return e
@@ -248,6 +252,10 @@ func (s *Query) List(ctx context.Context, token string, f api.ListFilter) ([]api
 		blocked := []api.Summary{}
 		// add derives one row; it reports whether the row joined the page.
 		add := func(t task.Task) error {
+			// Matching first only skips work: unreadable tasks are dropped below either way.
+			if len(words) > 0 && !matches(t, words) {
+				return nil
+			}
 			if s.d.Authorization.Check(tx, p, "task.read", t.ID) != nil {
 				return nil
 			}

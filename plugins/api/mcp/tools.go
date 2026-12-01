@@ -169,6 +169,7 @@ func toolList() []tool {
 	task, basis := str(descTask), str(descBasis)
 	return []tool{
 		{"inbox", "列出当前等你处理的任务（下一步在等你），含当前步骤和等待原因（如验收未通过等待重新提交）。任务较多时分页：返回 next_cursor 时，把它作为 cursor 取下一页。", schema(nil, map[string]any{"cursor": str("可选：上一页返回的 next_cursor")})},
+		{"find_tasks", "按关键词在你可读的任务中查找：空格分隔的每个词都要出现在标题或目标中（不区分大小写）；包括已完成和已取消的任务。只返回摘要，用 read_task 读详情。返回 next_cursor 时，把它作为 cursor 取下一页。", schema([]string{"query"}, map[string]any{"query": str("必填：空格分隔的关键词"), "cursor": str("可选：上一页返回的 next_cursor")})},
 		{"read_task", "读取任务：目标、验收标准、状态、下一步等谁、你能做哪些操作及不能做的原因、待回答问题、当前结果和最近时间线，并返回写操作所需的 basis。时间线只含最近 " + strconv.Itoa(timelineLimit) + " 条；返回 earlier_before 时，把它作为 before 读更早的记录。", schema([]string{"task_id"}, map[string]any{"task_id": task, "before": str("可选：上次返回的 earlier_before，读取更早的时间线")})},
 		{"read_result", "按结果编号完整读取正式结果。read_task 的 current_result 只提供预览；引用时使用 result_id。返回 next_cursor 时原样传入 cursor 续读，直到不再返回。", schema([]string{"task_id", "result_id"}, map[string]any{"task_id": task, "result_id": str("正式结果编号"), "cursor": str("可选：上页返回的 next_cursor")})},
 		{"list_people", "查找空间内的有效成员（用户与 Agent），用于 ask 的 to 或 create_task 的 owner/assignee。按 ID 或昵称片段搜索（name 为昵称，未设置时为空），按 subject 排序分页：返回 next 时，把它作为 after 取下一页。", schema(nil, map[string]any{"query": str("可选：ID 或昵称中包含的文字"), "kind": map[string]any{"type": "string", "enum": []string{"human", "agent"}, "description": "可选：只列用户或只列 Agent"}, "after": str("可选：上一页返回的 next")})},
@@ -262,6 +263,25 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		}
 		if len(items) == 0 {
 			return "当前没有等你处理的任务。", nil
+		}
+		return pretty(items), nil
+	case "find_tasks":
+		if err := required(args, "query"); err != nil {
+			return "", err
+		}
+		found, next, err := m.d.Workflow.List(ctx, c.token, work.ListFilter{Query: args.str("query"), Limit: findPage, Cursor: args.str("cursor")})
+		if err != nil {
+			return "", err
+		}
+		items := []map[string]any{}
+		for _, x := range found {
+			items = append(items, map[string]any{"task_id": x.Task.ID, "title": x.Task.Title, "step": x.Position.State, "waiting": x.Position.Waiting, "next_actor": x.NextActor, "updated_at": x.UpdatedAt})
+		}
+		if next != "" {
+			return pretty(map[string]any{"tasks": items, "next_cursor": next}), nil
+		}
+		if len(items) == 0 {
+			return "没有找到标题或目标包含这些词的任务。", nil
 		}
 		return pretty(items), nil
 	case "list_people":
@@ -480,6 +500,9 @@ const timelineLimit = 20
 
 // inboxPage bounds one inbox call; most Agents see a single page.
 const inboxPage = 50
+
+// findPage bounds one find_tasks call.
+const findPage = 50
 
 // others lists the task's participants besides the caller: who is already
 // involved. Anyone in list_people may still be asked.

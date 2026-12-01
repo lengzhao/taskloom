@@ -58,7 +58,7 @@ func key(r *http.Request) string { return r.Header.Get("Idempotency-Key") }
 
 func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := work.ListFilter{IDs: q["id"]}
+	f := work.ListFilter{IDs: q["id"], Query: q.Get("q")}
 	if raw := q.Get("mine"); raw != "" {
 		mine, err := strconv.ParseBool(raw)
 		if err != nil {

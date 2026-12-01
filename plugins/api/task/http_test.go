@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,6 +143,16 @@ func TestErrorsExplainTheFix(t *testing.T) {
 	}
 	if status, raw = call("GET", "/tasks?mine=true", "", nil); status != 200 || json.Unmarshal(raw, &rows) != nil || len(rows) != 1 || !rows[0].ForMe || rows[0].NextActor != "owner" || rows[0].UpdatedAt == "" {
 		t.Fatalf("mine %d %s", status, raw)
+	}
+	// q keeps tasks whose title or goal holds every word.
+	if status, raw = call("GET", "/tasks?q="+url.QueryEscape("周报 本周"), "", nil); status != 200 || json.Unmarshal(raw, &rows) != nil || len(rows) != 1 || rows[0].Task.ID != id {
+		t.Fatalf("search %d %s", status, raw)
+	}
+	if status, raw = call("GET", "/tasks?q="+url.QueryEscape("不存在的词"), "", nil); status != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("search miss %d %s", status, raw)
+	}
+	if status, raw = call("GET", "/tasks?q=a+b+c+d+e+f+g+h+i", "", nil); status != 400 || json.Unmarshal(raw, &p) != nil || p.Field != "q" {
+		t.Fatalf("search words %d %s", status, raw)
 	}
 	// Assigning to self starts work; the response is the same view.
 	if status, raw = call("POST", "/tasks/"+id+"/assign", "a1", map[string]any{"Subject": "owner"}); status != 200 || json.Unmarshal(raw, &v) != nil || v.NextActor != "assignee" || v.Task.ID != id {

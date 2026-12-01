@@ -252,11 +252,12 @@ func (s *Query) List(ctx context.Context, token string, f api.ListFilter) ([]api
 		blocked := []api.Summary{}
 		// add derives one row; it reports whether the row joined the page.
 		add := func(t task.Task) error {
-			// Matching first only skips work: unreadable tasks are dropped below either way.
-			if len(words) > 0 && !matches(t, words) {
+			// Check access before matching, so the time a request takes never
+			// depends on what an unreadable task says.
+			if s.d.Authorization.Check(tx, p, "task.read", t.ID) != nil {
 				return nil
 			}
-			if s.d.Authorization.Check(tx, p, "task.read", t.ID) != nil {
+			if len(words) > 0 && !matches(t, words) {
 				return nil
 			}
 			v, e := s.ReadFacts(tx, t)

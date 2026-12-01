@@ -4,7 +4,7 @@
 
 **Goal:** 让调用者（HTTP `GET /tasks?q=` 与 MCP `find_tasks`）按关键词在自己可读的任务中查找标题或目标。
 
-**Architecture:** `cap/workflow.ListFilter` 加 `Query`。`workflow.Query.List` 逐条处理任务时，先对标题和目标做多词 AND 的子串匹配，不命中的在权限检查和推导前跳过。HTTP 只透传参数；MCP 新工具复用 `List`。
+**Architecture:** `cap/workflow.ListFilter` 加 `Query`。`workflow.Query.List` 逐条处理任务时，先对标题和目标做多词 AND 的子串匹配，先做权限检查，可读但不命中的在推导前跳过（终审修正）。HTTP 只透传参数；MCP 新工具复用 `List`。
 
 **Tech Stack:** Go、PluginKit、GORM（不改存储）。
 
@@ -82,7 +82,7 @@ Expected: 编译失败（`Query` 未定义）
   - `plugins/workflow/search.go`：实现 `searchWords`（`strings.Fields` 后统一转小写；超过 `api.MaxQueryWords` 返回 `fault.Input(fault.CodeInvalid, "q")`）和 `matches`。
   - `query.go` 的 `List`：
     - 在已有的 limit 校验之后调用 `searchWords`，在打开事务之前；
-    - `add` 的第一行改为 `if len(words) > 0 && !matches(t, words) { return nil }`，放在 `task.read` 检查之前。
+    - `add` 在 `task.read` 检查之后加 `if len(words) > 0 && !matches(t, words) { return nil }`（终审修正：先匹配会让响应时间随不可读任务内容变化）。
 
 - [ ] **Step 5: 运行，确认通过**
 
@@ -156,7 +156,7 @@ text, _ = f.tool("find_tasks", map[string]any{"query": "不存在"})    // == "�
 - [ ] **Step 4: 更新 `docs/mcp-adapter.md`**：在 `inbox` 行之后加一行：
 
 ```
-| find_tasks | workflow.List（query，每页 50） | 按关键词在可读任务中查找：每个词都须出现在标题或目标中（不区分大小写），含已完成和已取消的任务；每行 task_id、title、step、waiting、next_actor、updated_at；分页同 inbox，一页不满也可能有 next_cursor |
+| find_tasks | workflow.List（query，每页 50） | 按关键词在可读任务中查找：每个词都须出现在标题或目标中（不区分大小写），含已完成和已取消的任务；每行 task_id、title、step、waiting、next_actor、updated_at；分页同 inbox |
 ```
 
 - [ ] **Step 5: 运行确认通过**：`go test ./plugins/api/mcp/ -v`，Expected: PASS。

@@ -1,6 +1,6 @@
 // Package mcp adapts the shared task commands to the Model Context Protocol
 // (Streamable HTTP, JSON responses only) so an Agent connects with one URL and
-// its business credential. It is a protocol adapter like api/workflow: every
+// its business credential. It is a protocol adapter like api/work: every
 // rule, authorization, version and idempotency check stays in the commands it
 // calls. It keeps no per-session state and starts no background work.
 package mcp
@@ -63,12 +63,12 @@ type files interface {
 	capfile.Queries
 }
 
-// Deps has eight fields, one per Agent-facing capability. Like api/workflow it
+// Deps has eight fields, one per Agent-facing capability. Like api/work it
 // only translates a protocol; splitting it would scatter one tool table across
 // adapters without separating any rule.
 type Deps struct {
 	Comments   commenter        `json:"comments"`
-	Workflow   taskview.Queries `json:"workflow"`
+	Views      taskview.Queries `json:"views"`
 	Executions claimer          `json:"executions"`
 	Results    submitter        `json:"results"`
 	Questions  asker            `json:"questions"`
@@ -83,7 +83,7 @@ type Module struct{ d Deps }
 
 func init() {
 	pluginkit.Register("api/mcp", func(_ struct{}, d Deps) (*Module, error) {
-		if d.Comments == nil || d.Workflow == nil || d.Executions == nil || d.Results == nil || d.Questions == nil || d.People == nil || d.Files == nil || d.Tags == nil {
+		if d.Comments == nil || d.Views == nil || d.Executions == nil || d.Results == nil || d.Questions == nil || d.People == nil || d.Files == nil || d.Tags == nil {
 			return nil, fault.ErrInput
 		}
 		return &Module{d}, nil

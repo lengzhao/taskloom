@@ -1,6 +1,6 @@
 # 移除 cap/workflow：拆分映射与受影响清单
 
-状态：已确认（2026-12-02，D1–D4 按推荐）。第一步（契约）已在 `refactor/remove-cap-workflow` 实施，基于 `feat/task-search`（c0e13ae）；第二步（插件/配置）未做。
+状态：已确认（2026-12-02，D1–D4 按推荐），两步均已在 `refactor/remove-cap-workflow` 实施，基于 `feat/task-search`（c0e13ae）。
 
 ## 动机
 
@@ -93,6 +93,23 @@ D2 已定为并入 `cap/fault`。备选曾是把执行类码放 `cap/execution`�
 ### 配置（第二步）
 
 `base.yaml`（第 17、123–124、190–196、206、240 行），`examples/skills/skills.config.yaml:11`，`examples/login/oauth.config.yaml:13`。
+
+## 第二步实施结果
+
+| 原位置 | 新位置 |
+| --- | --- |
+| `plugins/workflow/execution.go`（commands/execution） | `plugins/execution` |
+| `plugins/workflow/results.go`（commands/result） | `plugins/result` |
+| `plugins/workflow/questions.go`（commands/question） | `plugins/question` |
+| `plugins/workflow/control.go`（commands/flow） | `plugins/control` |
+| `plugins/workflow/query.go`、`search.go`（query/workflow） | `plugins/taskview`，kind 改为 `query/task` |
+| `plugins/workflow/service.go` 中的 id/run/load/finish/fence | `runtime/taskcmd`（ID、Run、Load、Finish、Fence） |
+| query.go 中的 agentCredential/ownExecution/submitBlock | `domain/claim`（Credential、Owns、SubmitBlock），提交命令与任务视图共用 |
+| `plugins/workflow/*_test.go`（跨模块真实配置图场景） | `plugins/scenario`（仅测试） |
+| `plugins/api/workflow`（api/workflow） | `plugins/api/work`（api/work） |
+| 节点 `workflow-query`、`workflow-api` | `task-query`、`work-api`；work-api 与 mcp-api 的 Deps 字段 `workflow` 改为 `views`（与 task-api 一致） |
+
+迁移 ID `workflow/001`、`workflow/002` 及 `plugins/storage/sql/workflow.go` 保持不变。覆盖了旧节点 ID 或 Deps 字段 `workflow` 的部署 config 需按新名修改。
 
 ## 实施顺序
 

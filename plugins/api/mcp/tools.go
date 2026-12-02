@@ -250,7 +250,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 	}
 	switch name {
 	case "inbox":
-		all, next, err := m.d.Workflow.List(ctx, c.token, taskview.ListFilter{Mine: true, Limit: inboxPage, Cursor: args.str("cursor")})
+		all, next, err := m.d.Views.List(ctx, c.token, taskview.ListFilter{Mine: true, Limit: inboxPage, Cursor: args.str("cursor")})
 		if err != nil {
 			return "", err
 		}
@@ -272,7 +272,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err := required(args, "query"); err != nil {
 			return "", err
 		}
-		found, next, err := m.d.Workflow.List(ctx, c.token, taskview.ListFilter{Query: args.str("query"), Limit: findPage, Cursor: args.str("cursor")})
+		found, next, err := m.d.Views.List(ctx, c.token, taskview.ListFilter{Query: args.str("query"), Limit: findPage, Cursor: args.str("cursor")})
 		if err != nil {
 			return "", err
 		}
@@ -306,7 +306,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return "", err
 		}
 		taskID := args.str("task_id")
-		page, err := m.d.Workflow.ReadResult(ctx, c.token, taskID, args.str("result_id"), args.str("cursor"))
+		page, err := m.d.Views.ReadResult(ctx, c.token, taskID, args.str("result_id"), args.str("cursor"))
 		if err != nil {
 			return "", err
 		}
@@ -477,7 +477,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err != nil {
 			return "", err
 		}
-		s, err := m.d.Workflow.Read(ctx, c.token, b.TaskID, 0)
+		s, err := m.d.Views.Read(ctx, c.token, b.TaskID, 0)
 		if err != nil {
 			return "", err
 		}
@@ -520,7 +520,7 @@ func others(w taskview.View) []string {
 }
 
 func (m *Module) readTask(ctx context.Context, c call, taskID string, before int64) (string, error) {
-	w, err := m.d.Workflow.Read(ctx, c.token, taskID, before)
+	w, err := m.d.Views.Read(ctx, c.token, taskID, before)
 	if err != nil {
 		return "", err
 	}

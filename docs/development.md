@@ -24,11 +24,11 @@ sh scripts/check.sh race    # 竞态检查
 
 CI（[.github/workflows/ci.yml](../.github/workflows/ci.yml)）在推送 main 和每个 PR 上于 ubuntu 用 go.mod 指定的 Go 版本并行运行以上两条命令，不另写检查逻辑。
 
-Go 依赖首次需下载，不需要 Ruby。配置图由 PluginKit 真实构建校验（`-check` 与 runtime/config、workflow 扩展测试），文档链接由 `runtime/architecture` 测试校验。HTTP 和 CLI 测试需要本机回环端口。受限沙箱若禁止 bind，应在允许本机监听的环境运行，不能把环境失败算作通过。
+Go 依赖首次需下载，不需要 Ruby。配置图由 PluginKit 真实构建校验（`-check` 与 runtime/config、`plugins/scenario` 扩展测试），文档链接由 `runtime/architecture` 测试校验。HTTP 和 CLI 测试需要本机回环端口。受限沙箱若禁止 bind，应在允许本机监听的环境运行，不能把环境失败算作通过。
 
 ## 两层装配实现
 
-合并规则见[两层配置](configuration.md#规则)。实现直接调用 AgentKit `config.MergeYAML` 与 PluginKit `build.Build[lifecycle.Component]`，不复制合并算法，不复用 AgentKit runner 的 resolver。空文件、注释文件或 `{}` 是有效的空 config；凭据引用由凭据适配能力解释，加载器不解密。流转语义由 `plugins/flow` 与 workflow 用例测试负责，静态引用校验不等于流转实现。
+合并规则见[两层配置](configuration.md#规则)。实现直接调用 AgentKit `config.MergeYAML` 与 PluginKit `build.Build[lifecycle.Component]`，不复制合并算法，不复用 AgentKit runner 的 resolver。空文件、注释文件或 `{}` 是有效的空 config；凭据引用由凭据适配能力解释，加载器不解密。流转语义由 `plugins/flow` 与 `plugins/scenario` 用例测试负责，静态引用校验不等于流转实现。
 
 ## 初始化与 Agent 登记
 
@@ -63,7 +63,7 @@ AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… TASKLOOM_S3_TEST_ENDPOINT=127.0.
 - 安全：并发幂等与冲突、撤权后重放、跨租户、初始化一次性、离线恢复、凭据不重复泄密、Agent 不继承所属人、Origin/CSRF、会话失效。
 - 任务与流程：依据版本冲突、并发认领、取消与旧执行写入、结果替换、重开限制、未答问题阻止完成、转交与改派资格（处理人、派送人、项目负责人）、列表分页、变化补拉重新鉴权与过期游标重同步、写入失败整体回滚、停机时在途请求完成。
 - 文件：原子写入、路径穿越、上传超限与幂等、断开不留字节、移出参与者后不可读、跨任务引用拒绝、MCP 上传与读取。
-- 任务拆分、项目可见性与负责人移交：见 `plugins/workflow`、`plugins/access/default` 的真实配置图测试。
+- 任务拆分、项目可见性与负责人移交：见 `plugins/scenario`、`plugins/access/default` 的真实配置图测试。
 - 工作台：内置浏览器在独立实例上验证过主路径、增量刷新与新待处理提醒，以及分页读取、负责人/处理人筛选、退回后转交、Skill 页的审核状态筛选与管理员审核；真实系统通知弹窗、resync 的真实触发（需 24h 以上保留期）未在浏览器中验证。
 
 真实 Agent 联调（AgentKit `platform/taskloom` + preset，单实例）：唤醒、认领、提交、验收与退回重交、运行中 steer、提问与回答、取消或改派后旧执行写入被拒并自行结束、Taskloom 停机退避与游标恢复、Agent 重启续用原执行、撤销凭据、拆分必需子任务后父任务重新唤醒并汇总提交。同一 Agent 的新旧两个凭据并存时会互相抢回执行：多实例须各用不同 Agent，或先停旧实例再换凭据。

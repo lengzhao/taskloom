@@ -26,7 +26,7 @@ import (
 	local "github.com/lengzhao/taskloom/plugins/identity/local"
 	"github.com/lengzhao/taskloom/plugins/security"
 	store "github.com/lengzhao/taskloom/plugins/storage/sql"
-	wfplugin "github.com/lengzhao/taskloom/plugins/workflow"
+	viewplugin "github.com/lengzhao/taskloom/plugins/taskview"
 	workspace "github.com/lengzhao/taskloom/plugins/workspace"
 	"github.com/lengzhao/taskloom/runtime/command"
 )
@@ -59,10 +59,10 @@ func (noPlacer) Apply(context.Context, identity.Principal, plan.Placement) error
 
 // readBack answers Create and Edit with current facts, as the HTTP API does:
 // commands return only a Ref, the same Ref their receipt stores. Reads go
-// through the workflow task view, the one read path the API serves.
+// through the task view, the one read path the API serves.
 type readBack struct {
 	*workspace.Service
-	q *wfplugin.Query
+	q *viewplugin.Query
 }
 
 func (r readBack) Get(ctx context.Context, token, id string, after int64) (taskview.View, error) {
@@ -121,7 +121,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	q, e := wfplugin.NewQuery(wfplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Results: s, Reviews: s, Identity: id, Authorization: az, Questions: s, Plan: s, Participants: s})
+	q, e := viewplugin.NewQuery(viewplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Results: s, Reviews: s, Identity: id, Authorization: az, Questions: s, Plan: s, Participants: s})
 	if e != nil {
 		t.Fatal(e)
 	}

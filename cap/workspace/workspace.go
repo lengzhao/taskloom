@@ -73,7 +73,7 @@ type Comment struct {
 
 // Ref is what a task command fixed: the task and, for a comment, the commit it
 // appended. Its receipt stores only this, so a replay returns the same Ref;
-// callers read current facts through the workflow queries.
+// callers read current facts through the task view.
 type Ref struct {
 	TaskID   string
 	CommitID string `json:",omitempty"`

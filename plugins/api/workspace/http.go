@@ -27,7 +27,7 @@ type Config struct {
 	LoginTenant string `json:"loginTenant"`
 }
 
-// Tasks have their own adapters (api/task, api/workflow); this module serves
+// Tasks have their own adapters (api/task, api/work); this module serves
 // the session, the space and its projects, the member directory, the change
 // feed and administration.
 type Deps struct {

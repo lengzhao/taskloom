@@ -8,8 +8,10 @@ import (
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -70,7 +72,7 @@ func TestProjectMembersSeeEveryTaskOfTheProject(t *testing.T) {
 	if e = f.comment(member, "member-comment", d.Task.ID); e != nil {
 		t.Fatal("project member cannot comment", e)
 	}
-	if _, e = f.ex.Assign(f.ctx, member, "member-assign", api.Assignment{TaskID: d.Task.ID, Subject: "member"}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.ex.Assign(f.ctx, member, "member-assign", execution.Assignment{TaskID: d.Task.ID, Subject: "member"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("project member managed the task", e)
 	}
 	// Filing shares a task, so only members of the target project may file into it.
@@ -135,14 +137,14 @@ func TestHandoverMovesResponsibility(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.ex.Assign(f.ctx, lead, "assign", api.Assignment{TaskID: d.Task.ID, Subject: "agent"}); e != nil {
+	if _, e = f.ex.Assign(f.ctx, lead, "assign", execution.Assignment{TaskID: d.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := f.ex.Open(f.ctx, f.agent, "open", api.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
+	s, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if s, e = f.results.Submit(f.ctx, f.agent, "result", api.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "r"}); e != nil {
+	if s, e = f.results.Submit(f.ctx, f.agent, "result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "r"}); e != nil {
 		t.Fatal(e)
 	}
 	var last workspace.Ref
@@ -176,20 +178,20 @@ func TestHandoverMovesResponsibility(t *testing.T) {
 		t.Fatal("non-reader passed the retry rule", e)
 	}
 	got, e := f.query.Read(f.ctx, next, d.Task.ID, 0)
-	if e != nil || !got.CanReview || got.NextActor != api.ActorReviewer {
+	if e != nil || !got.CanReview || got.NextActor != taskview.ActorReviewer {
 		t.Fatal("new owner cannot review", got.CanReview, got.NextActor, e)
 	}
 	old, e := f.query.Read(f.ctx, lead, d.Task.ID, 0)
 	if e != nil || old.CanReview || old.CanManage {
 		t.Fatal("old owner kept responsibility or lost reading", old.CanReview, old.CanManage, e)
 	}
-	if _, e = f.results.Review(f.ctx, lead, "old-review", api.Review{TaskID: d.Task.ID, Verdict: acceptance.Verdict{CommitID: got.Result.CommitID, Outcome: acceptance.OutcomeApproved}}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.results.Review(f.ctx, lead, "old-review", acceptance.Decision{TaskID: d.Task.ID, Verdict: acceptance.Verdict{CommitID: got.Result.CommitID, Outcome: acceptance.OutcomeApproved}}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("old owner reviewed", e)
 	}
 	if got.Assignee != "agent" || got.Execution == nil || !got.Execution.Writable {
 		t.Fatal("handover touched the execution", got.Assignee, got.Execution)
 	}
-	if _, e = f.results.Review(f.ctx, next, "review", api.Review{TaskID: d.Task.ID, Verdict: acceptance.Verdict{CommitID: got.Result.CommitID, Outcome: acceptance.OutcomeApproved}}); e != nil {
+	if _, e = f.results.Review(f.ctx, next, "review", acceptance.Decision{TaskID: d.Task.ID, Verdict: acceptance.Verdict{CommitID: got.Result.CommitID, Outcome: acceptance.OutcomeApproved}}); e != nil {
 		t.Fatal(e)
 	}
 	// Completed tasks can still change hands, e.g. when someone leaves.

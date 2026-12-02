@@ -11,8 +11,10 @@ import (
 	"github.com/lengzhao/pluginkit/build"
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -34,7 +36,7 @@ func TestHumanProcessesAndSubmitsWithoutRuntimeProof(t *testing.T) {
 	d := f.create(t)
 	s := f.read(t, d.Task.ID)
 	var e error
-	s, e = f.ex.Assign(f.ctx, f.owner, "assign-human", api.Assignment{TaskID: d.Task.ID, Subject: "worker"})
+	s, e = f.ex.Assign(f.ctx, f.owner, "assign-human", execution.Assignment{TaskID: d.Task.ID, Subject: "worker"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -44,7 +46,7 @@ func TestHumanProcessesAndSubmitsWithoutRuntimeProof(t *testing.T) {
 		t.Fatalf("human flags %+v %v", s, e)
 	}
 	items, e := inbox(f.ctx, f.query, worker, nil)
-	if e != nil || len(items) != 1 || items[0].NextActor != api.ActorAssignee {
+	if e != nil || len(items) != 1 || items[0].NextActor != taskview.ActorAssignee {
 		t.Fatal(items, e)
 	}
 	if _, e = f.taskQueries.People(f.ctx, worker, az.MemberQuery{}); e != nil {
@@ -53,18 +55,18 @@ func TestHumanProcessesAndSubmitsWithoutRuntimeProof(t *testing.T) {
 	if !s.Execution.Writable || s.Execution.CredentialID != "" || s.Execution.Subject != "worker" {
 		t.Fatal("human requires no runtime", s.Execution)
 	}
-	if _, e = f.ex.Open(f.ctx, worker, "duplicate-start", api.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.ex.Open(f.ctx, worker, "duplicate-start", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("duplicate human execution", e)
 	}
 	v := *s.Execution
-	s, e = f.results.Submit(f.ctx, worker, "human-result", api.Submit{TaskID: d.Task.ID, ExecutionID: v.ID, Body: "人工完成的结果"})
+	s, e = f.results.Submit(f.ctx, worker, "human-result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: v.ID, Body: "人工完成的结果"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	if s.Review == nil || s.Review.Reviewer != "owner" {
 		t.Fatal("human submission", s)
 	}
-	s, e = f.results.Review(f.ctx, f.owner, "approve", api.Review{TaskID: d.Task.ID, Verdict: acceptance.Verdict{CommitID: s.Result.CommitID, Outcome: "approved"}})
+	s, e = f.results.Review(f.ctx, f.owner, "approve", acceptance.Decision{TaskID: d.Task.ID, Verdict: acceptance.Verdict{CommitID: s.Result.CommitID, Outcome: "approved"}})
 	if e != nil || s.Position.Status != "completed" {
 		t.Fatal("human completion must not wait on runtime proof", s, e)
 	}
@@ -76,42 +78,42 @@ func TestHumanCanDelegateButOldWorkCannotSubmit(t *testing.T) {
 	other := f.human(t, "other")
 	d := f.create(t)
 	s := f.read(t, d.Task.ID)
-	s, e := f.ex.Assign(f.ctx, f.owner, "assign-human", api.Assignment{TaskID: d.Task.ID, Subject: "worker"})
+	s, e := f.ex.Assign(f.ctx, f.owner, "assign-human", execution.Assignment{TaskID: d.Task.ID, Subject: "worker"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	if e = f.tasks.SetParticipant(f.ctx, f.owner, "other-participant", workspace.Participation{TaskID: d.Task.ID, Subject: "other", Present: true}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.ex.Assign(f.ctx, other, "unauthorized-delegate", api.Assignment{TaskID: d.Task.ID, Subject: "agent"}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.ex.Assign(f.ctx, other, "unauthorized-delegate", execution.Assignment{TaskID: d.Task.ID, Subject: "agent"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant can delegate", e)
 	}
 	old := *s.Execution
 	if old.CredentialID != "" || old.Subject != "worker" || !old.Writable {
 		t.Fatal("assignment did not start manual work", old)
 	}
-	s, e = f.ex.Assign(f.ctx, worker, "delegate", api.Assignment{TaskID: d.Task.ID, Subject: "agent"})
+	s, e = f.ex.Assign(f.ctx, worker, "delegate", execution.Assignment{TaskID: d.Task.ID, Subject: "agent"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	if s.Assignee != "agent" || s.Execution.Writable {
 		t.Fatal("delegation not fenced", s)
 	}
-	if _, e = f.results.Submit(f.ctx, worker, "stale-human-result", api.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "too late"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.results.Submit(f.ctx, worker, "stale-human-result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "too late"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("old human submission accepted", e)
 	}
 	// The old handler made this assignment, so it may change it again; that
 	// starts new work and never revives the fenced execution.
-	if _, e = f.ex.Assign(f.ctx, other, "not-the-assigner", api.Assignment{TaskID: d.Task.ID, Subject: "other"}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.ex.Assign(f.ctx, other, "not-the-assigner", execution.Assignment{TaskID: d.Task.ID, Subject: "other"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant who neither handles nor assigned can reassign", e)
 	}
-	if s, e = f.ex.Assign(f.ctx, worker, "assigner-reassigns", api.Assignment{TaskID: d.Task.ID, Subject: "agent"}); e != nil || s.Assignee != "agent" {
+	if s, e = f.ex.Assign(f.ctx, worker, "assigner-reassigns", execution.Assignment{TaskID: d.Task.ID, Subject: "agent"}); e != nil || s.Assignee != "agent" {
 		t.Fatal("assigner cannot reassign", e)
 	}
-	if _, e = f.results.Submit(f.ctx, worker, "stale-human-result-2", api.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "still too late"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.results.Submit(f.ctx, worker, "stale-human-result-2", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "still too late"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("reassignment revived old execution", e)
 	}
-	s, e = f.ex.Open(f.ctx, f.agent, "agent-start", api.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
+	s, e = f.ex.Open(f.ctx, f.agent, "agent-start", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -120,10 +122,10 @@ func TestHumanCanDelegateButOldWorkCannotSubmit(t *testing.T) {
 	}
 	// Reassigning a running agent fences it at once; nothing waits for it to stop.
 	agentRun := *s.Execution
-	if s, e = f.ex.Assign(f.ctx, f.owner, "reassign", api.Assignment{TaskID: d.Task.ID, Subject: "worker"}); e != nil || s.Execution.ID == agentRun.ID || s.Execution.CredentialID != "" {
+	if s, e = f.ex.Assign(f.ctx, f.owner, "reassign", execution.Assignment{TaskID: d.Task.ID, Subject: "worker"}); e != nil || s.Execution.ID == agentRun.ID || s.Execution.CredentialID != "" {
 		t.Fatal("reassign over a running agent", e)
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "stale-agent-result", api.Submit{TaskID: d.Task.ID, ExecutionID: agentRun.ID, Body: "too late"}); e == nil {
+	if _, e = f.results.Submit(f.ctx, f.agent, "stale-agent-result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: agentRun.ID, Body: "too late"}); e == nil {
 		t.Fatal("fenced agent submitted")
 	}
 	d2, e := f.query.Read(f.ctx, f.owner, d.Task.ID, 0)
@@ -136,14 +138,14 @@ func TestHumanDelegationRevokedWithParticipation(t *testing.T) {
 	f := setup(t, nil)
 	worker := f.human(t, "worker")
 	d := f.create(t)
-	_, e := f.ex.Assign(f.ctx, f.owner, "assign", api.Assignment{TaskID: d.Task.ID, Subject: "worker"})
+	_, e := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: d.Task.ID, Subject: "worker"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	if e = f.tasks.SetParticipant(f.ctx, f.owner, "remove", workspace.Participation{TaskID: d.Task.ID, Subject: "worker", Present: false}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.ex.Assign(f.ctx, worker, "delegate", api.Assignment{TaskID: d.Task.ID, Subject: "agent"}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.ex.Assign(f.ctx, worker, "delegate", execution.Assignment{TaskID: d.Task.ID, Subject: "agent"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("removed handler can delegate", e)
 	}
 	// A disabled target is not eligible even if the caller is the administrator.
@@ -153,7 +155,7 @@ func TestHumanDelegationRevokedWithParticipation(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.ex.Assign(f.ctx, f.owner, "inactive", api.Assignment{TaskID: d.Task.ID, Subject: "worker"}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.ex.Assign(f.ctx, f.owner, "inactive", execution.Assignment{TaskID: d.Task.ID, Subject: "worker"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("inactive human assigned", e)
 	}
 }
@@ -169,21 +171,21 @@ func TestOverviewAndOwnerSelfAssignment(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.ex.Assign(f.ctx, f.owner, "self", api.Assignment{TaskID: child.Task.ID, Subject: "owner"}); e != nil {
+	if _, e = f.ex.Assign(f.ctx, f.owner, "self", execution.Assignment{TaskID: child.Task.ID, Subject: "owner"}); e != nil {
 		t.Fatal(e)
 	}
 	if s := f.read(t, child.Task.ID); s.Assignee != "owner" || len(s.Participants) != 0 {
 		t.Fatal("owner self-assignment", s.Assignee, s.Participants)
 	}
-	list := func(token string, ids []string) ([]api.Summary, error) {
-		rows, _, e := f.query.List(f.ctx, token, api.ListFilter{IDs: ids})
+	list := func(token string, ids []string) ([]taskview.Summary, error) {
+		rows, _, e := f.query.List(f.ctx, token, taskview.ListFilter{IDs: ids})
 		return rows, e
 	}
 	items, e := list(f.owner, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
-	byID := map[string]api.Summary{}
+	byID := map[string]taskview.Summary{}
 	for _, x := range items {
 		byID[x.Task.ID] = x
 	}

@@ -4,7 +4,8 @@ import (
 	"testing"
 	"time"
 
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/question"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -40,7 +41,7 @@ func TestExecutorProgressIsRecordedWithoutChangingTheFlow(t *testing.T) {
 	}
 
 	time.Sleep(5 * time.Millisecond)
-	if _, e := qs.Ask(f.ctx, f.agent, "ask", api.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "用哪种格式？"}); e != nil {
+	if _, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "用哪种格式？"}); e != nil {
 		t.Fatal(e)
 	}
 	asked := at()
@@ -50,7 +51,7 @@ func TestExecutorProgressIsRecordedWithoutChangingTheFlow(t *testing.T) {
 
 	time.Sleep(5 * time.Millisecond)
 	r := f.read(t, d.Task.ID)
-	if _, e := f.results.Submit(f.ctx, f.agent, "submit", api.Submit{TaskID: d.Task.ID, ExecutionID: r.Execution.ID, Body: "result"}); e != nil {
+	if _, e := f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: d.Task.ID, ExecutionID: r.Execution.ID, Body: "result"}); e != nil {
 		t.Fatal(e)
 	}
 	if !at().After(asked) {

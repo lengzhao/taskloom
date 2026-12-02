@@ -6,12 +6,14 @@ import (
 	"errors"
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/pluginkit/build"
+	"github.com/lengzhao/taskloom/cap/acceptance"
+	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/record"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"github.com/lengzhao/taskloom/cap/task"
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/config"
 	"net/http"
 	"os"
@@ -42,7 +44,7 @@ func TestIdenticalResultDifferentKeyDoesNotDuplicateCandidate(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	s := f.open(t, d)
-	in := api.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "same result"}
+	in := delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "same result"}
 	first, e := f.results.Submit(f.ctx, f.agent, "first", in)
 	if e != nil {
 		t.Fatal(e)
@@ -67,10 +69,10 @@ func TestNoAcceptanceVerdictAndWrongInstanceRejected(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.results.Submit(f.ctx, issued.Secret, "wrong-instance", api.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "x"}); e == nil {
+	if _, e = f.results.Submit(f.ctx, issued.Secret, "wrong-instance", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "x"}); e == nil {
 		t.Fatal("wrong instance submitted into another instance's execution")
 	}
-	if _, e = f.results.Review(f.ctx, f.owner, "no-state", api.Review{TaskID: d.Task.ID}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.results.Review(f.ctx, f.owner, "no-state", acceptance.Decision{TaskID: d.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("no acceptance state allowed verdict", e)
 	}
 }
@@ -78,13 +80,13 @@ func TestNoAcceptanceVerdictAndWrongInstanceRejected(t *testing.T) {
 // factsReader is the query's in-transaction read, used to observe facts
 // before an injected failure rolls them back.
 type factsReader interface {
-	ReadFacts(ctx context.Context, value task.Task) (api.Snapshot, error)
+	ReadFacts(ctx context.Context, value task.Task) (taskview.Snapshot, error)
 }
 type observedFailure struct {
 	events   record.EventWriter
 	facts    factsReader
 	tasks    task.Reader
-	captured api.Snapshot
+	captured taskview.Snapshot
 }
 type observedDeps struct {
 	Events record.EventWriter `json:"events"`
@@ -116,7 +118,7 @@ func TestPostReviewFailureRollsBackEveryResultFact(t *testing.T) {
 	d := f.create(t)
 	s := f.open(t, d)
 	position := s.Position
-	_, e := f.results.Submit(f.ctx, f.agent, "post-review-failure", api.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "rollback everything"})
+	_, e := f.results.Submit(f.ctx, f.agent, "post-review-failure", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "rollback everything"})
 	if e == nil {
 		t.Fatal("failure accepted")
 	}

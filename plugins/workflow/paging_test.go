@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/lengzhao/taskloom/cap/fault"
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -19,13 +19,13 @@ func TestListPagesCoverEveryTaskOnce(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	all, next, e := f.query.List(f.ctx, f.owner, api.ListFilter{})
+	all, next, e := f.query.List(f.ctx, f.owner, taskview.ListFilter{})
 	if e != nil || len(all) != 5 || next != "" {
 		t.Fatal("unpaged list", len(all), next, e)
 	}
 	seen, cursor, pages := map[string]bool{}, "", 0
 	for {
-		rows, next, e := f.query.List(f.ctx, f.owner, api.ListFilter{Limit: 2, Cursor: cursor})
+		rows, next, e := f.query.List(f.ctx, f.owner, taskview.ListFilter{Limit: 2, Cursor: cursor})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -48,11 +48,11 @@ func TestListPagesCoverEveryTaskOnce(t *testing.T) {
 		t.Fatal("pages", pages, len(seen))
 	}
 	// An exactly full last page has no cursor either.
-	rows, next, e := f.query.List(f.ctx, f.owner, api.ListFilter{Limit: 5})
+	rows, next, e := f.query.List(f.ctx, f.owner, taskview.ListFilter{Limit: 5})
 	if e != nil || len(rows) != 5 || next != "" {
 		t.Fatal("full single page", len(rows), next, e)
 	}
-	for _, bad := range []api.ListFilter{{Limit: -1}, {Limit: api.MaxListLimit + 1}, {Limit: 2, IDs: []string{"x"}}, {Cursor: "x"}} {
+	for _, bad := range []taskview.ListFilter{{Limit: -1}, {Limit: taskview.MaxListLimit + 1}, {Limit: 2, IDs: []string{"x"}}, {Cursor: "x"}} {
 		if _, _, e := f.query.List(f.ctx, f.owner, bad); !errors.Is(e, fault.ErrInput) {
 			t.Fatal("bad filter accepted", bad, e)
 		}

@@ -6,10 +6,11 @@ import (
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -40,11 +41,11 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 		t.Fatal("the creating Agent cannot follow its task")
 	}
 	// It works the task like any other: claim and deliver.
-	s, e = f.ex.Open(f.ctx, f.agent, "open-mine", api.Open{TaskID: id, BasisVersion: 1})
+	s, e = f.ex.Open(f.ctx, f.agent, "open-mine", execution.Open{TaskID: id, BasisVersion: 1})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if s, e = f.results.Submit(f.ctx, f.agent, "submit-mine", api.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: "done"}); e != nil || s.Position.Status != flow.PhaseCompleted {
+	if s, e = f.results.Submit(f.ctx, f.agent, "submit-mine", delivery.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: "done"}); e != nil || s.Position.Status != flow.PhaseCompleted {
 		t.Fatal("top-level none task did not complete", s.Position.Status, e)
 	}
 

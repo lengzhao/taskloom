@@ -9,9 +9,10 @@ import (
 	"testing"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/runtime/config"
 )
@@ -63,11 +64,11 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 	if s.Position.Acceptance != flow.AcceptanceNone || s.Assignee != "agent" {
 		t.Fatal("Agent subtask: none by default, assigned to itself", s.Position.Acceptance, s.Assignee)
 	}
-	s, e = f.ex.Open(f.ctx, f.agent, "open-mine", api.Open{TaskID: mine, BasisVersion: 1})
+	s, e = f.ex.Open(f.ctx, f.agent, "open-mine", execution.Open{TaskID: mine, BasisVersion: 1})
 	if e != nil {
 		t.Fatal("self-assigned subtask could not be claimed", e)
 	}
-	if s, e = f.results.Submit(f.ctx, f.agent, "submit-mine", api.Submit{TaskID: mine, ExecutionID: s.Execution.ID, Body: "done"}); e != nil || s.Position.Status != flow.PhaseCompleted {
+	if s, e = f.results.Submit(f.ctx, f.agent, "submit-mine", delivery.Submit{TaskID: mine, ExecutionID: s.Execution.ID, Body: "done"}); e != nil || s.Position.Status != flow.PhaseCompleted {
 		t.Fatal("none subtask did not complete on its result", s.Position.Status, e)
 	}
 

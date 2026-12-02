@@ -6,9 +6,10 @@ import (
 
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -46,25 +47,25 @@ func TestAgentSplitsTaskItExecutes(t *testing.T) {
 	if e = f.comment(f.agent, "still-mine", parent.Task.ID); e != nil {
 		t.Fatal("author fenced by its own change", e)
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "early", api.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "early"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.results.Submit(f.ctx, f.agent, "early", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "early"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("parent delivered before its required subtask", e)
 	}
 
 	// The subtask's owner decides who handles it.
-	if _, e = f.ex.Assign(f.ctx, lead, "assign-part", api.Assignment{TaskID: ref.TaskID, Subject: "agent"}); e != nil {
+	if _, e = f.ex.Assign(f.ctx, lead, "assign-part", execution.Assignment{TaskID: ref.TaskID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := f.ex.Open(f.ctx, f.agent, "open-part", api.Open{TaskID: ref.TaskID, BasisVersion: 1})
+	s, e := f.ex.Open(f.ctx, f.agent, "open-part", execution.Open{TaskID: ref.TaskID, BasisVersion: 1})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if s, e = f.results.Submit(f.ctx, f.agent, "submit-part", api.Submit{TaskID: ref.TaskID, ExecutionID: s.Execution.ID, Body: "part done"}); e != nil {
+	if s, e = f.results.Submit(f.ctx, f.agent, "submit-part", delivery.Submit{TaskID: ref.TaskID, ExecutionID: s.Execution.ID, Body: "part done"}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.results.Review(f.ctx, lead, "review-part", api.Review{TaskID: ref.TaskID, Verdict: acceptance.Verdict{CommitID: s.Result.CommitID, Outcome: acceptance.OutcomeApproved}}); e != nil {
+	if _, e = f.results.Review(f.ctx, lead, "review-part", acceptance.Decision{TaskID: ref.TaskID, Verdict: acceptance.Verdict{CommitID: s.Result.CommitID, Outcome: acceptance.OutcomeApproved}}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "submit", api.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "all done"}); e != nil {
+	if _, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "all done"}); e != nil {
 		t.Fatal("parent execution could not deliver after the subtask completed", e)
 	}
 }
@@ -86,13 +87,13 @@ func TestAgentSplitGuards(t *testing.T) {
 	if e := split(f.agent, "unrelated", workspace.Create{ParentID: parent.Task.ID}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("Agent split a task it does not take part in", e)
 	}
-	if _, e := f.ex.Assign(f.ctx, f.owner, "assign", api.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
+	if _, e := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
 	if e := split(f.agent, "unclaimed", workspace.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("Agent split a task before claiming it", e)
 	}
-	work, e := f.ex.Open(f.ctx, f.agent, "open", api.Open{TaskID: parent.Task.ID, BasisVersion: 1})
+	work, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: parent.Task.ID, BasisVersion: 1})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -114,7 +115,7 @@ func TestAgentSplitGuards(t *testing.T) {
 	if e = split(f.owner, "owner-split", workspace.Create{ParentID: parent.Task.ID, Owner: "lead", Required: true}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "stale", api.Submit{TaskID: parent.Task.ID, ExecutionID: work.Execution.ID, Body: "x"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.results.Submit(f.ctx, f.agent, "stale", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: work.Execution.ID, Body: "x"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("another person's plan change did not fence the execution", e)
 	}
 	if e = split(f.agent, "fenced", workspace.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
@@ -122,7 +123,7 @@ func TestAgentSplitGuards(t *testing.T) {
 	}
 
 	// Another instance of the same Agent that is not the current execution cannot split either.
-	if _, e = f.ex.Open(f.ctx, f.agent, "reopen", api.Open{TaskID: parent.Task.ID, BasisVersion: 2}); e != nil {
+	if _, e = f.ex.Open(f.ctx, f.agent, "reopen", execution.Open{TaskID: parent.Task.ID, BasisVersion: 2}); e != nil {
 		t.Fatal(e)
 	}
 	other := f.credential(t, "agent", "second")

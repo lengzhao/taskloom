@@ -8,8 +8,9 @@ import (
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/fault"
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -106,7 +107,7 @@ func TestTaskTags(t *testing.T) {
 	if f.basis(t, d.Task.ID) != 1 || s.Execution == nil || !s.Execution.Writable {
 		t.Fatal("tags changed the basis or fenced the execution", f.basis(t, d.Task.ID), s.Execution)
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "submit", api.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "done"}); e != nil {
+	if _, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "done"}); e != nil {
 		t.Fatal("execution lost after a tag change", e)
 	}
 
@@ -165,9 +166,9 @@ func TestAgentTagsItsSubtask(t *testing.T) {
 	}
 }
 
-func (f *fixture) taskList(t *testing.T) []api.Summary {
+func (f *fixture) taskList(t *testing.T) []taskview.Summary {
 	t.Helper()
-	l, _, e := f.query.List(f.ctx, f.owner, api.ListFilter{})
+	l, _, e := f.query.List(f.ctx, f.owner, taskview.ListFilter{})
 	if e != nil {
 		t.Fatal(e)
 	}

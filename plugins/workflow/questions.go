@@ -15,7 +15,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 )
 
 // QuestionDeps has nine fields: the command lifecycle, the task and its flow
@@ -60,7 +59,7 @@ func (m *QuestionModule) activeRound(ctx context.Context, p identity.Principal, 
 		return t, pos, e
 	}
 	if pos.Status != flow.PhaseActive {
-		return t, pos, fault.Conflict(api.ReasonTaskNotActive)
+		return t, pos, fault.Conflict(fault.CodeTaskNotActive)
 	}
 	return t, pos, nil
 }
@@ -103,31 +102,31 @@ func (m *QuestionModule) addressee(ctx context.Context, p identity.Principal, t 
 
 // Ask is open to any task participant; it waits on the addressee, who may be
 // any active member.
-func (m *QuestionModule) Ask(ctx context.Context, token, key string, in api.Ask) (api.Ref, error) {
-	return run(ctx, m.d.Commands, token, key, "commit.append", in.TaskID, in, func(tx context.Context, p identity.Principal) (api.Ref, error) {
+func (m *QuestionModule) Ask(ctx context.Context, token, key string, in question.Ask) (flow.Ref, error) {
+	return run(ctx, m.d.Commands, token, key, "commit.append", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
 		if !validText(in.Body) {
-			return api.Ref{}, fault.Input(fault.CodeRequired, "Body")
+			return flow.Ref{}, fault.Input(fault.CodeRequired, "Body")
 		}
 		t, pos, e := m.activeRound(tx, p, in.TaskID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if pos.RoundID != in.RoundID {
-			return api.Ref{}, fault.Conflict(api.ReasonRoundChanged)
+			return flow.Ref{}, fault.Conflict(fault.CodeRoundChanged)
 		}
 		to, e := m.addressee(tx, p, t, in.Addressee)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		c, e := m.appendCommit(tx, p, t, "question", in.Body, "")
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if e = m.d.Questions.CreateQuestion(tx, question.Question{Tenant: t.Tenant, TaskID: t.ID, ID: id(), RoundID: pos.RoundID, CommitID: c.ID, Addressee: to}); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if e = m.d.Progress.RecordProgress(tx, p, t.Tenant, t.ID); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		return finish(tx, m.d.Flow, m.d.Events, t)
 	})
@@ -135,32 +134,32 @@ func (m *QuestionModule) Ask(ctx context.Context, token, key string, in api.Ask)
 
 // Answer is reserved to the addressee and only for the current round.
 // The flow is refreshed afterwards, so a completion held by the question can proceed.
-func (m *QuestionModule) Answer(ctx context.Context, token, key string, in api.Answer) (api.Ref, error) {
-	return run(ctx, m.d.Commands, token, key, "commit.append", in.TaskID, in, func(tx context.Context, p identity.Principal) (api.Ref, error) {
+func (m *QuestionModule) Answer(ctx context.Context, token, key string, in question.Answer) (flow.Ref, error) {
+	return run(ctx, m.d.Commands, token, key, "commit.append", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
 		if !validText(in.Body) {
-			return api.Ref{}, fault.Input(fault.CodeRequired, "Body")
+			return flow.Ref{}, fault.Input(fault.CodeRequired, "Body")
 		}
 		t, pos, e := m.activeRound(tx, p, in.TaskID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		q, e := m.d.Questions.GetQuestion(tx, t.Tenant, t.ID, in.QuestionID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if p.ID != q.Addressee {
-			return api.Ref{}, az.ErrForbidden
+			return flow.Ref{}, az.ErrForbidden
 		}
 		if q.AnswerCommitID != "" || q.RoundID != pos.RoundID {
-			return api.Ref{}, fault.Conflict("question_closed")
+			return flow.Ref{}, fault.Conflict("question_closed")
 		}
 		c, e := m.appendCommit(tx, p, t, "answer", in.Body, q.CommitID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		q.AnswerCommitID = c.ID
 		if e = m.d.Questions.AnswerQuestion(tx, q); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		return finish(tx, m.d.Flow, m.d.Events, t)
 	})
@@ -169,36 +168,36 @@ func (m *QuestionModule) Answer(ctx context.Context, token, key string, in api.A
 // Close settles an open question of the current round without an answer.
 // The asker may withdraw it and the owner may release the task from it; the
 // addressee answers instead. The reason is the closing commit.
-func (m *QuestionModule) Close(ctx context.Context, token, key string, in api.CloseQuestion) (api.Ref, error) {
-	return run(ctx, m.d.Commands, token, key, "commit.append", in.TaskID, in, func(tx context.Context, p identity.Principal) (api.Ref, error) {
+func (m *QuestionModule) Close(ctx context.Context, token, key string, in question.Close) (flow.Ref, error) {
+	return run(ctx, m.d.Commands, token, key, "commit.append", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
 		if !validText(in.Reason) {
-			return api.Ref{}, fault.Input(fault.CodeRequired, "Reason")
+			return flow.Ref{}, fault.Input(fault.CodeRequired, "Reason")
 		}
 		t, pos, e := m.activeRound(tx, p, in.TaskID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		q, e := m.d.Questions.GetQuestion(tx, t.Tenant, t.ID, in.QuestionID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		asked, e := m.d.Commits.Get(tx, t.Tenant, t.ID, q.CommitID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if p.ID != asked.Author && p.ID != t.Owner {
-			return api.Ref{}, az.ErrForbidden
+			return flow.Ref{}, az.ErrForbidden
 		}
 		if q.AnswerCommitID != "" || q.RoundID != pos.RoundID {
-			return api.Ref{}, fault.Conflict("question_closed")
+			return flow.Ref{}, fault.Conflict("question_closed")
 		}
-		c, e := m.appendCommit(tx, p, t, api.KindQuestionClosed, in.Reason, q.CommitID)
+		c, e := m.appendCommit(tx, p, t, question.KindClosed, in.Reason, q.CommitID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		q.AnswerCommitID = c.ID
 		if e = m.d.Questions.AnswerQuestion(tx, q); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		return finish(tx, m.d.Flow, m.d.Events, t)
 	})

@@ -8,7 +8,7 @@
 - **浏览器写入**：HTTP 传输层对所有路由统一要求：带 Origin 时必须等于 `http.config.origin`；无 Authorization 的非 GET 请求必须带 `X-Taskloom-Request: 1`。origin 只有回环主机（localhost、127.0.0.1、::1）可用 http，其余须 https；会话 Cookie 除回环主机外都是 Secure。多租户库须设置 `workspace-api.config.loginTenant`。
 - **写入**：都需 `Idempotency-Key`（缺少时 400 `idempotency_key_required`）；同键同载荷返回原结果，不同载荷 409 `idempotency_key_reused`。回执只存命令固定的引用与一次性返回值（如新建 ID、凭据编号），不存可推导的事实，见[命令生命周期](architecture.md#命令生命周期)。租户和作者来自认证主体，请求体不能指定。
 - **载荷**：JSON 使用导出字段名，路径绑定 ID，未知字段拒绝。正文上限 64KiB，业务文本上限 20000 字节。文件上传例外，见[文件](#文件)。响应不含租户（由认证决定）与任务创建序号。
-- **错误**：响应体一律为 `{Code, Message, Field?}`：`Code` 是稳定的 snake_case 原因，程序据此分支；`Message` 是给人看的中文说明（每个 code 的文字只在 `cap/fault` 维护一份，HTTP 错误、MCP 错误和快照 `Blocked` 共用）；`Field` 指出出错的请求字段（如 `Title`、`ExecutionID`、`Idempotency-Key`）。状态码：400 输入无效，401 认证，403 授权（不可读的任务与不存在的任务同样返回 403，不泄露是否存在），404 不存在（不按任务鉴权的资源，如 skill 与文件），409 当前事实不允许（如 `basis_changed`、`round_changed`、`execution_fenced`、`result_changed`、`required_children_pending`），413 超过上限，429 登录过多，500 技术失败。冲突码与快照 `Blocked` 原因码同一套（见 `cap/workflow`），通用码与说明文字见 `cap/fault`。
+- **错误**：响应体一律为 `{Code, Message, Field?}`：`Code` 是稳定的 snake_case 原因，程序据此分支；`Message` 是给人看的中文说明（每个 code 的文字只在 `cap/fault` 维护一份，HTTP 错误、MCP 错误和快照 `Blocked` 共用）；`Field` 指出出错的请求字段（如 `Title`、`ExecutionID`、`Idempotency-Key`）。状态码：400 输入无效，401 认证，403 授权（不可读的任务与不存在的任务同样返回 403，不泄露是否存在），404 不存在（不按任务鉴权的资源，如 skill 与文件），409 当前事实不允许（如 `basis_changed`、`round_changed`、`execution_fenced`、`result_changed`、`required_children_pending`），413 超过上限，429 登录过多，500 技术失败。冲突码与快照 `Blocked` 原因码同一套，码与说明文字都只在 `cap/fault` 维护。
 
 ## 权限
 
@@ -103,7 +103,7 @@
 
 - `NextActor`：owner / assignee / reviewer / addressee；空表示没有固定角色需要行动。`Position.WaitingOnSubtasks`（等待必需子任务）时为空，除非本轮有未答问题（仍为 addressee）：下一步在子任务上，由子任务各自的 NextActor 承接。
 - `Viewer` 与 `Participants`：当前查看者的 subject，以及任务当前参与者（负责人加入、被分配或被提问的成员；负责人本人已有全部权限，分配给自己时不记参与）。
-- `Can*` 与 `Blocked`：当前查看者能否认领/提交/验收；不能时 `Blocked[动作]` 为 `{Code, Message}`（如 `not_assigned`、`execution_in_progress`、`basis_changed`、`not_reviewer`、`required_children_pending`，完整列表见 `cap/workflow`）。
+- `Can*` 与 `Blocked`：当前查看者能否认领/提交/验收；不能时 `Blocked[动作]` 为 `{Code, Message}`（如 `not_assigned`、`execution_in_progress`、`basis_changed`、`not_reviewer`、`required_children_pending`，完整列表见 `cap/fault`）。
 - `Parent`、`Children`、`HiddenRequired`：调用者可读的直接父任务（含本任务是否被它必需）与直接子任务（标题、是否必需、阶段与步骤）；不可读的必需子任务只置 `HiddenRequired`，列表不含其标题或状态（ID 不是秘密，时间线可见，见[任务拆分](core-contracts.md#任务拆分)）。二者出自同一判断函数；它们只是提示，命令写入时重新检查。
 
 工作台"等我处理"计数只算 `ForMe` 的行，等待子任务的行带"阻塞"标记，状态筛选可选"已阻塞"。

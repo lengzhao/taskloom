@@ -7,7 +7,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
-	"github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"io"
 	"net"
 	"net/http"
@@ -51,7 +51,7 @@ func decodeError(err error) error {
 // reference, so a replay also shows current facts. A write that leaves the
 // caller unable to read the task (moving it out of the caller's project, for
 // example) answers 204.
-func View(ctx context.Context, w http.ResponseWriter, views workflow.Queries, token, taskID string, err error) {
+func View(ctx context.Context, w http.ResponseWriter, views taskview.Queries, token, taskID string, err error) {
 	if err != nil {
 		Fail(w, err)
 		return

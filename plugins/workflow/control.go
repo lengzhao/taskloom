@@ -11,7 +11,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 )
 
 type ControlDeps struct {
@@ -32,17 +31,17 @@ func NewControl(_ struct{}, d ControlDeps) (*ControlModule, error) {
 	return &ControlModule{d}, nil
 }
 
-func (m *ControlModule) Cancel(ctx context.Context, token, key string, in api.Cancel) (api.Ref, error) {
-	return run(ctx, m.d.Commands, token, key, "task.cancel", in.TaskID, in, func(tx context.Context, p identity.Principal) (api.Ref, error) {
+func (m *ControlModule) Cancel(ctx context.Context, token, key string, in flow.Cancel) (flow.Ref, error) {
+	return run(ctx, m.d.Commands, token, key, "task.cancel", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
 		t, _, e := load(tx, m.d.Tasks, m.d.Flow, p, in.TaskID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if e = fence(tx, m.d.Executions, t); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if _, e = m.d.Flow.Cancel(tx, t); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		return finish(tx, m.d.Flow, m.d.Events, t)
 	})
@@ -52,17 +51,17 @@ func (m *ControlModule) Cancel(ctx context.Context, token, key string, in api.Ca
 // saw; flow rejects active and completed tasks. Cancelling already fenced the
 // execution and a cancelled task takes no assignment or claim, so nothing is
 // left to fence here.
-func (m *ControlModule) Restart(ctx context.Context, token, key string, in api.Restart) (api.Ref, error) {
-	return run(ctx, m.d.Commands, token, key, "task.restart", in.TaskID, in, func(tx context.Context, p identity.Principal) (api.Ref, error) {
+func (m *ControlModule) Restart(ctx context.Context, token, key string, in flow.Restart) (flow.Ref, error) {
+	return run(ctx, m.d.Commands, token, key, "task.restart", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
 		t, pos, e := load(tx, m.d.Tasks, m.d.Flow, p, in.TaskID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if pos.RoundID != in.RoundID {
-			return api.Ref{}, fault.Conflict(api.ReasonRoundChanged)
+			return flow.Ref{}, fault.Conflict(fault.CodeRoundChanged)
 		}
 		if _, e = m.d.Flow.Restart(tx, t); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		return finish(tx, m.d.Flow, m.d.Events, t)
 	})

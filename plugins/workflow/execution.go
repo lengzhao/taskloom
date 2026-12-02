@@ -14,7 +14,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 )
 
 // ExecutionDeps has eight fields: assignment resolves the subject
@@ -42,45 +41,45 @@ func NewExecution(_ struct{}, d ExecutionDeps) (*ExecutionModule, error) {
 	return &ExecutionModule{d}, nil
 }
 
-func (m *ExecutionModule) Open(ctx context.Context, token, key string, in api.Open) (api.Ref, error) {
-	return run(ctx, m.d.Commands, token, key, "execution.open", in.TaskID, in, func(tx context.Context, p identity.Principal) (api.Ref, error) {
+func (m *ExecutionModule) Open(ctx context.Context, token, key string, in execution.Open) (flow.Ref, error) {
+	return run(ctx, m.d.Commands, token, key, "execution.open", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
 		t, pos, e := load(tx, m.d.Tasks, m.d.Flow, p, in.TaskID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if in.BasisVersion != t.BasisVersion {
-			return api.Ref{}, fault.Conflict(api.ReasonBasisChanged)
+			return flow.Ref{}, fault.Conflict(fault.CodeBasisChanged)
 		}
 		if p.Kind != "human" && (p.Kind != "agent" || p.CredentialID == "") {
-			return api.Ref{}, fault.Coded(az.ErrForbidden, api.ReasonCredential)
+			return flow.Ref{}, fault.Coded(az.ErrForbidden, fault.CodeCredentialRequired)
 		}
 		assigned, e := m.d.Executions.Assignee(tx, t.Tenant, t.ID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		if assigned != p.ID {
-			return api.Ref{}, fault.Coded(az.ErrForbidden, api.ReasonNotAssigned)
+			return flow.Ref{}, fault.Coded(az.ErrForbidden, fault.CodeNotAssigned)
 		}
 		if _, e = m.d.Flow.CheckOpen(tx, t); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		// A new claim replaces any earlier one and fences it at once; only the
 		// caller's own live claim of this round and basis has nothing to replace.
 		old, e := m.d.Executions.Current(tx, t.Tenant, t.ID)
 		if e == nil {
 			if old.Writable && old.RoundID == pos.RoundID && old.BasisVersion == t.BasisVersion && ownExecution(p, old) {
-				return api.Ref{}, fault.Conflict(api.ReasonExecutionInProgress)
+				return flow.Ref{}, fault.Conflict(fault.CodeExecutionInProgress)
 			}
 			old.Writable = false
 			if e = m.d.Executions.SaveExecution(tx, old); e != nil {
-				return api.Ref{}, e
+				return flow.Ref{}, e
 			}
 		} else if !errors.Is(e, fault.ErrNotFound) {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		v, e := m.start(tx, t, pos, p.ID, agentCredential(p))
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		ref, e := finish(tx, m.d.Flow, m.d.Events, t)
 		ref.ExecutionID = v.ID
@@ -88,15 +87,15 @@ func (m *ExecutionModule) Open(ctx context.Context, token, key string, in api.Op
 	})
 }
 
-func (m *ExecutionModule) Assign(ctx context.Context, token, key string, in api.Assignment) (api.Ref, error) {
-	return run(ctx, m.d.Commands, token, key, "execution.assign", in.TaskID, in, func(tx context.Context, p identity.Principal) (api.Ref, error) {
+func (m *ExecutionModule) Assign(ctx context.Context, token, key string, in execution.Assignment) (flow.Ref, error) {
+	return run(ctx, m.d.Commands, token, key, "execution.assign", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
 		t, pos, e := load(tx, m.d.Tasks, m.d.Flow, p, in.TaskID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		started, e := m.assign(tx, t, pos, in.Subject, p.ID)
 		if e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 		ref, e := finish(tx, m.d.Flow, m.d.Events, t)
 		ref.ExecutionID = started.ID
@@ -125,7 +124,7 @@ func (m *ExecutionModule) AssignCreated(ctx context.Context, tenant, taskID, sub
 // the execution to one credential.
 func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Position, subject, assigner string) (execution.Execution, error) {
 	if pos.Status != flow.PhaseActive {
-		return execution.Execution{}, fault.Conflict(api.ReasonTaskNotActive)
+		return execution.Execution{}, fault.Conflict(fault.CodeTaskNotActive)
 	}
 	if _, e := m.d.Flow.CheckOpen(tx, t); e != nil {
 		return execution.Execution{}, e
@@ -178,7 +177,7 @@ func (m *ExecutionModule) Hold(ctx context.Context, p identity.Principal, tenant
 	}
 	v, e := m.d.Executions.Current(ctx, tenant, taskID)
 	if errors.Is(e, fault.ErrNotFound) {
-		return execution.Execution{}, fault.Conflict(api.ReasonExecutionFenced)
+		return execution.Execution{}, fault.Conflict(fault.CodeExecutionFenced)
 	}
 	if e != nil {
 		return execution.Execution{}, e
@@ -233,7 +232,7 @@ func (m *ExecutionModule) RecordProgress(ctx context.Context, p identity.Princip
 		return e
 	}
 	if bound {
-		return fault.Conflict(api.ReasonExecutionFenced)
+		return fault.Conflict(fault.CodeExecutionFenced)
 	}
 	return nil
 }

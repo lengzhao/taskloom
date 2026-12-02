@@ -5,14 +5,14 @@ import (
 
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/task"
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
 // searchWords splits a list query into lower-case words; no words means no
 // filter.
 func searchWords(q string) ([]string, error) {
 	words := strings.Fields(strings.ToLower(q))
-	if len(words) > api.MaxQueryWords {
+	if len(words) > taskview.MaxQueryWords {
 		return nil, fault.Input(fault.CodeInvalid, "q")
 	}
 	return words, nil

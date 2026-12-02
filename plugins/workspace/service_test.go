@@ -19,7 +19,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
-	wf "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	api "github.com/lengzhao/taskloom/cap/workspace"
 	access "github.com/lengzhao/taskloom/plugins/access/default"
 	flow "github.com/lengzhao/taskloom/plugins/flow"
@@ -65,25 +65,25 @@ type readBack struct {
 	q *wfplugin.Query
 }
 
-func (r readBack) Get(ctx context.Context, token, id string, after int64) (wf.View, error) {
+func (r readBack) Get(ctx context.Context, token, id string, after int64) (taskview.View, error) {
 	return r.q.Read(ctx, token, id, after)
 }
-func (r readBack) List(ctx context.Context, token string, ids []string) ([]wf.Summary, error) {
-	rows, _, e := r.q.List(ctx, token, wf.ListFilter{IDs: ids})
+func (r readBack) List(ctx context.Context, token string, ids []string) ([]taskview.Summary, error) {
+	rows, _, e := r.q.List(ctx, token, taskview.ListFilter{IDs: ids})
 	return rows, e
 }
 
-func (r readBack) Create(ctx context.Context, token, key string, in api.Create) (wf.View, error) {
+func (r readBack) Create(ctx context.Context, token, key string, in api.Create) (taskview.View, error) {
 	ref, e := r.Service.Create(ctx, token, key, in)
 	return r.read(ctx, token, ref, e)
 }
-func (r readBack) Edit(ctx context.Context, token, key string, in api.Edit) (wf.View, error) {
+func (r readBack) Edit(ctx context.Context, token, key string, in api.Edit) (taskview.View, error) {
 	ref, e := r.Service.Edit(ctx, token, key, in)
 	return r.read(ctx, token, ref, e)
 }
-func (r readBack) read(ctx context.Context, token string, ref api.Ref, e error) (wf.View, error) {
+func (r readBack) read(ctx context.Context, token string, ref api.Ref, e error) (taskview.View, error) {
 	if e != nil {
-		return wf.View{}, e
+		return taskview.View{}, e
 	}
 	return r.Get(ctx, token, ref.TaskID, 0)
 }

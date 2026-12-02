@@ -18,11 +18,14 @@ import (
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/commit"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	capfile "github.com/lengzhao/taskloom/cap/file"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
-	work "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/domain/attachment"
 )
@@ -78,7 +81,7 @@ func parseBasis(taskID, token string) (basis, error) {
 // next derives the follow-up basis from what the command itself fixed, never
 // from a later read that another writer may have changed. Writes never change
 // the task basis version, and an execution the command did not open is kept.
-func (b basis) next(r work.Ref) basis {
+func (b basis) next(r flow.Ref) basis {
 	n := basis{TaskID: b.TaskID, RoundID: r.RoundID, BasisVersion: b.BasisVersion, ExecutionID: b.ExecutionID}
 	if r.ExecutionID != "" {
 		n.ExecutionID = r.ExecutionID
@@ -247,7 +250,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 	}
 	switch name {
 	case "inbox":
-		all, next, err := m.d.Workflow.List(ctx, c.token, work.ListFilter{Mine: true, Limit: inboxPage, Cursor: args.str("cursor")})
+		all, next, err := m.d.Workflow.List(ctx, c.token, taskview.ListFilter{Mine: true, Limit: inboxPage, Cursor: args.str("cursor")})
 		if err != nil {
 			return "", err
 		}
@@ -269,7 +272,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err := required(args, "query"); err != nil {
 			return "", err
 		}
-		found, next, err := m.d.Workflow.List(ctx, c.token, work.ListFilter{Query: args.str("query"), Limit: findPage, Cursor: args.str("cursor")})
+		found, next, err := m.d.Workflow.List(ctx, c.token, taskview.ListFilter{Query: args.str("query"), Limit: findPage, Cursor: args.str("cursor")})
 		if err != nil {
 			return "", err
 		}
@@ -352,7 +355,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err := required(args, "task_id", "question_id", "text"); err != nil {
 			return "", err
 		}
-		if _, err := m.d.Questions.Answer(ctx, c.token, c.key(name, args), work.Answer{TaskID: args.str("task_id"), QuestionID: args.str("question_id"), Body: args.str("text")}); err != nil {
+		if _, err := m.d.Questions.Answer(ctx, c.token, c.key(name, args), question.Answer{TaskID: args.str("task_id"), QuestionID: args.str("question_id"), Body: args.str("text")}); err != nil {
 			return "", err
 		}
 		return "已回答。", nil
@@ -360,7 +363,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err := required(args, "task_id", "question_id", "reason"); err != nil {
 			return "", err
 		}
-		if _, err := m.d.Questions.Close(ctx, c.token, c.key(name, args), work.CloseQuestion{TaskID: args.str("task_id"), QuestionID: args.str("question_id"), Reason: args.str("reason")}); err != nil {
+		if _, err := m.d.Questions.Close(ctx, c.token, c.key(name, args), question.Close{TaskID: args.str("task_id"), QuestionID: args.str("question_id"), Reason: args.str("reason")}); err != nil {
 			return "", err
 		}
 		return "已撤回问题。", nil
@@ -415,7 +418,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return "", err
 		}
 		to := args.str("to")
-		if _, err := m.d.Executions.Assign(ctx, c.token, c.key(name, args), work.Assignment{TaskID: args.str("task_id"), Subject: to}); err != nil {
+		if _, err := m.d.Executions.Assign(ctx, c.token, c.key(name, args), execution.Assignment{TaskID: args.str("task_id"), Subject: to}); err != nil {
 			return "", err
 		}
 		return pretty(map[string]any{"message": "已改派给 " + to + "；你在该任务上的执行（如有）已失效，停止在该任务上的工作。"}), nil
@@ -440,7 +443,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 	key := c.key(name, args)
 	switch name {
 	case "start_work":
-		s, err := m.d.Executions.Open(ctx, c.token, key, work.Open{TaskID: b.TaskID, BasisVersion: b.BasisVersion})
+		s, err := m.d.Executions.Open(ctx, c.token, key, execution.Open{TaskID: b.TaskID, BasisVersion: b.BasisVersion})
 		if err != nil {
 			return "", err
 		}
@@ -450,7 +453,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err = required(args, "question"); err != nil {
 			return "", err
 		}
-		s, err := m.d.Questions.Ask(ctx, c.token, key, work.Ask{TaskID: b.TaskID, RoundID: b.RoundID, Body: args.str("question"), Addressee: args.str("to")})
+		s, err := m.d.Questions.Ask(ctx, c.token, key, question.Ask{TaskID: b.TaskID, RoundID: b.RoundID, Body: args.str("question"), Addressee: args.str("to")})
 		if err != nil {
 			return "", err
 		}
@@ -470,7 +473,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if b.ExecutionID == "" {
 			return "", invalid("还没有执行：先 start_work 认领，再用它返回的 basis 提交")
 		}
-		r, err := m.d.Results.Submit(ctx, c.token, key, work.Submit{TaskID: b.TaskID, ExecutionID: b.ExecutionID, Body: args.str("result"), Files: fileIDs, Links: links})
+		r, err := m.d.Results.Submit(ctx, c.token, key, delivery.Submit{TaskID: b.TaskID, ExecutionID: b.ExecutionID, Body: args.str("result"), Files: fileIDs, Links: links})
 		if err != nil {
 			return "", err
 		}
@@ -506,7 +509,7 @@ const findPage = 50
 
 // others lists the task's participants besides the caller: who is already
 // involved. Anyone in list_people may still be asked.
-func others(w work.View) []string {
+func others(w taskview.View) []string {
 	out := []string{}
 	for _, s := range w.Participants {
 		if s != w.Viewer {
@@ -552,12 +555,12 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, before int
 	timeline := []map[string]any{}
 	for _, cm := range commits {
 		entry := map[string]any{"id": cm.ID, "kind": cm.Kind, "author": cm.Author, "at": cm.CreatedAt.Format(time.RFC3339)}
-		if cm.Kind == work.KindResult {
+		if cm.Kind == delivery.KindResult {
 			entry["result_id"] = cm.ID
 		} else {
 			entry["text"] = cm.Body
 		}
-		if q, ok := byID[cm.RefID]; ok && (cm.Kind == "answer" || cm.Kind == work.KindQuestionClosed) {
+		if q, ok := byID[cm.RefID]; ok && (cm.Kind == "answer" || cm.Kind == question.KindClosed) {
 			entry["answers"] = q.Body
 		}
 		addAttachments(entry, cm, fileByID)

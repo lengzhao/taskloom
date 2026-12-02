@@ -5,17 +5,22 @@ import (
 
 	"github.com/lengzhao/pluginkit/build"
 
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/acceptance"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
+	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/cap/workspace"
 )
 
 // Commands return only a Ref; the API answers with the caller's current
 // snapshot. These adapters do the same, so tests assert on read-back facts.
-type readBack struct{ q api.Queries }
+type readBack struct{ q taskview.Queries }
 
-func (r readBack) after(ctx context.Context, token string, ref api.Ref, e error) (api.Snapshot, error) {
+func (r readBack) after(ctx context.Context, token string, ref flow.Ref, e error) (taskview.Snapshot, error) {
 	if e != nil {
-		return api.Snapshot{}, e
+		return taskview.Snapshot{}, e
 	}
 	v, e := r.q.Read(ctx, token, ref.TaskID, 0)
 	return v.Snapshot, e
@@ -24,13 +29,13 @@ func (r readBack) after(ctx context.Context, token string, ref api.Ref, e error)
 // pending is one inbox row as the tests assert on it.
 type pending struct {
 	TaskID, Title     string
-	NextActor         api.Actor
+	NextActor         taskview.Actor
 	WaitingOnSubtasks bool
 }
 
 // inbox lists the caller's work (List with Mine).
-func inbox(ctx context.Context, q api.Queries, token string, ids []string) ([]pending, error) {
-	rows, _, e := q.List(ctx, token, api.ListFilter{IDs: ids, Mine: true})
+func inbox(ctx context.Context, q taskview.Queries, token string, ids []string) ([]pending, error) {
+	rows, _, e := q.List(ctx, token, taskview.ListFilter{IDs: ids, Mine: true})
 	out := []pending{}
 	for _, r := range rows {
 		x := pending{TaskID: r.Task.ID, Title: r.Task.Title, WaitingOnSubtasks: !r.ForMe}
@@ -43,93 +48,93 @@ func inbox(ctx context.Context, q api.Queries, token string, ids []string) ([]pe
 }
 
 type executionCommands struct {
-	c api.ExecutionCommands
+	c execution.Commands
 	readBack
 }
 
-func (x executionCommands) Assign(ctx context.Context, token, key string, in api.Assignment) (api.Snapshot, error) {
+func (x executionCommands) Assign(ctx context.Context, token, key string, in execution.Assignment) (taskview.Snapshot, error) {
 	ref, e := x.c.Assign(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
-func (x executionCommands) Open(ctx context.Context, token, key string, in api.Open) (api.Snapshot, error) {
+func (x executionCommands) Open(ctx context.Context, token, key string, in execution.Open) (taskview.Snapshot, error) {
 	ref, e := x.c.Open(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
 
 type resultCommands struct {
-	c api.ResultCommands
+	c resultsAPI
 	readBack
 }
 
-func (x resultCommands) Submit(ctx context.Context, token, key string, in api.Submit) (api.Snapshot, error) {
+func (x resultCommands) Submit(ctx context.Context, token, key string, in delivery.Submit) (taskview.Snapshot, error) {
 	ref, e := x.c.Submit(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
-func (x resultCommands) Review(ctx context.Context, token, key string, in api.Review) (api.Snapshot, error) {
+func (x resultCommands) Review(ctx context.Context, token, key string, in acceptance.Decision) (taskview.Snapshot, error) {
 	ref, e := x.c.Review(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
 
 type controlCommands struct {
-	c api.ControlCommands
+	c flow.Commands
 	readBack
 }
 
-func (x controlCommands) Cancel(ctx context.Context, token, key string, in api.Cancel) (api.Snapshot, error) {
+func (x controlCommands) Cancel(ctx context.Context, token, key string, in flow.Cancel) (taskview.Snapshot, error) {
 	ref, e := x.c.Cancel(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
-func (x controlCommands) Restart(ctx context.Context, token, key string, in api.Restart) (api.Snapshot, error) {
+func (x controlCommands) Restart(ctx context.Context, token, key string, in flow.Restart) (taskview.Snapshot, error) {
 	ref, e := x.c.Restart(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
 
 type questionCommands struct {
-	c api.QuestionCommands
+	c question.Commands
 	readBack
 }
 
-func (x questionCommands) Ask(ctx context.Context, token, key string, in api.Ask) (api.Snapshot, error) {
+func (x questionCommands) Ask(ctx context.Context, token, key string, in question.Ask) (taskview.Snapshot, error) {
 	ref, e := x.c.Ask(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
-func (x questionCommands) Answer(ctx context.Context, token, key string, in api.Answer) (api.Snapshot, error) {
+func (x questionCommands) Answer(ctx context.Context, token, key string, in question.Answer) (taskview.Snapshot, error) {
 	ref, e := x.c.Answer(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
-func (x questionCommands) Close(ctx context.Context, token, key string, in api.CloseQuestion) (api.Snapshot, error) {
+func (x questionCommands) Close(ctx context.Context, token, key string, in question.Close) (taskview.Snapshot, error) {
 	ref, e := x.c.Close(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
 
 func (f *fixture) questions() questionCommands {
-	c, _ := build.GetByID[api.QuestionCommands](f.graph, "question-commands")
+	c, _ := build.GetByID[question.Commands](f.graph, "question-commands")
 	return questionCommands{c, readBack{f.query}}
 }
 
 // taskCommands reads task views back after workspace commands.
 type taskCommands struct {
 	workspace.Commands
-	q api.Queries
+	q taskview.Queries
 }
 
-func (x taskCommands) Create(ctx context.Context, token, key string, in workspace.Create) (api.View, error) {
+func (x taskCommands) Create(ctx context.Context, token, key string, in workspace.Create) (taskview.View, error) {
 	ref, e := x.Commands.Create(ctx, token, key, in)
 	if e != nil {
-		return api.View{}, e
+		return taskview.View{}, e
 	}
 	return x.q.Read(ctx, token, ref.TaskID, 0)
 }
-func (x taskCommands) Edit(ctx context.Context, token, key string, in workspace.Edit) (api.View, error) {
+func (x taskCommands) Edit(ctx context.Context, token, key string, in workspace.Edit) (taskview.View, error) {
 	ref, e := x.Commands.Edit(ctx, token, key, in)
 	if e != nil {
-		return api.View{}, e
+		return taskview.View{}, e
 	}
 	return x.q.Read(ctx, token, ref.TaskID, 0)
 }
 
 // snap reads the caller's snapshot of a task.
-func (f *fixture) snap(token, id string) (api.Snapshot, error) {
+func (f *fixture) snap(token, id string) (taskview.Snapshot, error) {
 	v, e := f.query.Read(f.ctx, token, id, 0)
 	return v.Snapshot, e
 }

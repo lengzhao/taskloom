@@ -17,8 +17,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/cap/unitofwork"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 )
 
 type QueryDeps struct {
@@ -55,9 +55,9 @@ func NewQuery(d QueryDeps) (*Query, error) {
 		return &Query{d}, nil
 	}
 }
-func (s *Query) ReadFacts(ctx context.Context, t task.Task) (api.Snapshot, error) {
+func (s *Query) ReadFacts(ctx context.Context, t task.Task) (taskview.Snapshot, error) {
 	pos, e := s.d.Flow.Read(ctx, t)
-	out := api.Snapshot{Position: pos}
+	out := taskview.Snapshot{Position: pos}
 	assigned, assignedErr := s.d.Executions.Assignee(ctx, t.Tenant, t.ID)
 	if assignedErr == nil {
 		out.Assignee = assigned
@@ -103,7 +103,7 @@ func (s *Query) ReadFacts(ctx context.Context, t task.Task) (api.Snapshot, error
 			if e != nil {
 				return out, e
 			}
-			out.Questions = append(out.Questions, api.OpenQuestion{Question: q, Asker: c.Author, Body: c.Body, AskedAt: c.CreatedAt})
+			out.Questions = append(out.Questions, taskview.OpenQuestion{Question: q, Asker: c.Author, Body: c.Body, AskedAt: c.CreatedAt})
 		}
 	}
 	// Nobody can deliver before someone handles the task: say what is
@@ -118,8 +118,8 @@ func (s *Query) ReadFacts(ctx context.Context, t task.Task) (api.Snapshot, error
 // WaitingAssignee is the wait text of an active task nobody handles yet.
 const WaitingAssignee = "等待负责人分配处理人"
 
-func (s *Query) Read(ctx context.Context, token, taskID string, before int64) (api.View, error) {
-	var view api.View
+func (s *Query) Read(ctx context.Context, token, taskID string, before int64) (taskview.View, error) {
+	var view taskview.View
 	if before < 0 {
 		return view, fault.Input(fault.CodeInvalid, "before")
 	}
@@ -141,26 +141,26 @@ func (s *Query) Read(ctx context.Context, token, taskID string, before int64) (a
 		if e == nil {
 			out.CanAssign = s.d.Authorization.Check(tx, p, "execution.assign", taskID) == nil
 			out.CanManage = s.d.Authorization.Check(tx, p, "task.cancel", taskID) == nil
-			blocked := map[string]api.Reason{}
+			blocked := map[string]taskview.Reason{}
 			why := func(action, code string, relevant bool) bool {
 				if code != "" && relevant {
-					blocked[action] = api.Reason{Code: code, Message: fault.Message(code)}
+					blocked[action] = taskview.Reason{Code: code, Message: fault.Message(code)}
 				}
 				return code == ""
 			}
 			worker := p.Kind == "agent" || out.Assignee == p.ID
-			out.CanReview = why(api.ActionReview, reviewBlock(p, t, *out), out.Review != nil)
-			out.CanOpen = why(api.ActionOpen, s.openBlock(tx, p, t, *out), worker)
+			out.CanReview = why(taskview.ActionReview, reviewBlock(p, t, *out), out.Review != nil)
+			out.CanOpen = why(taskview.ActionOpen, s.openBlock(tx, p, t, *out), worker)
 			if out.Execution != nil {
 				code := submitBlock(p, t, out.Position, *out.Execution)
 				if code == "" {
 					if e := s.d.Flow.CheckSubmit(tx, t); errors.Is(e, fault.ErrConflict) {
-						code = api.ReasonChildrenPending
+						code = fault.CodeChildrenPending
 					} else if e != nil {
 						return e
 					}
 				}
-				out.CanSubmit = why(api.ActionSubmit, code, worker)
+				out.CanSubmit = why(taskview.ActionSubmit, code, worker)
 			}
 			if e = s.relations(tx, p, t, out); e != nil {
 				return e
@@ -168,10 +168,10 @@ func (s *Query) Read(ctx context.Context, token, taskID string, before int64) (a
 			view.CanEdit = s.d.Authorization.Check(tx, p, "task.edit", taskID) == nil
 			view.CanComment = s.d.Authorization.Check(tx, p, "commit.append", taskID) == nil
 			// One extra commit tells whether older ones precede the page.
-			if view.Commits, e = s.d.Commits.Before(tx, t.Tenant, t.ID, before, api.TimelinePage+1); e != nil {
+			if view.Commits, e = s.d.Commits.Before(tx, t.Tenant, t.ID, before, taskview.TimelinePage+1); e != nil {
 				return e
 			}
-			if len(view.Commits) > api.TimelinePage {
+			if len(view.Commits) > taskview.TimelinePage {
 				view.Commits, view.Earlier = view.Commits[1:], true
 			}
 			out.Viewer = p.ID
@@ -188,8 +188,8 @@ func (s *Query) Read(ctx context.Context, token, taskID string, before int64) (a
 }
 
 // relations fills the direct parent and subtasks the viewer may read.
-func (s *Query) relations(ctx context.Context, p identity.Principal, t task.Task, out *api.Snapshot) error {
-	view := func(id string, required bool) (*api.PlanTask, error) {
+func (s *Query) relations(ctx context.Context, p identity.Principal, t task.Task, out *taskview.Snapshot) error {
+	view := func(id string, required bool) (*taskview.PlanTask, error) {
 		if s.d.Authorization.Check(ctx, p, "task.read", id) != nil {
 			return nil, nil
 		}
@@ -201,7 +201,7 @@ func (s *Query) relations(ctx context.Context, p identity.Principal, t task.Task
 		if e != nil {
 			return nil, e
 		}
-		return &api.PlanTask{TaskID: other.ID, Title: other.Title, Required: required, Status: pos.Status, State: pos.State}, nil
+		return &taskview.PlanTask{TaskID: other.ID, Title: other.Title, Required: required, Status: pos.Status, State: pos.State}, nil
 	}
 	l, e := s.d.Plan.Parent(ctx, t.Tenant, t.ID)
 	if e == nil {
@@ -231,15 +231,15 @@ func (s *Query) relations(ctx context.Context, p identity.Principal, t task.Task
 
 // List derives every list row from the same facts as Read; it keeps no
 // inbox or overview records, so it cannot drift from the tasks' real state.
-func (s *Query) List(ctx context.Context, token string, f api.ListFilter) ([]api.Summary, string, error) {
-	if f.Limit < 0 || f.Limit > api.MaxListLimit || (f.Limit > 0 && len(f.IDs) > 0) || (f.Limit == 0 && f.Cursor != "") {
+func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) ([]taskview.Summary, string, error) {
+	if f.Limit < 0 || f.Limit > taskview.MaxListLimit || (f.Limit > 0 && len(f.IDs) > 0) || (f.Limit == 0 && f.Cursor != "") {
 		return nil, "", fault.Input(fault.CodeInvalid, "limit")
 	}
 	words, e := searchWords(f.Query)
 	if e != nil {
 		return nil, "", e
 	}
-	out, next := []api.Summary{}, ""
+	out, next := []taskview.Summary{}, ""
 	e = s.d.Transactions.View(ctx, func(tx context.Context) error {
 		p, e := s.d.Identity.Authenticate(tx, token)
 		if e != nil {
@@ -249,7 +249,7 @@ func (s *Query) List(ctx context.Context, token string, f api.ListFilter) ([]api
 		if e = s.d.Authorization.Check(tx, p, "tasks.list", p.Tenant); e != nil {
 			return e
 		}
-		blocked := []api.Summary{}
+		blocked := []taskview.Summary{}
 		// add derives one row; it reports whether the row joined the page.
 		add := func(t task.Task) error {
 			// Check access before matching, so the time a request takes never
@@ -264,7 +264,7 @@ func (s *Query) List(ctx context.Context, token string, f api.ListFilter) ([]api
 			if e != nil {
 				return e
 			}
-			row := api.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
+			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
 			l, e := s.d.Plan.Parent(tx, t.Tenant, t.ID)
 			if e == nil {
 				row.ParentID = l.ParentID
@@ -334,15 +334,15 @@ func (s *Query) List(ctx context.Context, token string, f api.ListFilter) ([]api
 	return out, next, e
 }
 
-func waitsOn(p identity.Principal, t task.Task, v api.Snapshot) bool {
+func waitsOn(p identity.Principal, t task.Task, v taskview.Snapshot) bool {
 	switch v.NextActor {
-	case api.ActorOwner:
+	case taskview.ActorOwner:
 		return p.Kind == "human" && p.ID == t.Owner
-	case api.ActorReviewer:
+	case taskview.ActorReviewer:
 		return p.Kind == "human" && v.Review != nil && p.ID == v.Review.Reviewer
-	case api.ActorAssignee:
+	case taskview.ActorAssignee:
 		return v.Assignee == p.ID
-	case api.ActorAddressee:
+	case taskview.ActorAddressee:
 		for _, q := range v.Questions {
 			if q.Addressee == p.ID {
 				return true
@@ -354,34 +354,34 @@ func waitsOn(p identity.Principal, t task.Task, v api.Snapshot) bool {
 
 // Each *Block returns the first reason an action is unavailable, or "" when the
 // matching Can* flag is true, so flags and explanations cannot drift apart.
-func reviewBlock(p identity.Principal, t task.Task, out api.Snapshot) string {
+func reviewBlock(p identity.Principal, t task.Task, out taskview.Snapshot) string {
 	switch {
 	case out.Review == nil:
-		return api.ReasonStepNotOpen
+		return fault.CodeStepNotOpen
 	case out.Position.Status != flow.PhaseActive:
-		return api.ReasonTaskNotActive
+		return fault.CodeTaskNotActive
 	case p.Kind != "human" || p.ID != t.Owner:
-		return api.ReasonNotReviewer
+		return fault.CodeNotReviewer
 	}
 	return ""
 }
 
 // openBlock reuses the controller's OpenExecution check instead of guessing from
 // state names, so the UI flag and the Open command cannot drift apart.
-func (s *Query) openBlock(ctx context.Context, p identity.Principal, t task.Task, out api.Snapshot) string {
+func (s *Query) openBlock(ctx context.Context, p identity.Principal, t task.Task, out taskview.Snapshot) string {
 	switch {
 	case out.Position.Status != flow.PhaseActive:
-		return api.ReasonTaskNotActive
+		return fault.CodeTaskNotActive
 	case p.Kind != "human" && (p.Kind != "agent" || p.CredentialID == ""):
-		return api.ReasonCredential
+		return fault.CodeCredentialRequired
 	case out.Assignee != p.ID:
-		return api.ReasonNotAssigned
+		return fault.CodeNotAssigned
 	case out.Execution != nil && out.Execution.Writable && out.Execution.RoundID == out.Position.RoundID && out.Execution.BasisVersion == t.BasisVersion && ownExecution(p, *out.Execution):
 		// Already claimed by this caller on the current basis: continue it rather than claim again.
-		return api.ReasonExecutionInProgress
+		return fault.CodeExecutionInProgress
 	}
 	if _, e := s.d.Flow.CheckOpen(ctx, t); e != nil {
-		return api.ReasonStepNotOpen
+		return fault.CodeStepNotOpen
 	}
 	return ""
 }
@@ -402,48 +402,48 @@ func ownExecution(p identity.Principal, v execution.Execution) bool {
 func submitBlock(p identity.Principal, t task.Task, pos flow.Position, v execution.Execution) string {
 	switch {
 	case pos.Status != flow.PhaseActive:
-		return api.ReasonTaskNotActive
+		return fault.CodeTaskNotActive
 	case !ownExecution(p, v):
-		return api.ReasonNotYourExecution
+		return fault.CodeNotYourExecution
 	case !v.Writable:
-		return api.ReasonExecutionFenced
+		return fault.CodeExecutionFenced
 	case v.RoundID != pos.RoundID:
-		return api.ReasonRoundChanged
+		return fault.CodeRoundChanged
 	case v.BasisVersion != t.BasisVersion:
-		return api.ReasonBasisChanged
+		return fault.CodeBasisChanged
 	}
 	return ""
 }
 
 // nextActor is viewer independent and derived only from facts already read.
-func nextActor(out api.Snapshot) api.Actor {
+func nextActor(out taskview.Snapshot) taskview.Actor {
 	pos := out.Position
 	switch {
 	case pos.Status != flow.PhaseActive:
 		return ""
 	case len(out.Questions) > 0:
 		// Whoever was asked must answer before the task can complete.
-		return api.ActorAddressee
+		return taskview.ActorAddressee
 	case pos.WaitingOnSubtasks:
 		// The next move is on the required subtasks, which reach their own
 		// actors; nobody on this task is waited on until they complete.
 		return ""
 	case pos.State == flow.StepReady:
-		return api.ActorOwner
+		return taskview.ActorOwner
 	case pos.State == flow.StepAccepting && out.Review != nil && out.Review.Outcome == acceptance.OutcomePending:
-		return api.ActorReviewer
+		return taskview.ActorReviewer
 	case pos.Waiting == "":
 		return ""
 	case out.Assignee == "":
-		return api.ActorOwner
+		return taskview.ActorOwner
 	}
-	return api.ActorAssignee
+	return taskview.ActorAssignee
 }
 
 // ReadResult uses the same task authorization and immutable commit storage as
 // Read. No cursor registry or second copy of the result body is maintained.
-func (s *Query) ReadResult(ctx context.Context, token, taskID, resultID, cursor string) (api.ResultPage, error) {
-	out := api.ResultPage{TaskID: taskID, ResultID: resultID}
+func (s *Query) ReadResult(ctx context.Context, token, taskID, resultID, cursor string) (taskview.ResultPage, error) {
+	out := taskview.ResultPage{TaskID: taskID, ResultID: resultID}
 	offset := 0
 	if cursor != "" {
 		n, e := strconv.Atoi(cursor)
@@ -468,14 +468,14 @@ func (s *Query) ReadResult(ctx context.Context, token, taskID, resultID, cursor 
 		if e != nil {
 			return e
 		}
-		if c.Kind != api.KindResult {
+		if c.Kind != delivery.KindResult {
 			return fault.ErrNotFound
 		}
 		text := []rune(c.Body)
 		if offset > len(text) {
 			return fault.Input(fault.CodeInvalid, "cursor")
 		}
-		end := min(offset+api.ResultPageCharacters, len(text))
+		end := min(offset+taskview.ResultPageCharacters, len(text))
 		out.Text = string(text[offset:end])
 		if end < len(text) {
 			out.NextCursor = strconv.Itoa(end)

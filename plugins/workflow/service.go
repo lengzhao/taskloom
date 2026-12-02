@@ -14,7 +14,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 	"github.com/lengzhao/taskloom/runtime/command"
 )
 
@@ -31,8 +30,8 @@ func id() string {
 
 // run wraps a task command in the shared lifecycle. The receipt stores only the
 // Ref; current facts are read separately, so a replay never returns stale facts.
-func run[T any](ctx context.Context, h capcommand.Handler, token, key, operation, taskID string, in T, apply func(context.Context, identity.Principal) (api.Ref, error)) (api.Ref, error) {
-	var out api.Ref
+func run[T any](ctx context.Context, h capcommand.Handler, token, key, operation, taskID string, in T, apply func(context.Context, identity.Principal) (flow.Ref, error)) (flow.Ref, error) {
+	var out flow.Ref
 	b, e := command.Run(ctx, h, capcommand.Request{Token: token, Key: key, Operation: operation, Resource: taskID}, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
 		ref, e := apply(tx, p)
 		if e != nil {
@@ -59,24 +58,24 @@ func load(ctx context.Context, tasks task.Reader, fl flow.Controller, p identity
 // finish lets the flow derive completion from the facts just written and
 // announces the change, also to the direct parent whose view of its subtasks
 // may change with it; the Ref carries the round the task is now in.
-func finish(ctx context.Context, fl flow.Controller, events record.EventWriter, t task.Task) (api.Ref, error) {
+func finish(ctx context.Context, fl flow.Controller, events record.EventWriter, t task.Task) (flow.Ref, error) {
 	pos, e := fl.Refresh(ctx, t)
 	if e != nil {
-		return api.Ref{}, e
+		return flow.Ref{}, e
 	}
 	parent, e := fl.Parent(ctx, t)
 	if e != nil {
-		return api.Ref{}, e
+		return flow.Ref{}, e
 	}
 	for _, id := range []string{t.ID, parent} {
 		if id == "" {
 			continue
 		}
 		if e = events.AppendEvent(ctx, record.Event{Tenant: t.Tenant, Resource: id, Kind: record.EventTaskChanged}); e != nil {
-			return api.Ref{}, e
+			return flow.Ref{}, e
 		}
 	}
-	return api.Ref{TaskID: t.ID, RoundID: pos.RoundID}, nil
+	return flow.Ref{TaskID: t.ID, RoundID: pos.RoundID}, nil
 }
 
 type executionWriter interface {

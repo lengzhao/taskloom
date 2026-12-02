@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	"github.com/lengzhao/taskloom/cap/fault"
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/cap/workspace"
 )
 
-func rowIDs(rows []api.Summary) []string {
+func rowIDs(rows []taskview.Summary) []string {
 	ids := []string{}
 	for _, r := range rows {
 		ids = append(ids, r.Task.ID)
@@ -44,7 +44,7 @@ func TestListFindsTasksByTitleAndGoal(t *testing.T) {
 	d := create("d", "周报 草稿", "g")
 	find := func(token, q string) []string {
 		t.Helper()
-		rows, _, e := f.query.List(f.ctx, token, api.ListFilter{Query: q})
+		rows, _, e := f.query.List(f.ctx, token, taskview.ListFilter{Query: q})
 		if e != nil {
 			t.Fatal(q, e)
 		}
@@ -65,7 +65,7 @@ func TestListFindsTasksByTitleAndGoal(t *testing.T) {
 			t.Fatalf("q=%q got %v want %v", tc.q, got, tc.want)
 		}
 	}
-	if _, _, e := f.query.List(f.ctx, f.owner, api.ListFilter{Query: "a b c d e f g h i"}); !errors.Is(e, fault.ErrInput) {
+	if _, _, e := f.query.List(f.ctx, f.owner, taskview.ListFilter{Query: "a b c d e f g h i"}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("nine words accepted", e)
 	}
 }
@@ -89,7 +89,7 @@ func TestListQueryPagesAndMine(t *testing.T) {
 	}
 	seen, cursor := []string{}, ""
 	for {
-		rows, next, e := f.query.List(f.ctx, f.owner, api.ListFilter{Query: "报告", Limit: 2, Cursor: cursor})
+		rows, next, e := f.query.List(f.ctx, f.owner, taskview.ListFilter{Query: "报告", Limit: 2, Cursor: cursor})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -108,7 +108,7 @@ func TestListQueryPagesAndMine(t *testing.T) {
 	if slices.Sort(want); !slices.Equal(seen, want) {
 		t.Fatal("paged search", seen, want)
 	}
-	mine, _, e := f.query.List(f.ctx, f.owner, api.ListFilter{Mine: true})
+	mine, _, e := f.query.List(f.ctx, f.owner, taskview.ListFilter{Mine: true})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -119,7 +119,7 @@ func TestListQueryPagesAndMine(t *testing.T) {
 		}
 	}
 	slices.Sort(expect)
-	got, _, e := f.query.List(f.ctx, f.owner, api.ListFilter{Mine: true, Query: "报告"})
+	got, _, e := f.query.List(f.ctx, f.owner, taskview.ListFilter{Mine: true, Query: "报告"})
 	if e != nil || !slices.Equal(rowIDs(got), expect) || len(expect) == 0 {
 		t.Fatal("mine search", rowIDs(got), expect, e)
 	}

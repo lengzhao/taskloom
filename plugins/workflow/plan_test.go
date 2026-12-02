@@ -8,10 +8,14 @@ import (
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/plan"
+	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
-	api "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -24,7 +28,7 @@ func (f *fixture) plan(t *testing.T) plan.Commands {
 	return p
 }
 
-func (f *fixture) named(t *testing.T, title string) api.View {
+func (f *fixture) named(t *testing.T, title string) taskview.View {
 	t.Helper()
 	d, e := f.tasks.Create(f.ctx, f.owner, "create-"+title, workspace.Create{Title: title, Goal: "goal", Criteria: "criteria"})
 	if e != nil {
@@ -53,18 +57,18 @@ func (f *fixture) attach(t *testing.T, key, child, parent string, required bool)
 // finishTask assigns, works, submits and approves a task as agent and owner.
 func (f *fixture) finishTask(t *testing.T, id string) {
 	t.Helper()
-	if _, e := f.ex.Assign(f.ctx, f.owner, "assign-"+id, api.Assignment{TaskID: id, Subject: "agent"}); e != nil {
+	if _, e := f.ex.Assign(f.ctx, f.owner, "assign-"+id, execution.Assignment{TaskID: id, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := f.ex.Open(f.ctx, f.agent, "open-"+id, api.Open{TaskID: id, BasisVersion: f.basis(t, id)})
+	s, e := f.ex.Open(f.ctx, f.agent, "open-"+id, execution.Open{TaskID: id, BasisVersion: f.basis(t, id)})
 	if e != nil {
 		t.Fatal(e)
 	}
-	s, e = f.results.Submit(f.ctx, f.agent, "submit-"+id, api.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: "done"})
+	s, e = f.results.Submit(f.ctx, f.agent, "submit-"+id, delivery.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: "done"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	s, e = f.results.Review(f.ctx, f.owner, "review-"+id, api.Review{TaskID: id, Verdict: acceptance.Verdict{CommitID: s.Result.CommitID, Outcome: acceptance.OutcomeApproved}})
+	s, e = f.results.Review(f.ctx, f.owner, "review-"+id, acceptance.Decision{TaskID: id, Verdict: acceptance.Verdict{CommitID: s.Result.CommitID, Outcome: acceptance.OutcomeApproved}})
 	if e != nil || s.Position.Status != "completed" {
 		t.Fatal("task not completed", s.Position, e)
 	}
@@ -85,18 +89,18 @@ func TestRequiredSubtaskGatesParentSubmission(t *testing.T) {
 	if v := f.read(t, child.Task.ID); v.Parent == nil || v.Parent.TaskID != parent.Task.ID || !v.Parent.Required {
 		t.Fatal("child does not show its parent", v.Parent)
 	}
-	if _, e := f.ex.Assign(f.ctx, f.owner, "assign-parent", api.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
+	if _, e := f.ex.Assign(f.ctx, f.owner, "assign-parent", execution.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := f.ex.Open(f.ctx, f.agent, "open-parent", api.Open{TaskID: parent.Task.ID, BasisVersion: f.basis(t, parent.Task.ID)})
+	s, e := f.ex.Open(f.ctx, f.agent, "open-parent", execution.Open{TaskID: parent.Task.ID, BasisVersion: f.basis(t, parent.Task.ID)})
 	if e != nil {
 		t.Fatal(e)
 	}
 	work := s.Execution.ID
-	if v, _ := f.query.Read(f.ctx, f.agent, parent.Task.ID, 0); v.CanSubmit || v.Blocked[api.ActionSubmit].Code != api.ReasonChildrenPending {
+	if v, _ := f.query.Read(f.ctx, f.agent, parent.Task.ID, 0); v.CanSubmit || v.Blocked[taskview.ActionSubmit].Code != fault.CodeChildrenPending {
 		t.Fatal("submit not blocked by the subtask", v.Blocked)
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "early", api.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "too early"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.results.Submit(f.ctx, f.agent, "early", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "too early"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("parent delivered before its required subtask", e)
 	}
 	if s = f.read(t, parent.Task.ID); s.Result != nil {
@@ -118,7 +122,7 @@ func TestRequiredSubtaskGatesParentSubmission(t *testing.T) {
 		t.Fatal("subtask completion must only unblock the parent", s.Position)
 	}
 	// The optional subtask is still open and does not block.
-	s, e = f.results.Submit(f.ctx, f.agent, "summary", api.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "summary"})
+	s, e = f.results.Submit(f.ctx, f.agent, "summary", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "summary"})
 	if e != nil || s.Position.State != "accepting" {
 		t.Fatal("parent could not deliver once subtasks completed", s.Position, e)
 	}
@@ -130,7 +134,7 @@ func TestPlanChangesAdvanceParentBasis(t *testing.T) {
 	f := setup(t, nil)
 	parent, child, extra := f.named(t, "parent"), f.named(t, "child"), f.named(t, "extra")
 	s := f.open(t, parent)
-	s, e := f.results.Submit(f.ctx, f.agent, "submit", api.Submit{TaskID: parent.Task.ID, ExecutionID: s.Execution.ID, Body: "result"})
+	s, e := f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: s.Execution.ID, Body: "result"})
 	if e != nil || s.Position.State != "accepting" {
 		t.Fatal(s.Position, e)
 	}
@@ -148,7 +152,7 @@ func TestPlanChangesAdvanceParentBasis(t *testing.T) {
 	if s.Position.State != "executing" || s.Position.Waiting != "等待必需子任务完成" {
 		t.Fatal("result on the old plan still counts", s.Position)
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "stale", api.Submit{TaskID: parent.Task.ID, ExecutionID: old, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.results.Submit(f.ctx, f.agent, "stale", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: old, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("execution on the old plan submitted", e)
 	}
 	timeline, _ := f.commits.List(f.ctx, "t", parent.Task.ID, 0, 100)
@@ -251,7 +255,7 @@ func TestPlacementGuards(t *testing.T) {
 	}
 
 	// A terminal parent's plan is frozen.
-	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel-a", api.Cancel{TaskID: a.Task.ID}); e != nil {
+	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel-a", flow.Cancel{TaskID: a.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	if e = place("frozen", plan.Placement{ChildID: b.Task.ID, ParentID: a.Task.ID, Required: true, SeenParentID: a.Task.ID}); !errors.Is(e, fault.ErrConflict) {
@@ -295,17 +299,17 @@ func TestCancelledSubtaskBlocksAndReplayIsStable(t *testing.T) {
 	if f.basis(t, parent.Task.ID) != 2 {
 		t.Fatal("replay advanced the basis again", f.basis(t, parent.Task.ID))
 	}
-	if _, e := f.controls.Cancel(f.ctx, f.owner, "cancel-child", api.Cancel{TaskID: child.Task.ID}); e != nil {
+	if _, e := f.controls.Cancel(f.ctx, f.owner, "cancel-child", flow.Cancel{TaskID: child.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := f.ex.Assign(f.ctx, f.owner, "assign", api.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
+	if _, e := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := f.ex.Open(f.ctx, f.agent, "open", api.Open{TaskID: parent.Task.ID, BasisVersion: 2})
+	s, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: parent.Task.ID, BasisVersion: 2})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "submit", api.Submit{TaskID: parent.Task.ID, ExecutionID: s.Execution.ID, Body: "summary"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: s.Execution.ID, Body: "summary"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("cancelled subtask satisfied the parent", e)
 	}
 }
@@ -318,7 +322,7 @@ func TestBlockedParentLeavesInboxUntilSubtasksComplete(t *testing.T) {
 	f := setup(t, nil)
 	parent, child := f.named(t, "parent"), f.named(t, "child")
 	f.attach(t, "attach", child.Task.ID, parent.Task.ID, true)
-	if _, e := f.ex.Assign(f.ctx, f.owner, "assign-parent", api.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
+	if _, e := f.ex.Assign(f.ctx, f.owner, "assign-parent", execution.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
 	s := f.read(t, parent.Task.ID)
@@ -343,31 +347,31 @@ func TestBlockedParentLeavesInboxUntilSubtasksComplete(t *testing.T) {
 		t.Fatal("owner does not see its blocked task as blocked", x)
 	}
 	// The owner is still asked to act on the subtask itself.
-	if x := inbox(f.owner)[child.Task.ID]; x.WaitingOnSubtasks || x.NextActor != api.ActorOwner {
+	if x := inbox(f.owner)[child.Task.ID]; x.WaitingOnSubtasks || x.NextActor != taskview.ActorOwner {
 		t.Fatal("subtask action not routed to the owner", x)
 	}
 	// An open question is actionable even while blocked.
 	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", workspace.Participation{TaskID: parent.Task.ID, Subject: "agent", Present: true}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := f.ex.Open(f.ctx, f.agent, "open-parent", api.Open{TaskID: parent.Task.ID, BasisVersion: f.basis(t, parent.Task.ID)})
+	s, e := f.ex.Open(f.ctx, f.agent, "open-parent", execution.Open{TaskID: parent.Task.ID, BasisVersion: f.basis(t, parent.Task.ID)})
 	if e != nil {
 		t.Fatal(e)
 	}
 	q := f.questions()
-	s, e = q.Ask(f.ctx, f.agent, "ask", api.Ask{TaskID: parent.Task.ID, RoundID: s.Position.RoundID, Body: "which format?"})
-	if e != nil || s.NextActor != api.ActorAddressee {
+	s, e = q.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: parent.Task.ID, RoundID: s.Position.RoundID, Body: "which format?"})
+	if e != nil || s.NextActor != taskview.ActorAddressee {
 		t.Fatal("question hidden by the block", s.NextActor, e)
 	}
-	if _, e = q.Answer(f.ctx, f.owner, "answer", api.Answer{TaskID: parent.Task.ID, QuestionID: s.Questions[0].ID, Body: "markdown"}); e != nil {
+	if _, e = q.Answer(f.ctx, f.owner, "answer", question.Answer{TaskID: parent.Task.ID, QuestionID: s.Questions[0].ID, Body: "markdown"}); e != nil {
 		t.Fatal(e)
 	}
 	f.finishTask(t, child.Task.ID)
 	s = f.read(t, parent.Task.ID)
-	if s.Position.WaitingOnSubtasks || s.NextActor != api.ActorAssignee {
+	if s.Position.WaitingOnSubtasks || s.NextActor != taskview.ActorAssignee {
 		t.Fatal("parent not unblocked", s.Position, s.NextActor)
 	}
-	if x, ok := inbox(f.agent)[parent.Task.ID]; !ok || x.WaitingOnSubtasks || x.NextActor != api.ActorAssignee {
+	if x, ok := inbox(f.agent)[parent.Task.ID]; !ok || x.WaitingOnSubtasks || x.NextActor != taskview.ActorAssignee {
 		t.Fatal("assignee not asked to deliver the parent", x, ok)
 	}
 }
@@ -395,15 +399,15 @@ func TestCreateUnderParentIsAtomic(t *testing.T) {
 	}
 
 	// A frozen parent rejects the placement, and the task is not created either.
-	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", api.Cancel{TaskID: parent.Task.ID}); e != nil {
+	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: parent.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
-	before, _, _ := f.query.List(f.ctx, f.owner, api.ListFilter{})
+	before, _, _ := f.query.List(f.ctx, f.owner, taskview.ListFilter{})
 	in.Title = "late"
 	if _, e = f.tasks.Commands.Create(f.ctx, f.owner, "create-late", in); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("subtask created under a cancelled parent", e)
 	}
-	if after, _, _ := f.query.List(f.ctx, f.owner, api.ListFilter{}); len(after) != len(before) {
+	if after, _, _ := f.query.List(f.ctx, f.owner, taskview.ListFilter{}); len(after) != len(before) {
 		t.Fatal("failed placement left a task behind", len(before), len(after))
 	}
 	if _, e = f.tasks.Commands.Create(f.ctx, f.agent, "agent-create", workspace.Create{Title: "x", ParentID: parent.Task.ID}); e == nil {

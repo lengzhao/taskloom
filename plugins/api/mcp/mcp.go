@@ -18,10 +18,14 @@ import (
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	capfile "github.com/lengzhao/taskloom/cap/file"
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/httpapi"
-	work "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -33,20 +37,20 @@ type commenter interface {
 	Create(ctx context.Context, credential, key string, in workspace.Create) (workspace.Ref, error)
 }
 type claimer interface {
-	Open(ctx context.Context, token, key string, in work.Open) (work.Ref, error)
+	Open(ctx context.Context, token, key string, in execution.Open) (flow.Ref, error)
 	// Assign hands the task to another handler (reassign).
-	Assign(ctx context.Context, token, key string, in work.Assignment) (work.Ref, error)
+	Assign(ctx context.Context, token, key string, in execution.Assignment) (flow.Ref, error)
 }
 type submitter interface {
-	Submit(ctx context.Context, token, key string, in work.Submit) (work.Ref, error)
+	Submit(ctx context.Context, token, key string, in delivery.Submit) (flow.Ref, error)
 }
 type directory interface {
 	People(ctx context.Context, credential string, q authorization.MemberQuery) (workspace.PeoplePage, error)
 }
 type asker interface {
-	Ask(ctx context.Context, token, key string, in work.Ask) (work.Ref, error)
-	Answer(ctx context.Context, token, key string, in work.Answer) (work.Ref, error)
-	Close(ctx context.Context, token, key string, in work.CloseQuestion) (work.Ref, error)
+	Ask(ctx context.Context, token, key string, in question.Ask) (flow.Ref, error)
+	Answer(ctx context.Context, token, key string, in question.Answer) (flow.Ref, error)
+	Close(ctx context.Context, token, key string, in question.Close) (flow.Ref, error)
 }
 
 // tagReader is the tag vocabulary an Agent picks subtask tags from.
@@ -63,11 +67,11 @@ type files interface {
 // only translates a protocol; splitting it would scatter one tool table across
 // adapters without separating any rule.
 type Deps struct {
-	Comments   commenter    `json:"comments"`
-	Workflow   work.Queries `json:"workflow"`
-	Executions claimer      `json:"executions"`
-	Results    submitter    `json:"results"`
-	Questions  asker        `json:"questions"`
+	Comments   commenter        `json:"comments"`
+	Workflow   taskview.Queries `json:"workflow"`
+	Executions claimer          `json:"executions"`
+	Results    submitter        `json:"results"`
+	Questions  asker            `json:"questions"`
 	// People is the member directory an Agent searches for whom to ask.
 	People directory `json:"people"`
 	// Files uploads and reads task files an Agent attaches or receives.

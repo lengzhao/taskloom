@@ -13,16 +13,16 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/plan"
-	work "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	api "github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/runtime/httpx"
 )
 
 type Deps struct {
-	Tasks     api.Commands  `json:"tasks"`
-	Ownership api.Ownership `json:"ownership"`
-	Plan      plan.Commands `json:"plan"`
-	Views     work.Queries  `json:"views"`
+	Tasks     api.Commands     `json:"tasks"`
+	Ownership api.Ownership    `json:"ownership"`
+	Plan      plan.Commands    `json:"plan"`
+	Views     taskview.Queries `json:"views"`
 }
 type Module struct{ d Deps }
 
@@ -58,7 +58,7 @@ func key(r *http.Request) string { return r.Header.Get("Idempotency-Key") }
 
 func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := work.ListFilter{IDs: q["id"], Query: q.Get("q")}
+	f := taskview.ListFilter{IDs: q["id"], Query: q.Get("q")}
 	if raw := q.Get("mine"); raw != "" {
 		mine, err := strconv.ParseBool(raw)
 		if err != nil {

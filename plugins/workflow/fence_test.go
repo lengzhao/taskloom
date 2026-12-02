@@ -5,10 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/question"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
-	api "github.com/lengzhao/taskloom/cap/workflow"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
@@ -50,7 +52,7 @@ func TestCancelledExecutionCannotComment(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	f.open(t, d)
-	if _, e := f.controls.Cancel(f.ctx, f.owner, "cancel", api.Cancel{TaskID: d.Task.ID}); e != nil {
+	if _, e := f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	before := f.commitCount(t, d.Task.ID)
@@ -72,21 +74,21 @@ func TestReassignedExecutionCannotCommentOrAsk(t *testing.T) {
 	d := f.create(t)
 	s := f.open(t, d)
 	other := f.secondAgent(t, "agent2")
-	if _, e := f.ex.Assign(f.ctx, f.owner, "reassign", api.Assignment{TaskID: d.Task.ID, Subject: "agent2"}); e != nil {
+	if _, e := f.ex.Assign(f.ctx, f.owner, "reassign", execution.Assignment{TaskID: d.Task.ID, Subject: "agent2"}); e != nil {
 		t.Fatal(e)
 	}
 	// Fenced before the new assignee claims...
 	if e := f.comment(f.agent, "before-claim", d.Task.ID); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("fenced execution commented before the new claim", e)
 	}
-	if _, e := f.ex.Open(f.ctx, other, "claim2", api.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); e != nil {
+	if _, e := f.ex.Open(f.ctx, other, "claim2", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); e != nil {
 		t.Fatal(e)
 	}
 	// ...and after, when the current execution is someone else's.
 	if e := f.comment(f.agent, "after-claim", d.Task.ID); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("fenced execution commented after the new claim", e)
 	}
-	if _, e := qs.Ask(f.ctx, f.agent, "late-ask", api.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "还要做吗？"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e := qs.Ask(f.ctx, f.agent, "late-ask", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "还要做吗？"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("fenced execution asked", e)
 	}
 	if e := f.comment(other, "new-executor", d.Task.ID); e != nil {
@@ -99,7 +101,7 @@ func TestReplacedInstanceCannotCommentButNewOneCan(t *testing.T) {
 	d := f.create(t)
 	f.open(t, d)
 	restarted := f.credential(t, "agent", "restarted")
-	if _, e := f.ex.Open(f.ctx, restarted, "reclaim", api.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); e != nil {
+	if _, e := f.ex.Open(f.ctx, restarted, "reclaim", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); e != nil {
 		t.Fatal(e)
 	}
 	if e := f.comment(f.agent, "old-instance", d.Task.ID); !errors.Is(e, fault.ErrConflict) {
@@ -120,7 +122,7 @@ func TestFenceSparesCurrentInstancesPeopleAndBystanders(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.ex.Open(f.ctx, f.agent, "reopen-basis", api.Open{TaskID: d.Task.ID, BasisVersion: edited.Task.BasisVersion}); e != nil {
+	if _, e = f.ex.Open(f.ctx, f.agent, "reopen-basis", execution.Open{TaskID: d.Task.ID, BasisVersion: edited.Task.BasisVersion}); e != nil {
 		t.Fatal(e)
 	}
 	if e = f.comment(f.agent, "same-instance-new-basis", d.Task.ID); e != nil {
@@ -130,10 +132,10 @@ func TestFenceSparesCurrentInstancesPeopleAndBystanders(t *testing.T) {
 	// The owner worked on it by hand, then handed it to the Agent: the owner's
 	// manual execution is fenced, but the owner still comments.
 	d2 := f.create(t)
-	if _, e = f.ex.Assign(f.ctx, f.owner, "self", api.Assignment{TaskID: d2.Task.ID, Subject: "owner"}); e != nil {
+	if _, e = f.ex.Assign(f.ctx, f.owner, "self", execution.Assignment{TaskID: d2.Task.ID, Subject: "owner"}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.ex.Assign(f.ctx, f.owner, "to-agent", api.Assignment{TaskID: d2.Task.ID, Subject: "agent"}); e != nil {
+	if _, e = f.ex.Assign(f.ctx, f.owner, "to-agent", execution.Assignment{TaskID: d2.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
 	if e = f.comment(f.owner, "owner-after-handoff", d2.Task.ID); e != nil {

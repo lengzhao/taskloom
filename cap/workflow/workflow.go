@@ -197,15 +197,23 @@ type Summary struct {
 // and a next cursor; Cursor continues after the previous page. Pages are in
 // task-ID order (Mine orders within the page). Without Limit the whole list is
 // returned, as before. IDs and Limit do not combine.
+//
+// Query, when it holds words, keeps tasks whose title or goal contains every
+// one of its whitespace-separated words (at most MaxQueryWords), ignoring
+// case. It combines with every other field.
 type ListFilter struct {
 	IDs    []string
 	Mine   bool
 	Limit  int
 	Cursor string
+	Query  string
 }
 
 // MaxListLimit bounds one list page.
 const MaxListLimit = 200
+
+// MaxQueryWords bounds how many words one list query may hold.
+const MaxQueryWords = 8
 
 // View is everything one task page shows: the task, the caller's snapshot and
 // one page of the timeline, the newest unless an earlier one was asked for.

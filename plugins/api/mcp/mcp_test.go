@@ -184,7 +184,7 @@ func TestAgentWorksATaskThroughMCP(t *testing.T) {
 	if init["protocolVersion"] != "2025-06-18" || !strings.Contains(init["instructions"].(string), "submit_result") || f.session == "" {
 		t.Fatal("initialize", init, f.session)
 	}
-	if n := len(f.rpc("tools/list", nil)["tools"].([]any)); n != 15 {
+	if n := len(f.rpc("tools/list", nil)["tools"].([]any)); n != 16 {
 		t.Fatal("tools", n)
 	}
 
@@ -680,5 +680,22 @@ func TestListPeopleIncludesName(t *testing.T) {
 	people, _ = json.Marshal(f.ok("list_people", map[string]string{"kind": "agent"}))
 	if !strings.Contains(string(people), `"name":""`) {
 		t.Fatal("unnamed agent", string(people))
+	}
+}
+
+// find_tasks searches the Agent's readable tasks by title and goal words.
+func TestAgentFindsTasksThroughMCP(t *testing.T) {
+	f := setup(t)
+	if text, isErr := f.tool("find_tasks", map[string]any{}); !isErr || !strings.Contains(text, "query") {
+		t.Fatal("missing query", text)
+	}
+	id := f.ok("create_task", map[string]string{"title": "整理周报", "goal": "汇总本周进展", "assignee": "agent"})["task_id"].(string)
+	f.ownerCall("POST", "/tasks", map[string]any{"Title": "周报 私有", "Goal": "g"}, nil)
+	text, isErr := f.tool("find_tasks", map[string]any{"query": "周报 本周"})
+	if isErr || !strings.Contains(text, id) || !strings.Contains(text, `"step"`) || strings.Contains(text, "私有") {
+		t.Fatal("find", text)
+	}
+	if text, _ = f.tool("find_tasks", map[string]any{"query": "不存在"}); text != "没有找到标题或目标包含这些词的任务。" {
+		t.Fatal("miss", text)
 	}
 }

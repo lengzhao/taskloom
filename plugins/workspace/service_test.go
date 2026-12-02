@@ -19,14 +19,14 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
-	wf "github.com/lengzhao/taskloom/cap/workflow"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	api "github.com/lengzhao/taskloom/cap/workspace"
 	access "github.com/lengzhao/taskloom/plugins/access/default"
 	flow "github.com/lengzhao/taskloom/plugins/flow"
 	local "github.com/lengzhao/taskloom/plugins/identity/local"
 	"github.com/lengzhao/taskloom/plugins/security"
 	store "github.com/lengzhao/taskloom/plugins/storage/sql"
-	wfplugin "github.com/lengzhao/taskloom/plugins/workflow"
+	viewplugin "github.com/lengzhao/taskloom/plugins/taskview"
 	workspace "github.com/lengzhao/taskloom/plugins/workspace"
 	"github.com/lengzhao/taskloom/runtime/command"
 )
@@ -59,31 +59,31 @@ func (noPlacer) Apply(context.Context, identity.Principal, plan.Placement) error
 
 // readBack answers Create and Edit with current facts, as the HTTP API does:
 // commands return only a Ref, the same Ref their receipt stores. Reads go
-// through the workflow task view, the one read path the API serves.
+// through the task view, the one read path the API serves.
 type readBack struct {
 	*workspace.Service
-	q *wfplugin.Query
+	q *viewplugin.Query
 }
 
-func (r readBack) Get(ctx context.Context, token, id string, after int64) (wf.View, error) {
+func (r readBack) Get(ctx context.Context, token, id string, after int64) (taskview.View, error) {
 	return r.q.Read(ctx, token, id, after)
 }
-func (r readBack) List(ctx context.Context, token string, ids []string) ([]wf.Summary, error) {
-	rows, _, e := r.q.List(ctx, token, wf.ListFilter{IDs: ids})
+func (r readBack) List(ctx context.Context, token string, ids []string) ([]taskview.Summary, error) {
+	rows, _, e := r.q.List(ctx, token, taskview.ListFilter{IDs: ids})
 	return rows, e
 }
 
-func (r readBack) Create(ctx context.Context, token, key string, in api.Create) (wf.View, error) {
+func (r readBack) Create(ctx context.Context, token, key string, in api.Create) (taskview.View, error) {
 	ref, e := r.Service.Create(ctx, token, key, in)
 	return r.read(ctx, token, ref, e)
 }
-func (r readBack) Edit(ctx context.Context, token, key string, in api.Edit) (wf.View, error) {
+func (r readBack) Edit(ctx context.Context, token, key string, in api.Edit) (taskview.View, error) {
 	ref, e := r.Service.Edit(ctx, token, key, in)
 	return r.read(ctx, token, ref, e)
 }
-func (r readBack) read(ctx context.Context, token string, ref api.Ref, e error) (wf.View, error) {
+func (r readBack) read(ctx context.Context, token string, ref api.Ref, e error) (taskview.View, error) {
 	if e != nil {
-		return wf.View{}, e
+		return taskview.View{}, e
 	}
 	return r.Get(ctx, token, ref.TaskID, 0)
 }
@@ -121,7 +121,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	q, e := wfplugin.NewQuery(wfplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Results: s, Reviews: s, Identity: id, Authorization: az, Questions: s, Plan: s, Participants: s})
+	q, e := viewplugin.NewQuery(viewplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Results: s, Reviews: s, Identity: id, Authorization: az, Questions: s, Plan: s, Participants: s})
 	if e != nil {
 		t.Fatal(e)
 	}

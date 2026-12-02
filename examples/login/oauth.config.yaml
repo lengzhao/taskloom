@@ -10,7 +10,7 @@
 http:
   deps:
     # Lists replace the base list whole: keep every base module.
-    modules: [health, workspace-api, task-api, workflow-api, file-api, mcp-api, audit-api, oauth-login]
+    modules: [health, workspace-api, task-api, work-api, file-api, mcp-api, audit-api, oauth-login]
 
 oauth-login:
   use: identity/oauth

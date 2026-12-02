@@ -44,8 +44,8 @@ func Input(code, field string) error { return Coded(ErrInput, code, field) }
 // Conflict reports that current facts no longer allow the request.
 func Conflict(code string) error { return Coded(ErrConflict, code) }
 
-// Stable codes shared across modules; command-specific codes live with their
-// capability (for example the Blocked reasons of cap/workflow).
+// Stable codes shared across modules. Commands return them as conflicts and
+// the task view's Blocked reasons use the same codes, so each lives only here.
 const (
 	CodeIdempotencyKeyRequired = "idempotency_key_required"
 	CodeIdempotencyKeyReused   = "idempotency_key_reused"
@@ -59,4 +59,15 @@ const (
 	CodeTaskNotActive          = "task_not_active"
 	// CodeResyncRequired: a change-feed cursor precedes the retained events.
 	CodeResyncRequired = "resync_required"
+
+	// Work on a task.
+	CodeCredentialRequired  = "business_credential_required"
+	CodeNotAssigned         = "not_assigned"
+	CodeExecutionInProgress = "execution_in_progress"
+	CodeStepNotOpen         = "step_not_open"
+	CodeNotYourExecution    = "not_your_execution"
+	CodeExecutionFenced     = "execution_fenced"
+	CodeNotReviewer         = "not_reviewer"
+	// CodeChildrenPending: a direct required subtask is not completed.
+	CodeChildrenPending = "required_children_pending"
 )

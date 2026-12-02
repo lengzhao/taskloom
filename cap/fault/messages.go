@@ -18,7 +18,7 @@ var messages = map[string]string{
 	"too_long":                 "内容超过长度上限",
 	"resync_required":          "变化记录已过期，请重新读取任务列表并从新游标补拉",
 
-	// Work on a task (cap/workflow reasons and command conflicts).
+	// Work on a task: command conflicts and the task view's Blocked reasons.
 	"business_credential_required": "需要 Agent 接入凭据",
 	"not_assigned":                 "任务未分配给你",
 	"execution_in_progress":        "你已在处理，直接继续即可",

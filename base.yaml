@@ -14,7 +14,7 @@ http:
     # The one browser origin allowed; plain http only for a loopback host.
     origin: http://127.0.0.1:8080
   deps:
-    modules: [health, workspace-api, task-api, workflow-api, file-api, mcp-api, audit-api]
+    modules: [health, workspace-api, task-api, work-api, file-api, mcp-api, audit-api]
 health:
   use: api/health
 
@@ -120,8 +120,8 @@ workspace-api:
     security: security
     catalog: catalog
 
-workflow-query:
-  use: query/workflow
+task-query:
+  use: query/task
   deps:
     participants: sql
     questions: sql
@@ -187,13 +187,13 @@ plan-commands:
     commits: sql
     events: sql
 
-workflow-api:
-  use: api/workflow
+work-api:
+  use: api/work
   deps:
     executions: execution-commands
     results: result-commands
     controls: flow-commands
-    workflow: workflow-query
+    views: task-query
     questions: question-commands
 # The task's own routes: list, read, create, edit, timeline, participants,
 # project, owner and place in the breakdown; every write answers with the view.
@@ -203,7 +203,7 @@ task-api:
     tasks: workspace
     ownership: ownership-commands
     plan: plan-commands
-    views: workflow-query
+    views: task-query
 # Task handover: the owner or an administrator names another responsible person.
 ownership-commands:
   use: commands/ownership
@@ -237,7 +237,7 @@ mcp-api:
   use: api/mcp
   deps:
     comments: workspace
-    workflow: workflow-query
+    views: task-query
     executions: execution-commands
     results: result-commands
     questions: question-commands

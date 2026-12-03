@@ -2,6 +2,7 @@ package scenario_test
 
 import (
 	"errors"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"testing"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -33,7 +34,7 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 		t.Fatal(e)
 	}
 	s := f.read(t, id)
-	v, _ := f.query.Read(f.ctx, f.owner, id, 0)
+	v, _ := f.query.Read(f.ctx, f.owner, id, taskview.TimelineFilter{})
 	if v.Task.Owner != "owner" || s.Position.Acceptance != flow.AcceptanceNone || s.Assignee != "agent" {
 		t.Fatal("owned by the Agent's owner, no review by default, assigned", v.Task.Owner, s.Position.Acceptance, s.Assignee)
 	}
@@ -54,7 +55,7 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if v, e := f.query.Read(f.ctx, lead, id, 0); e != nil || v.Task.Owner != "lead" || v.Position.Acceptance != flow.AcceptanceManual {
+	if v, e := f.query.Read(f.ctx, lead, id, taskview.TimelineFilter{}); e != nil || v.Task.Owner != "lead" || v.Position.Acceptance != flow.AcceptanceManual {
 		t.Fatal("named owner", v.Task.Owner, e)
 	}
 
@@ -117,7 +118,7 @@ func TestPersonNamesTopLevelOwner(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	v, e := f.query.Read(f.ctx, lead, ref.TaskID, 0)
+	v, e := f.query.Read(f.ctx, lead, ref.TaskID, taskview.TimelineFilter{})
 	if e != nil || v.Task.Owner != "third" {
 		t.Fatal("named owner, creator still reads", v.Task.Owner, e)
 	}

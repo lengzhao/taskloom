@@ -135,7 +135,7 @@ func TestQuestionToMemberWaitsOnThem(t *testing.T) {
 		t.Fatal("asked itself", e)
 	}
 	// A member not on the task joins it by being asked, so they can read and answer.
-	if _, e := f.query.Read(f.ctx, outsider, d.Task.ID, 0); e == nil {
+	if _, e := f.query.Read(f.ctx, outsider, d.Task.ID, taskview.TimelineFilter{}); e == nil {
 		t.Fatal("outsider reads the task before being asked")
 	}
 	s, e := ask("ask-outsider", "outsider")
@@ -145,7 +145,7 @@ func TestQuestionToMemberWaitsOnThem(t *testing.T) {
 	if got := f.read(t, d.Task.ID).Participants; !slices.Contains(got, "outsider") {
 		t.Fatal("asked member not added as participant", got)
 	}
-	o, e := f.query.Read(f.ctx, outsider, d.Task.ID, 0)
+	o, e := f.query.Read(f.ctx, outsider, d.Task.ID, taskview.TimelineFilter{})
 	if e != nil || o.Viewer != "outsider" || len(o.Questions) != 1 || o.Questions[0].Addressee != "outsider" {
 		t.Fatal("asked member cannot read the question", o.Questions, e)
 	}

@@ -119,10 +119,20 @@ func (s *Query) ReadFacts(ctx context.Context, t task.Task) (taskview.Snapshot, 
 // WaitingAssignee is the wait text of an active task nobody handles yet.
 const WaitingAssignee = "等待负责人分配处理人"
 
-func (s *Query) Read(ctx context.Context, token, taskID string, before int64) (taskview.View, error) {
+func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.TimelineFilter) (taskview.View, error) {
 	var view taskview.View
-	if before < 0 {
+	if filter.Before < 0 {
 		return view, fault.Input(fault.CodeInvalid, "before")
+	}
+	if filter.After != nil && (*filter.After < 0 || filter.Before != 0) {
+		return view, fault.Input(fault.CodeInvalid, "after")
+	}
+	limit := filter.Limit
+	if limit == 0 {
+		limit = taskview.TimelinePage
+	}
+	if limit < 1 || limit > taskview.TimelinePage {
+		return view, fault.Input(fault.CodeInvalid, "limit")
 	}
 	e := s.d.Transactions.View(ctx, func(tx context.Context) error {
 		out := &view.Snapshot
@@ -168,12 +178,19 @@ func (s *Query) Read(ctx context.Context, token, taskID string, before int64) (t
 			}
 			view.CanEdit = s.d.Authorization.Check(tx, p, "task.edit", taskID) == nil
 			view.CanComment = s.d.Authorization.Check(tx, p, "commit.append", taskID) == nil
-			// One extra commit tells whether older ones precede the page.
-			if view.Commits, e = s.d.Commits.Before(tx, t.Tenant, t.ID, before, taskview.TimelinePage+1); e != nil {
-				return e
+			if filter.After != nil {
+				view.Commits, e = s.d.Commits.List(tx, t.Tenant, t.ID, *filter.After, limit+1)
+				if len(view.Commits) > limit {
+					view.Commits, view.More = view.Commits[:limit], true
+				}
+			} else {
+				view.Commits, e = s.d.Commits.Before(tx, t.Tenant, t.ID, filter.Before, limit+1)
+				if len(view.Commits) > limit {
+					view.Commits, view.Earlier = view.Commits[1:], true
+				}
 			}
-			if len(view.Commits) > taskview.TimelinePage {
-				view.Commits, view.Earlier = view.Commits[1:], true
+			if e != nil {
+				return e
 			}
 			out.Viewer = p.ID
 			if out.Participants, e = s.d.Participants.ListParticipants(tx, t.Tenant, t.ID); e != nil {

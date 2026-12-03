@@ -65,8 +65,8 @@ type readBack struct {
 	q *viewplugin.Query
 }
 
-func (r readBack) Get(ctx context.Context, token, id string, after int64) (taskview.View, error) {
-	return r.q.Read(ctx, token, id, after)
+func (r readBack) Get(ctx context.Context, token, id string, before int64) (taskview.View, error) {
+	return r.q.Read(ctx, token, id, taskview.TimelineFilter{Before: before})
 }
 func (r readBack) List(ctx context.Context, token string, ids []string) ([]taskview.Summary, error) {
 	rows, _, e := r.q.List(ctx, token, taskview.ListFilter{IDs: ids})

@@ -127,14 +127,24 @@ const MaxListLimit = 200
 const MaxQueryWords = 8
 
 // View is everything one task page shows: the task, the caller's snapshot and
-// one page of the timeline, the newest unless an earlier one was asked for.
-// Earlier says older commits precede the page.
+// one page of the timeline selected by TimelineFilter.
+// Earlier says older commits precede the page; More says an incremental page has successors.
 type View struct {
 	Task task.Task
 	Snapshot
 	Commits             []commit.Commit
 	Earlier             bool `json:",omitempty"`
+	More                bool `json:",omitempty"`
 	CanEdit, CanComment bool
+}
+
+// TimelineFilter selects a page. After, when non-nil (including zero),
+// returns the earliest commits strictly after that sequence. Before and After
+// are mutually exclusive. Limit defaults to TimelinePage and may not exceed it.
+type TimelineFilter struct {
+	Before int64
+	After  *int64
+	Limit  int
 }
 
 // TimelinePage is how many commits one View carries.
@@ -159,8 +169,8 @@ type ResultPage struct {
 type Queries interface {
 	ReadResult(ctx context.Context, token, taskID, resultID, cursor string) (ResultPage, error)
 	// Read returns the task the caller may read with one timeline page: the
-	// newest commits, or those just before the given sequence.
-	Read(ctx context.Context, token, taskID string, before int64) (View, error)
+	// newest commits by default, or a page selected by filter.
+	Read(ctx context.Context, token, taskID string, filter TimelineFilter) (View, error)
 	// List returns the rows and, for a paged request with more to read, the
 	// cursor of the next page ("" when the list is complete).
 	List(ctx context.Context, token string, filter ListFilter) ([]Summary, string, error)

@@ -105,7 +105,7 @@ func (f *fixture) ownerCall(method, path string, body, out any) {
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest(method, f.srv.URL+"/v1"+path, bytes.NewReader(raw))
 	req.Header.Set("Authorization", "Bearer "+f.owner)
-	req.Header.Set("Idempotency-Key", "owner-"+string(rune('a'+f.seq)))
+	req.Header.Set("Idempotency-Key", fmt.Sprintf("owner-%d", f.seq))
 	resp, e := http.DefaultClient.Do(req)
 	if e != nil {
 		f.t.Fatal(e)

@@ -89,15 +89,27 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) get(w http.ResponseWriter, r *http.Request) {
-	before := int64(0)
-	if raw := r.URL.Query().Get("before"); raw != "" {
-		var err error
-		if before, err = strconv.ParseInt(raw, 10, 64); err != nil {
-			httpx.Fail(w, fault.Input(fault.CodeInvalid, "before"))
-			return
+	filter := taskview.TimelineFilter{}
+	q := r.URL.Query()
+	if q.Has("before") && q.Has("after") {
+		httpx.Fail(w, fault.Input(fault.CodeInvalid, "after"))
+		return
+	}
+	for _, name := range []string{"before", "after"} {
+		if q.Has(name) {
+			n, err := strconv.ParseInt(q.Get(name), 10, 64)
+			if err != nil || n < 0 {
+				httpx.Fail(w, fault.Input(fault.CodeInvalid, name))
+				return
+			}
+			if name == "before" {
+				filter.Before = n
+			} else {
+				filter.After = &n
+			}
 		}
 	}
-	v, err := m.d.Views.Read(r.Context(), httpx.Credential(r), r.PathValue("id"), before)
+	v, err := m.d.Views.Read(r.Context(), httpx.Credential(r), r.PathValue("id"), filter)
 	if err != nil {
 		httpx.Fail(w, err)
 		return

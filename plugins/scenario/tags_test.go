@@ -31,7 +31,7 @@ func (f *fixture) tag(t *testing.T, name string) catalog.Tag {
 
 func (f *fixture) taskTags(t *testing.T, id string) []string {
 	t.Helper()
-	v, e := f.query.Read(f.ctx, f.owner, id, 0)
+	v, e := f.query.Read(f.ctx, f.owner, id, taskview.TimelineFilter{})
 	if e != nil {
 		t.Fatal(e)
 	}

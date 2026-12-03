@@ -22,7 +22,7 @@ func (r readBack) after(ctx context.Context, token string, ref flow.Ref, e error
 	if e != nil {
 		return taskview.Snapshot{}, e
 	}
-	v, e := r.q.Read(ctx, token, ref.TaskID, 0)
+	v, e := r.q.Read(ctx, token, ref.TaskID, taskview.TimelineFilter{})
 	return v.Snapshot, e
 }
 
@@ -123,18 +123,18 @@ func (x taskCommands) Create(ctx context.Context, token, key string, in workspac
 	if e != nil {
 		return taskview.View{}, e
 	}
-	return x.q.Read(ctx, token, ref.TaskID, 0)
+	return x.q.Read(ctx, token, ref.TaskID, taskview.TimelineFilter{})
 }
 func (x taskCommands) Edit(ctx context.Context, token, key string, in workspace.Edit) (taskview.View, error) {
 	ref, e := x.Commands.Edit(ctx, token, key, in)
 	if e != nil {
 		return taskview.View{}, e
 	}
-	return x.q.Read(ctx, token, ref.TaskID, 0)
+	return x.q.Read(ctx, token, ref.TaskID, taskview.TimelineFilter{})
 }
 
 // snap reads the caller's snapshot of a task.
 func (f *fixture) snap(token, id string) (taskview.Snapshot, error) {
-	v, e := f.query.Read(f.ctx, token, id, 0)
+	v, e := f.query.Read(f.ctx, token, id, taskview.TimelineFilter{})
 	return v.Snapshot, e
 }

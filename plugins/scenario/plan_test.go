@@ -39,7 +39,7 @@ func (f *fixture) named(t *testing.T, title string) taskview.View {
 
 func (f *fixture) basis(t *testing.T, id string) int64 {
 	t.Helper()
-	d, e := f.query.Read(f.ctx, f.owner, id, 0)
+	d, e := f.query.Read(f.ctx, f.owner, id, taskview.TimelineFilter{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -97,7 +97,7 @@ func TestRequiredSubtaskGatesParentSubmission(t *testing.T) {
 		t.Fatal(e)
 	}
 	work := s.Execution.ID
-	if v, _ := f.query.Read(f.ctx, f.agent, parent.Task.ID, 0); v.CanSubmit || v.Blocked[taskview.ActionSubmit].Code != fault.CodeChildrenPending {
+	if v, _ := f.query.Read(f.ctx, f.agent, parent.Task.ID, taskview.TimelineFilter{}); v.CanSubmit || v.Blocked[taskview.ActionSubmit].Code != fault.CodeChildrenPending {
 		t.Fatal("submit not blocked by the subtask", v.Blocked)
 	}
 	if _, e = f.results.Submit(f.ctx, f.agent, "early", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: work, Body: "too early"}); !errors.Is(e, fault.ErrConflict) {
@@ -272,14 +272,14 @@ func TestHiddenSubtaskRevealsNothing(t *testing.T) {
 	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", workspace.Participation{TaskID: parent.Task.ID, Subject: "agent", Present: true}); e != nil {
 		t.Fatal(e)
 	}
-	v, e := f.query.Read(f.ctx, f.agent, parent.Task.ID, 0)
+	v, e := f.query.Read(f.ctx, f.agent, parent.Task.ID, taskview.TimelineFilter{})
 	if e != nil {
 		t.Fatal(e)
 	}
 	if len(v.Children) != 0 || !v.HiddenRequired {
 		t.Fatal("hidden subtask leaked or unannounced", v.Children, v.HiddenRequired)
 	}
-	if _, e = f.query.Read(f.ctx, f.agent, child.Task.ID, 0); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.query.Read(f.ctx, f.agent, child.Task.ID, taskview.TimelineFilter{}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("relation granted access to the subtask", e)
 	}
 }

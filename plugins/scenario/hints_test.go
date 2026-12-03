@@ -17,7 +17,7 @@ func TestSnapshotExplainsBlockedActionsAndNextActor(t *testing.T) {
 	d := f.create(t)
 	asAgent := func() taskview.Snapshot {
 		t.Helper()
-		s, e := f.query.Read(f.ctx, f.agent, d.Task.ID, 0)
+		s, e := f.query.Read(f.ctx, f.agent, d.Task.ID, taskview.TimelineFilter{})
 		if e != nil {
 			t.Fatal(e)
 		}

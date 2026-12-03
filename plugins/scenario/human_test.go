@@ -128,7 +128,7 @@ func TestHumanCanDelegateButOldWorkCannotSubmit(t *testing.T) {
 	if _, e = f.results.Submit(f.ctx, f.agent, "stale-agent-result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: agentRun.ID, Body: "too late"}); e == nil {
 		t.Fatal("fenced agent submitted")
 	}
-	d2, e := f.query.Read(f.ctx, f.owner, d.Task.ID, 0)
+	d2, e := f.query.Read(f.ctx, f.owner, d.Task.ID, taskview.TimelineFilter{})
 	if e != nil || d2.Task.Owner != "owner" {
 		t.Fatal("delegation changed owner", e)
 	}

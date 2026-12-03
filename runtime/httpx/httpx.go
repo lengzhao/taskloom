@@ -56,7 +56,7 @@ func View(ctx context.Context, w http.ResponseWriter, views taskview.Queries, to
 		Fail(w, err)
 		return
 	}
-	v, err := views.Read(ctx, token, taskID, 0)
+	v, err := views.Read(ctx, token, taskID, taskview.TimelineFilter{})
 	if errors.Is(err, authorization.ErrForbidden) {
 		w.WriteHeader(http.StatusNoContent)
 		return

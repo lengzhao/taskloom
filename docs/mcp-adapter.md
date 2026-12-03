@@ -11,7 +11,11 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
   --header "Authorization: Bearer <Agent 业务凭据的 Secret>"
 ```
 
-请求先经 HTTP 传输层对所有路由统一的检查：带 Origin 时必须等于 `http.config.origin`（防止网页跨站调用），无 Authorization 的写入须带 `X-Taskloom-Request`；Agent 用 Bearer 凭据调用。`initialize` 返回 `Mcp-Session-Id`，只用于派生幂等键；缺失时按凭据派生。批量 JSON-RPC 不支持。
+请求先经 HTTP 传输层对所有路由统一的检查：带 Origin 时必须等于 `http.config.origin`（防止网页跨站调用），无 Authorization 的写入须带 `X-Taskloom-Request`；Agent 用 Bearer 凭据调用。旧版（2025-11-25、2025-06-18、2025-03-26）的 `initialize` 返回 `Mcp-Session-Id`，只用于派生幂等键；缺失时按凭据派生。批量 JSON-RPC 不支持。
+
+同时支持 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)：无需 initialize，每个请求的 `params._meta` 必须包含 `io.modelcontextprotocol/protocolVersion: "2026-07-28"` 和 `io.modelcontextprotocol/clientCapabilities: {}`，可带 `io.modelcontextprotocol/clientInfo`（name/version）。HTTP 必带匹配的 `MCP-Protocol-Version`、`Mcp-Method`；tools/call 另带 `Mcp-Name`（工具名，支持规范的 Base64 sentinel 编码）。缺少元数据返回 HTTP 400/-32602，头部缺失或不匹配返回 400/-32020，未知版本返回 400/-32022（data.supported/requested）。
+
+新版通过 `server/discover` 发现支持版本、tools 能力与使用说明，`tools/list`、`tools/call` 共用原有命令和鉴权。结果带 `resultType: "complete"` 与 `_meta` 的 serverInfo；discover/list 声明 60 秒私有缓存。未知方法（包括新版的 initialize/ping）返回 404/-32601。新版不签发或使用协议会话 ID。新版写操作可用 `Idempotency-Key` HTTP 请求头提供独立的业务幂等键：重试沿用同一键（RPC id 可改变），不同输入复用同一键返回冲突。未提供时，每次调用是独立写入，不按可复用的 RPC id 去重；客户端需要重试保证时须显式带键。只声明 tools，无 Tasks/Apps 等扩展。
 
 ## 工具
 
@@ -20,7 +24,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | inbox | taskview.List（mine，每页 50） | 等我处理的任务，每行带 step 与 waiting（如“验收未通过，等待重新提交”）；还有下一页时返回 `{tasks, next_cursor}`，用 cursor 续读；不含阻塞任务（Agent 只看到现在能做的事，阻塞任务用 read_task 查看，其中 `waiting_on_subtasks` 为 true） |
 | find_tasks | taskview.List（query，每页 50） | 按关键词在可读任务中查找：每个词都须出现在标题或目标中（不区分大小写），含已完成和已取消的任务；每行 task_id、title、step、waiting、next_actor、updated_at；分页同 inbox |
 | read_result | taskview.ReadResult | 传 task_id、result_id，按需完整读取正文；每页最多 2000 个 Unicode 字符（单页输出低于 8KB，宿主不必截断），返回 next_cursor 时原样作为 cursor 续读。旧结果同样可读，每页重新校验任务读权限；文件与 read_task 一样带文件名，另含链接 |
-| read_task | taskview.Read（最新一页）+ file.Queries.List | 你是谁（you）、目标、标准、标签名称（tags）、状态、等谁、can/blocked 原因、待答问题（for_you 标出问你的）、已在任务中的其他参与者（participants）、当前结果的稳定 `result_id`、最多 512 字符正文预览（`truncated` 标示未读完）、最近进展时间、可读的父任务与子任务、最近 20 条时间线（每条带 id、文件名与链接；result 只列 result_id，不重复正文）及 basis；更早的记录存在时返回 `earlier_before`，作为 `before` 传入向前翻页 |
+| read_task | taskview.Read（默认最新页，可按游标翻页）+ file.Queries.List | 你是谁（you）、目标、标准、标签名称（tags）、状态、等谁、can/blocked 原因、待答问题（for_you 标出问你的）、已在任务中的其他参与者（participants）、当前结果的稳定 `result_id`、最多 512 字符正文预览（`truncated` 标示未读完）、最近进展时间、可读的父任务与子任务、最近 20 条时间线（每条带 id、文件名与链接；result 只列 result_id，不重复正文）及 basis；每条带字符串 `sequence`。更早的记录存在时返回 `earlier_before`，作为 `before` 传入向前翻页；用 `after=<已读 sequence>` 读取其后最早的 20 条，`after="0"` 从头开始。返回 `next_after` 时继续作为 after 读取，直到不再返回；无新记录时 timeline 为空，当前快照及 basis 仍返回。before/after 互斥且游标必须是整数形式的字符串 |
 | start_work | execution.Commands.Open | 认领执行 |
 | post_message | workspace.Comment | 留言：进度、回复人的引导，可带 files（file_id 字符串数组）与 links（`{url, title}` 对象数组）；记录最近进展，不算交付 |
 | list_people | workspace.People | 空间内有效成员（subject、name、kind），可按 ID 或昵称片段与 kind 过滤，按 subject 分页（next/after，每页 50）；供 ask 的 `to` 与 create_task 的 owner/assignee 选人 |
@@ -42,7 +46,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 - **错误**：工具错误以 `[code]` 开头（与 HTTP 错误的 `Code` 同一套），随后是说明、出错字段和下一步建议，模型可按 code 决定是否 read_task 后重试。
 
 - **basis**：read_task 和每次写操作返回不透明 basis（任务、轮次、依据版本、执行 ID），写操作须原样带回；不会替模型取最新版本写入，过期视图得到冲突和“先 read_task”的提示。
-- **幂等**：幂等键由会话、JSON-RPC 请求 id、工具与参数派生：客户端原样重发同一请求不会重复写入；新的调用即使正文相同（如重复的进度汇报）也是新写入。缺少会话时按凭据派生，客户端重启后请求 id 从头计数，正文也相同的调用会被当作重发。
+- **幂等**：旧版幂等键由会话、JSON-RPC 请求 id、工具与参数派生：客户端原样重发同一请求不会重复写入；新的调用即使正文相同（如重复的进度汇报）也是新写入。缺少会话时按凭据派生，客户端重启后请求 id 从头计数，正文也相同的调用会被当作重发。
 - **进展而非保活**：执行没有租约或超时。认领、本人留言、提问、提交结果都会更新执行的最近进展时间，负责人据此判断是否介入；instructions 提示模型长时间工作时每 10～15 分钟汇报一次。Agent 重启后用同一业务凭据（同实例）read_task 即可继续原执行，不新建执行。沉默或断线不改变执行。
 - **推送**：不订阅变化流；模型通过 inbox/read_task 按需读取，人的留言与回答在下次读取时可见。实时 steer 仍归 Agent 层。
 

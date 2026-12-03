@@ -115,7 +115,7 @@ func (f *fixture) create(t *testing.T) taskview.View {
 }
 func (f *fixture) read(t *testing.T, id string) taskview.Snapshot {
 	t.Helper()
-	v, e := f.query.Read(f.ctx, f.owner, id, 0)
+	v, e := f.query.Read(f.ctx, f.owner, id, taskview.TimelineFilter{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -206,7 +206,7 @@ func TestBasisEditDuringWorkRequiresNewClaim(t *testing.T) {
 	if _, e = f.results.Submit(f.ctx, f.agent, "stale", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("old basis submitted", e)
 	}
-	agentView, e := f.query.Read(f.ctx, f.agent, d.Task.ID, 0)
+	agentView, e := f.query.Read(f.ctx, f.agent, d.Task.ID, taskview.TimelineFilter{})
 	if e != nil || agentView.Blocked[taskview.ActionSubmit].Code != fault.CodeBasisChanged || !agentView.CanOpen {
 		t.Fatal("agent not told to claim again", agentView.Blocked, agentView.CanOpen, e)
 	}

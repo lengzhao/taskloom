@@ -36,10 +36,18 @@ import (
 // repeated progress report, is a new write.
 type call struct {
 	token, session string
-	request        json.RawMessage
+	// operationKey is a modern request business key, independent of its RPC id.
+	operationKey string
+	request      json.RawMessage
 }
 
 func (c call) key(parts ...any) string {
+	if c.operationKey != "" {
+		credential := sha256.Sum256([]byte(c.token))
+		raw, _ := json.Marshal([]any{"modern", hex.EncodeToString(credential[:]), c.operationKey})
+		sum := sha256.Sum256(raw)
+		return hex.EncodeToString(sum[:16])
+	}
 	scope := c.session
 	if scope == "" {
 		sum := sha256.Sum256([]byte(c.token))
@@ -173,7 +181,7 @@ func toolList() []tool {
 	return []tool{
 		{"inbox", "列出当前等你处理的任务（下一步在等你），含当前步骤和等待原因（如验收未通过等待重新提交）。任务较多时分页：返回 next_cursor 时，把它作为 cursor 取下一页。", schema(nil, map[string]any{"cursor": str("可选：上一页返回的 next_cursor")})},
 		{"find_tasks", "按关键词在你可读的任务中查找：空格分隔的每个词都要出现在标题或目标中（不区分大小写）；包括已完成和已取消的任务。只返回摘要，用 read_task 读详情。返回 next_cursor 时，把它作为 cursor 取下一页。", schema([]string{"query"}, map[string]any{"query": str("必填：空格分隔的关键词"), "cursor": str("可选：上一页返回的 next_cursor")})},
-		{"read_task", "读取任务：目标、验收标准、状态、下一步等谁、你能做哪些操作及不能做的原因、待回答问题、当前结果和最近时间线，并返回写操作所需的 basis。时间线只含最近 " + strconv.Itoa(timelineLimit) + " 条；返回 earlier_before 时，把它作为 before 读更早的记录。", schema([]string{"task_id"}, map[string]any{"task_id": task, "before": str("可选：上次返回的 earlier_before，读取更早的时间线")})},
+		{"read_task", "读取任务：目标、验收标准、状态、下一步等谁、你能做哪些操作及不能做的原因、待回答问题、当前结果和最近时间线，并返回写操作所需的 basis。时间线只含最近 " + strconv.Itoa(timelineLimit) + " 条；返回 earlier_before 时，把它作为 before 读更早的记录；用 after 传入已读 sequence 增量读取，有 next_after 时继续读取。before 与 after 互斥。", schema([]string{"task_id"}, map[string]any{"task_id": task, "before": str("可选：上次返回的 earlier_before，读取更早的时间线"), "after": str("可选：已读的 sequence（0 从头开始）；返回 next_after 时继续传入，读取后续时间线")})},
 		{"read_result", "按结果编号完整读取正式结果。read_task 的 current_result 只提供预览；引用时使用 result_id。返回 next_cursor 时原样传入 cursor 续读，直到不再返回。", schema([]string{"task_id", "result_id"}, map[string]any{"task_id": task, "result_id": str("正式结果编号"), "cursor": str("可选：上页返回的 next_cursor")})},
 		{"list_people", "查找空间内的有效成员（用户与 Agent），用于 ask 的 to 或 create_task 的 owner/assignee。按 ID 或昵称片段搜索（name 为昵称，未设置时为空），按 subject 排序分页：返回 next 时，把它作为 after 取下一页。", schema(nil, map[string]any{"query": str("可选：ID 或昵称中包含的文字"), "kind": map[string]any{"type": "string", "enum": []string{"human", "agent"}, "description": "可选：只列用户或只列 Agent"}, "after": str("可选：上一页返回的 next")})},
 		{"start_work", "认领并开始执行任务。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis})},
@@ -329,15 +337,24 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err := required(args, "task_id"); err != nil {
 			return "", err
 		}
-		var before int64
-		if raw := args.str("before"); raw != "" {
-			n, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil || n <= 0 {
-				return "", invalid("参数 before 须为 read_task 返回的 earlier_before")
-			}
-			before = n
+		filter := taskview.TimelineFilter{Limit: timelineLimit}
+		if args.str("before") != "" && args.str("after") != "" {
+			return "", invalid("before 与 after 不能同时使用")
 		}
-		return m.readTask(ctx, c, args.str("task_id"), before)
+		for _, name := range []string{"before", "after"} {
+			if raw := args.str(name); raw != "" {
+				n, err := strconv.ParseInt(raw, 10, 64)
+				if err != nil || n < 0 || (name == "before" && n == 0) {
+					return "", invalid("参数 " + name + " 须为有效的时间线序号")
+				}
+				if name == "before" {
+					filter.Before = n
+				} else {
+					filter.After = &n
+				}
+			}
+		}
+		return m.readTask(ctx, c, args.str("task_id"), filter)
 	case "post_message":
 		if err := required(args, "task_id"); err != nil {
 			return "", err
@@ -477,7 +494,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err != nil {
 			return "", err
 		}
-		s, err := m.d.Views.Read(ctx, c.token, b.TaskID, 0)
+		s, err := m.d.Views.Read(ctx, c.token, b.TaskID, taskview.TimelineFilter{})
 		if err != nil {
 			return "", err
 		}
@@ -519,8 +536,8 @@ func others(w taskview.View) []string {
 	return out
 }
 
-func (m *Module) readTask(ctx context.Context, c call, taskID string, before int64) (string, error) {
-	w, err := m.d.Views.Read(ctx, c.token, taskID, before)
+func (m *Module) readTask(ctx context.Context, c call, taskID string, filter taskview.TimelineFilter) (string, error) {
+	w, err := m.d.Views.Read(ctx, c.token, taskID, filter)
 	if err != nil {
 		return "", err
 	}
@@ -548,13 +565,9 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, before int
 	for _, q := range w.Questions {
 		questions = append(questions, map[string]any{"id": q.ID, "question": q.Body, "asked_by": q.Asker, "asked_of": q.Addressee, "for_you": q.Addressee == w.Viewer, "asked_at": q.AskedAt.Format(time.RFC3339)})
 	}
-	earlier := w.Earlier
-	if len(commits) > timelineLimit {
-		commits, earlier = commits[len(commits)-timelineLimit:], true
-	}
 	timeline := []map[string]any{}
 	for _, cm := range commits {
-		entry := map[string]any{"id": cm.ID, "kind": cm.Kind, "author": cm.Author, "at": cm.CreatedAt.Format(time.RFC3339)}
+		entry := map[string]any{"id": cm.ID, "sequence": strconv.FormatInt(cm.Sequence, 10), "kind": cm.Kind, "author": cm.Author, "at": cm.CreatedAt.Format(time.RFC3339)}
 		if cm.Kind == delivery.KindResult {
 			entry["result_id"] = cm.ID
 		} else {
@@ -588,8 +601,11 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, before int
 		"timeline":            timeline,
 		"basis":               b.token(),
 	}
-	if earlier && len(commits) > 0 {
+	if w.Earlier && len(commits) > 0 {
 		out["earlier_before"] = strconv.FormatInt(commits[0].Sequence, 10)
+	}
+	if w.More && len(commits) > 0 {
+		out["next_after"] = strconv.FormatInt(commits[len(commits)-1].Sequence, 10)
 	}
 	if e := w.Execution; e != nil {
 		x := map[string]any{"writable": e.Writable, "execution_id": e.ID, "agent": e.Subject}

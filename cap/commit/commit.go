@@ -39,9 +39,11 @@ type Lookup interface {
 
 // Reader is read-only timeline access: lookups, the newest commit (a task list
 // shows when a task's timeline last changed; Last returns fault.ErrNotFound
-// for an empty timeline) and pages read from the newest end.
+// for an empty timeline) and timeline pages in either direction.
 type Reader interface {
 	Lookup
+	// List returns up to limit commits strictly after after, oldest first.
+	List(ctx context.Context, tenant, taskID string, after int64, limit int) ([]Commit, error)
 	Last(ctx context.Context, tenant, taskID string) (Commit, error)
 	// Before returns up to limit commits with a sequence below before (0 is
 	// the newest end), oldest first, so a page reads top to bottom.

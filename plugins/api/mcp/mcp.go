@@ -14,6 +14,7 @@ import (
 	"github.com/lengzhao/taskloom/runtime/httpx"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/authorization"
@@ -118,6 +119,7 @@ type rpcMessage struct {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 type rpcResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -128,18 +130,35 @@ type rpcResponse struct {
 
 func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	token := httpx.Credential(r)
+	parseStatus := http.StatusOK
+	if strings.Trim(r.Header.Get("MCP-Protocol-Version"), " \t") >= modernVersion {
+		parseStatus = http.StatusBadRequest
+	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
-		writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error"}})
+		writeProtocolError(w, nil, parseStatus, &rpcError{Code: -32700, Message: "parse error"})
 		return
 	}
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) > 0 && trimmed[0] == '[' {
-		writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32600, "batch requests are not supported"}})
+		writeProtocolError(w, nil, parseStatus, &rpcError{Code: -32600, Message: "batch requests are not supported"})
 		return
 	}
 	var msg rpcMessage
 	if err := json.Unmarshal(raw, &msg); err != nil {
-		writeRPC(w, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error"}})
+		writeProtocolError(w, nil, parseStatus, &rpcError{Code: -32700, Message: "parse error"})
+		return
+	}
+	modern, problem := protocol(r, msg)
+	if problem != nil {
+		writeProtocolError(w, msg.ID, http.StatusBadRequest, problem)
+		return
+	}
+	if modern {
+		if msg.JSONRPC != "2.0" || msg.Method == "" || (len(msg.ID) > 0 && !validRequestID(msg.ID)) {
+			writeProtocolError(w, msg.ID, http.StatusBadRequest, &rpcError{Code: -32600, Message: "invalid JSON-RPC request"})
+			return
+		}
+		m.serveModern(w, r, msg, token)
 		return
 	}
 	if len(msg.ID) == 0 || msg.Method == "" { // notification or client response
@@ -195,7 +214,7 @@ func (m *Module) handle(ctx context.Context, c call, msg rpcMessage) rpcResponse
 			Arguments json.RawMessage `json:"arguments"`
 		}
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			return rpcResponse{JSONRPC: "2.0", ID: msg.ID, Error: &rpcError{-32602, "invalid params"}}
+			return rpcResponse{JSONRPC: "2.0", ID: msg.ID, Error: &rpcError{Code: -32602, Message: "invalid params"}}
 		}
 		text, err := m.call(ctx, c, p.Name, p.Arguments)
 		if err != nil {
@@ -203,6 +222,6 @@ func (m *Module) handle(ctx context.Context, c call, msg rpcMessage) rpcResponse
 		}
 		return reply(map[string]any{"content": []map[string]string{{"type": "text", "text": text}}})
 	default:
-		return rpcResponse{JSONRPC: "2.0", ID: msg.ID, Error: &rpcError{-32601, "method not found: " + msg.Method}}
+		return rpcResponse{JSONRPC: "2.0", ID: msg.ID, Error: &rpcError{Code: -32601, Message: "method not found: " + msg.Method}}
 	}
 }

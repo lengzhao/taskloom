@@ -41,6 +41,11 @@ function navigate(hash, { replace = false } = {}) {
   return dispatch();
 }
 function route(name, render) { routes.set(name, render) }
+// A page that holds something it must not keep (an issued credential) names a
+// cleanup with r.onLeave(fn); it runs when the next page is shown or the
+// session ends.
+let leaveFn = null;
+function leavePage() { const f = leaveFn; leaveFn = null; if (f) f() }
 // dispatch clears the page area, marks the sidebar entry and renders. A name
 // without a registered page falls back to the inbox. r.current() tells a slow
 // page whether a newer navigation has replaced it.
@@ -52,6 +57,8 @@ async function dispatch() {
   shownDepth = history.state.depth;
   const seq = ++dispatchSeq;
   r.current = () => seq === dispatchSeq;
+  r.onLeave = fn => { leaveFn = fn };
+  leavePage();
   if (r.name !== 'task') lastListHash = formatRoute(r.name, r.id, r.query);
   $('content').replaceChildren();
   const entry = r.name === 'project' ? 'projects' : r.name;

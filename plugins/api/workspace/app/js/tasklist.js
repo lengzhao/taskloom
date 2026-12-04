@@ -293,3 +293,45 @@ function projectHead(id) {
     el('p', '负责人 ' + who(p.Owner) + ' · ' + memberText(p) + ' · ' + counts(p.ID), 'small'),
     p.Archived ? el('p', '项目已归档，已有任务仍可处理。', 'muted') : null);
 }
+
+// ---------- Shared helpers: selectors, hierarchy, tags, creation choices ----------
+function projectOptions(select,filter=false,current=''){
+ select.replaceChildren();
+ if(filter){const o=el('option','全部项目');o.value='';select.append(o)}
+ const none=el('option','未归属项目');none.value=filter?'none':'';select.append(none);
+ for(const p of projects.filter(p=>filter||!p.Archived||p.ID===current)){const o=el('option',p.Name+(p.Archived?'（已归档）':''));o.value=p.ID;select.append(o)}
+}
+// ---------- Hierarchy and tags ----------
+// Levels are derived from parent links, never stored: a goal is a top-level
+// task that has been split, a subtask has a parent (readable or not).
+const parentOf=id=>overview.get(id)?.ParentID||'';
+function childrenIndex(){const m=new Map();for(const d of taskCache){const p=parentOf(d.Task.ID);if(p){if(!m.has(p))m.set(p,[]);m.get(p).push(d)}}return m}
+function levelOf(d,kids){return parentOf(d.Task.ID)?'sub':kids.has(d.Task.ID)?'goal':'top'}
+function subtree(id,kids){const out=[],stack=[...(kids.get(id)||[])];while(stack.length){const d=stack.pop();out.push(d);stack.push(...(kids.get(d.Task.ID)||[]))}return out}
+const tagByID=id=>tags.find(t=>t.ID===id);
+function tagPills(ids){return (ids||[]).map(id=>{const t=tagByID(id);return t?el('span','#'+t.Name,'pill tag'):null})}
+// tagPicker offers active tags, plus archived ones already chosen so they can be kept or removed.
+function tagPicker(chosen=[]){
+ const set=new Set(chosen),box=h('div','tag-picker');
+ for(const t of tags.filter(t=>!t.Archived||set.has(t.ID))){const c=el('input');c.type='checkbox';c.value=t.ID;c.checked=set.has(t.ID);c.style.width='auto';const l=el('label');l.title=t.Description||'';l.append(c,document.createTextNode('#'+t.Name+(t.Archived?'（已归档）':'')));box.append(l)}
+ if(!box.children.length)box.append(el('span','空间还没有标签，'+(viewer.CanAdmin?'可在「空间设置」中导入推荐标签或自行添加。':'请联系管理员在「空间设置」中导入推荐标签。'),'muted small'));
+ return {node:box,value:()=>[...box.querySelectorAll('input:checked')].map(c=>c.value)};
+}
+// Creation choices shared by the task and subtask forms. Empty acceptance
+// keeps the deployment default; an empty assignee leaves the task to assign later.
+function acceptanceOptions(select) {
+  select.replaceChildren();
+  for (const [value, text] of [['', '按部署默认'], ['manual', '完成前需要负责人验收'], ['none', '免验收：提交结果即完成']]) { const o = el('option', text); o.value = value; select.append(o) }
+}
+function assigneeOptions(select, members) {
+  const prev = select.value;
+  select.replaceChildren();
+  const none = el('option', '暂不分配'); none.value = ''; select.append(none);
+  for (const m of members) { const o = el('option', memberLabel(m) + (m.Kind === 'agent' ? ' · Agent' : ' · 用户')); o.value = m.Subject; select.append(o) }
+  select.value = members.some(m => m.Subject === prev) ? prev : '';
+}
+// The server rejects assigning work without a goal; say so before sending.
+function checkCreate(v, goal) {
+  if (v.Assignee && !(v.Goal || '').trim()) { goal?.focus(); throw Error('创建时就分配处理人，需要先填写目标') }
+}
+

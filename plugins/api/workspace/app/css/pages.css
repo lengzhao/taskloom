@@ -14,3 +14,22 @@
 .pal-item.action { color: var(--accent) }
 .pal-box mark { background: transparent; color: var(--accent); font-weight: 600; text-decoration: underline }
 .pal-empty { padding: 12px 10px; color: var(--muted); font-size: 13px }
+
+/* Goals, projects, skills, settings, members */
+.page > .page-head { margin-bottom: 14px }
+.page-head h2 { font-size: 20px }
+.page > .panel + .panel, .page > form.panel + .panel { margin-top: 14px }
+label.check { display: flex; align-items: center; gap: 6px; margin: 4px 0 14px; color: var(--ink) }
+label.check input { width: auto }
+.goal-card { margin-bottom: 12px }
+.goal-card .head .link { font-size: 15px; font-weight: 600; text-align: left }
+.project-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px }
+.project-card { display: block; width: 100%; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg) }
+.project-card:hover { border-color: var(--accent) }
+.project-card strong { font-size: 15px }
+.skill-card .meta { justify-content: space-between }
+.page .panel { max-width: 860px }
+.page .project-grid, .page .toolbar { max-width: 860px }
+.member-row:last-child { border-bottom: 0 }
+.page .member-row .actions { margin-top: 0 }
+#issued-credential textarea { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 96px }

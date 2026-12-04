@@ -49,16 +49,10 @@
   <a href="#/tasks" data-route="tasks">全部任务</a>
   <a href="#/skills" data-route="skills" id="nav-skills" hidden>Skill</a>
   <p class="group">管理</p>
+  <a href="#/members" data-route="members" id="nav-members" hidden>成员与 Agent</a>
   <a href="#/settings" data-route="settings">空间设置</a>
  </nav>
- <section id="content">
- <div id="legacy">
-  <section id="browse" class="panel">
-   <div class="page-head"><h2 id="page-title">全部任务</h2><button id="refresh">刷新</button></div>
-   <div id="catalog-content"></div>
-  </section>
- </div>
- </section>
+ <section id="content"></section>
 </main>
 <dialog id="project-dialog" aria-labelledby="project-title">
  <div class="page-head"><h2 id="project-title">新建项目</h2><button id="project-close" type="button">关闭</button></div>
@@ -81,11 +75,6 @@
   <p class="muted small">保存后，该用户已登录的会话全部失效，需要用新密码重新登录；已签发的凭据继续有效，怀疑泄露请撤销对应凭据。</p>
   <div class="actions"><button class="primary">保存密码</button></div>
  </form>
-</dialog>
-<dialog id="members-dialog" aria-labelledby="members-title">
- <div class="head"><h2 id="members-title">用户与 Agent</h2><button id="members-close" type="button">关闭</button></div>
- <p id="members-notice" role="status" style="color:var(--warn);margin-top:10px"></p>
- <div id="members-content"></div>
 </dialog>
 <!--SCRIPTS-->
 </body>

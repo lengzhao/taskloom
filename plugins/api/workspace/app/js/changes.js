@@ -84,3 +84,40 @@ setInterval(async () => {
     notice(e.message + '；请刷新同步。');
   }
 }, 4000);
+
+// ---------- Task list ----------
+// index derives the lookups from task rows: each row by ID, and the rows
+// waiting on me (display only; the server decides who is next).
+function index(rows) {
+ for (const x of rows) {
+  overview.set(x.Task.ID, x);
+  if (x.ForMe) inboxMap.set(x.Task.ID, x.NextActor);
+ }
+}
+async function list() {
+ const [tasks,ps,sp,tg]=await Promise.all([allTasks(),api('/projects'),api('/space'),api('/tags')]);
+ const before=inboxMap;
+ taskCache=tasks;projects=ps;spaceInfo=sp;tags=tg;overview=new Map();inboxMap=new Map();index(tasks);
+ pendingIDs.clear();
+ arrivals(before, null);
+ render();
+}
+// refresh re-reads only the named tasks (at most 100) and merges them; a task
+// missing from the answer is no longer readable and leaves every list.
+async function refresh(ids) {
+ const q=ids.map(id=>'id='+encodeURIComponent(id)).join('&');
+ const tasks=await api('/tasks?'+q);
+ const before=new Map(inboxMap);
+ const gone=new Set(ids);
+ taskCache=taskCache.filter(d=>!gone.has(d.Task.ID)).concat(tasks).sort((a,b)=>a.Task.ID<b.Task.ID?-1:a.Task.ID>b.Task.ID?1:0);
+ for(const id of ids){overview.delete(id);inboxMap.delete(id)}
+ index(tasks);
+ arrivals(before, ids);
+ render();
+}
+function render() {
+ const sp=spaceInfo;
+ $('space-name').textContent=sp.Name;$('mine-count').hidden=!inboxMap.size;$('mine-count').textContent=inboxMap.size;$('bell').classList.toggle('dot',inboxMap.size>0);
+ repaintTaskList();
+ if(selected&&!taskCache.some(d=>d.Task.ID===selected)){closeTask();notice('任务访问权限已变更')}
+}

@@ -13,7 +13,7 @@ const KIND_LABEL = { 'task.owner': '移交负责人', comment: '留言', result:
 const $ = id => document.getElementById(id);
 const prefix = location.pathname.replace(/\/app$/, '');
 const retryKeys = new Map();
-let selected = '', cursor = '', busy = false, pendingRefresh = false, view = '';
+let selected = '', cursor = '', busy = false, pendingRefresh = false;
 const pendingIDs = new Set(); // changed tasks not yet re-read
 let expandBasis = ''; // a task created incomplete keeps its agreement editor open
 
@@ -29,7 +29,7 @@ function h(tag, cls, ...children) {
   for (const c of children) if (c !== null && c !== undefined && c !== false) n.append(c);
   return n;
 }
-function notice(s) { $('project-notice').textContent=$('project-dialog').open?s:''; $('notice').textContent = s; $('members-notice').textContent = $('members-dialog').open ? s : ''; $('password-notice').textContent = $('password-dialog').open ? s : '' }
+function notice(s) { $('project-notice').textContent=$('project-dialog').open?s:''; $('notice').textContent = s; $('password-notice').textContent = $('password-dialog').open ? s : '' }
 function formdata(form) { return Object.fromEntries(new FormData(form)) }
 function handle(fn) {
   return async e => {

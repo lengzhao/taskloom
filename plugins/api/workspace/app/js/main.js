@@ -83,6 +83,7 @@ async function renameSelf() {
 }
 
 // ---------- Wiring ----------
+$('account-name').onclick = handle(renameSelf);
 $('logout').onclick = handle(async () => {
   await api('/session', 'DELETE');
   showLogin();

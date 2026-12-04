@@ -61,7 +61,12 @@ function paintInbox() {
   if (inboxSelected && !order.includes(inboxSelected)) {
     if (!s.order.includes(inboxSelected)) dropPreview(); // a selection from an earlier visit
     else if (busy) s.lostAt = s.order.indexOf(inboxSelected);
-    else { dropPreview(); notice('该任务已不在你的可见范围内') }
+    else {
+      // Still readable: it only left the inbox; otherwise it left the viewer's view.
+      const readable = taskCache.some(d => d.Task.ID === inboxSelected);
+      dropPreview();
+      notice(readable ? '该任务已不在收件箱中' : '该任务已不在你的可见范围内');
+    }
   }
   s.order = order;
   s.root.classList.toggle('ib-none', !groups.length);
@@ -98,7 +103,10 @@ function markSelected() {
 function selectRow(id) {
   inboxSelected = id;
   markSelected();
-  inbox.list.querySelector('.ib-row.on')?.scrollIntoView({ block: 'nearest' });
+  const row = inbox.list.querySelector('.ib-row.on');
+  row?.scrollIntoView({ block: 'nearest' });
+  // A previewed task counts as seen, as opening its page does.
+  if (freshIDs.delete(id)) row?.querySelector('.ib-row-top .pill.mine')?.remove();
   if (!inboxNarrow.matches) loadPreview(id);
 }
 // ↑/↓ move the selection while the list has focus; Enter opens the task page.

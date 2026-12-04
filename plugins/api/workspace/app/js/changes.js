@@ -17,7 +17,8 @@ function arrivals(before, read) {
   if (!inboxSeen) { inboxSeen = true; return }
   const fresh = [];
   for (const [id, actor] of inboxMap) {
-    if (before.get(id) === actor || own.has(id) || (id === selected && !document.hidden)) continue;
+    const viewing = id === selected || (id === inboxSelected && !!inbox?.root.isConnected);
+    if (before.get(id) === actor || own.has(id) || (viewing && !document.hidden)) continue;
     freshIDs.add(id); fresh.push([id, actor]);
   }
   for (const id of freshIDs) if (!inboxMap.has(id)) freshIDs.delete(id);

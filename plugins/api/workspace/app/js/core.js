@@ -117,7 +117,7 @@ function stateOf(position, assignee) {
   return { key, text: Object.fromEntries(STATES)[key], cls };
 }
 let tags=[]; // the space's tag vocabulary, archived included
-let spaceInfo=null, projects=[], projectID='', taskCache=[], inboxMap=new Map(), overview=new Map(), editingProject=null;
+let spaceInfo=null, projects=[], taskCache=[], inboxMap=new Map(), overview=new Map(), editingProject=null;
 // The member directory pages by subject; selectors here take the first page of 200.
 async function directory() { return people ||= (await api('/people?limit=200')).Items }
 // who shows a member's display name; IDs missing from the active directory

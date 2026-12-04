@@ -36,13 +36,14 @@ function showLogin() {
   viewer = null; retryKeys.clear();
   $('account-password').hidden=true;$('account-name').hidden=true;closeAccountMenu();setSession(false);
   $('password-dialog').close();$('change-password').reset();
-  $('project-dialog').close();$('catalog-content').replaceChildren();projectID='';
+  $('project-dialog').close();legacy.querySelector('#catalog-content').replaceChildren();activeList=null;
   $('members-dialog').close();
   $('members-content').replaceChildren();
   selected = ''; cursor = ''; skillsView = null; inboxIDs = new Set(); blockedMine = new Set(); people = null; current = null;
   freshIDs = new Set(); ownWrites = new Set(); inboxSeen = false; $('desktop-notify').hidden = true;
-  $('detail').replaceChildren(h('div', 'panel empty', '选择左侧任务，或新建一个任务。'));
-  $('tasks').replaceChildren();
+  legacy.querySelector('#detail').replaceChildren(h('div', 'panel empty', '选择左侧任务，或新建一个任务。'));
+  legacy.querySelector('#tasks').replaceChildren();
+  $('content').replaceChildren();
   $('work').hidden = true; $('login').hidden = false; $('logout').hidden = true;
   document.querySelectorAll('dialog.modal[open]').forEach(d => d.close());
   loadProviders();
@@ -113,13 +114,15 @@ async function refresh(ids) {
 function render() {
  const sp=spaceInfo;
  $('space-name').textContent=sp.Name;$('mine-count').hidden=!inboxMap.size;$('mine-count').textContent=inboxMap.size;$('bell').classList.toggle('dot',inboxMap.size>0);
- peopleFilters();tagFilter();
- if(!$('create-box').open)$('create-tags').replaceChildren((createTags=tagPicker()).node);
- const prev=$('project-filter').value;projectOptions($('project-filter'),true);$('project-filter').value=prev;
- const createPrev=$('create-project').value;projectOptions($('create-project'),false);$('create-project').value=projectID||createPrev;if(!$('create-project').value)$('create-project').value='';
- renderBrowse();
+ // The old browse area exists only while a legacy page is on screen.
+ if(legacy.isConnected){
+  peopleFilters();tagFilter();
+  const prev=$('project-filter').value;projectOptions($('project-filter'),true);$('project-filter').value=prev;
+  renderBrowse();
+ }
+ repaintTaskList();
  if(selected&&!taskCache.some(d=>d.Task.ID===selected)){closeTask();notice('任务访问权限已变更')}
- $('browse').hidden=!!selected;$('detail-shell').hidden=!selected;
+ if(legacy.isConnected){$('browse').hidden=!!selected;$('detail-shell').hidden=!selected}
 }
 function projectOptions(select,filter=false,current=''){
  select.replaceChildren();
@@ -131,8 +134,7 @@ const memberText=p=>'成员 '+((p.Members||[]).map(who).join('、')||'无');
 function counts(id){const ts=taskCache.filter(d=>d.Task.ProjectID===id);const done=ts.filter(d=>d.Position.Status==='completed').length;const cancelled=ts.filter(d=>d.Position.Status==='cancelled').length;return `可见任务 ${ts.length} · 完成 ${done} · 未完成 ${ts.length-done-cancelled} · 取消 ${cancelled}`}
 function renderBrowse(){
  const root=$('catalog-content');root.replaceChildren();$('task-area').hidden=view==='projects'||view==='space'||view==='skills'||view==='goals';
- $('page-title').textContent=({mine:'等我处理',owned:'我负责的',assigned:'我处理的',goals:'目标',all:'全部任务',projects:'项目',skills:'Skill',space:'空间设置',project:'项目任务'})[view];
- $('create-box').hidden=false;$('project-filter').hidden=view==='project';
+ $('page-title').textContent=({mine:'等我处理',goals:'目标',projects:'项目',skills:'Skill',space:'空间设置'})[view];
  // The Skill page loads when its tab is opened or its filter changes; task
  // refreshes re-render the page around the same, already loaded list.
  if(view==='goals'){renderGoals(root);return}
@@ -160,15 +162,6 @@ function renderBrowse(){
   }
   if(!grid.children.length)grid.append(el('p','还没有项目。你也可以直接在“全部任务”中创建任务。','empty'));
   return;
- }
- if(view==='project'){
-  const p=projects.find(p=>p.ID===projectID);if(!p){view='projects';renderBrowse();return}
-  $('page-title').textContent=p.Name;root.append(el('p',p.Description||'尚未填写项目说明','muted'),el('p','负责人 '+who(p.Owner)+' · '+memberText(p)+' · '+counts(p.ID),'small'));
-  const actions=h('div','actions',button('← 所有项目',()=>navigate(formatRoute('projects'))));root.append(actions);
-  if(viewer.CanAdmin||p.Owner===viewer.Subject){
-   actions.append(button('编辑项目',()=>openProject(p)),button(p.Archived?'恢复项目':'归档项目',()=>confirmThen(p.Archived?'恢复后可以向项目添加任务。继续？':'归档后不能新增或移入任务，已有任务及历史保留。继续？',async()=>{await api('/projects/'+p.ID,'PATCH',{Name:p.Name,Description:p.Description,Owner:p.Owner,Members:p.Members||[],Archived:!p.Archived,ExpectedVersion:p.Version});await list()})))
-  }
-  if(p.Archived){root.append(el('p','项目已归档，已有任务仍可处理。','muted'));$('create-box').hidden=true}
  }
  renderTasks();
 }
@@ -200,7 +193,6 @@ function tagFilter(){const sel=$('tag-filter'),prev=sel.value;sel.replaceChildre
  for(const [v,t] of [['','全部标签'],...tags.map(t=>[t.ID,'#'+t.Name+(t.Archived?'（已归档）':'')])]){const o=el('option',t);o.value=v;sel.append(o)}
  sel.value=[...sel.options].some(o=>o.value===prev)?prev:''}
 // tagPicker offers active tags, plus archived ones already chosen so they can be kept or removed.
-let createTags=null;
 function tagPicker(chosen=[]){
  const set=new Set(chosen),box=h('div','tag-picker');
  for(const t of tags.filter(t=>!t.Archived||set.has(t.ID))){const c=el('input');c.type='checkbox';c.value=t.ID;c.checked=set.has(t.ID);c.style.width='auto';const l=el('label');l.title=t.Description||'';l.append(c,document.createTextNode('#'+t.Name+(t.Archived?'（已归档）':'')));box.append(l)}
@@ -264,7 +256,7 @@ function renderTagAdmin(){
 function renderTasks(){
  const search=$('task-search').value.trim().toLowerCase(),filter=$('project-filter').value,status=$('status-filter').value;
  const kids=childrenIndex(),level=$('level-filter').value,tag=$('tag-filter').value;
- const shown=taskCache.filter(d=>(view!=='mine'||inboxIDs.has(d.Task.ID)||blockedMine.has(d.Task.ID))&&byPeople(d)&&(!level||levelOf(d,kids)===level)&&(!tag||(d.Task.Tags||[]).includes(tag))&&(view!=='project'||d.Task.ProjectID===projectID)&&(!filter||view==='project'||(filter==='none'?!d.Task.ProjectID:d.Task.ProjectID===filter))&&(!status||(status==='blocked'?!!d.Position.WaitingOnSubtasks:stateOf(d.Position,overview.get(d.Task.ID)?.Assignee).key===status))&&(!search||[d.Task.Title,d.Task.Goal,d.Task.ID].some(x=>(x||'').toLowerCase().includes(search))));
+ const shown=taskCache.filter(d=>(inboxIDs.has(d.Task.ID)||blockedMine.has(d.Task.ID))&&byPeople(d)&&(!level||levelOf(d,kids)===level)&&(!tag||(d.Task.Tags||[]).includes(tag))&&(!filter||(filter==='none'?!d.Task.ProjectID:d.Task.ProjectID===filter))&&(!status||(status==='blocked'?!!d.Position.WaitingOnSubtasks:stateOf(d.Position,overview.get(d.Task.ID)?.Assignee).key===status))&&(!search||[d.Task.Title,d.Task.Goal,d.Task.ID].some(x=>(x||'').toLowerCase().includes(search))));
  const nav=$('tasks');nav.replaceChildren();const board=$('task-layout').value==='board';nav.classList.toggle('board',board);
  if(!shown.length){nav.append(el('p','没有符合条件的任务','empty'));return}
  // Board lanes follow the work's order; empty lanes are not drawn. Newest activity first.
@@ -1060,19 +1052,6 @@ $('password-login').onsubmit=handle(async()=>{
 });
 
 // ---------- Wiring ----------
-acceptanceOptions($('create-acceptance'));
-$('create-box').addEventListener('toggle', () => { if ($('create-box').open) directory().then(m => assigneeOptions($('create-assignee'), m)).catch(x => notice(x.message)) });
-$('create').onsubmit = handle(async () => {
-  const v = formdata($('create'));
-  checkCreate(v, $('create').elements.Goal);
-  const d = await api('/tasks', 'POST', { ...v, Tags: createTags ? createTags.value() : [] });
-  $('create').reset();
-  $('create-box').open = false;
-  if(view!=='project') view = 'all';
-  await settle(d, d.Task.ID);
-  openBasisIfIncomplete(d.Task);
-});
-
 // A task saved with only a title opens its requirements editor right away, so it gets a goal before assignment.
 function openBasisIfIncomplete(t) {
   if (t.Goal.trim()) return;
@@ -1105,30 +1084,22 @@ $('bell').onclick = () => navigate(formatRoute('inbox'));
 // Until the redesigned pages arrive, every route shows the existing browse
 // and detail views (#legacy) in the new shell; a route only picks the view.
 const legacy = $('legacy');
-let peoplePreset = false;
-function legacyPage(name, v, people) {
+function legacyPage(name, v) {
   route(name, async r => {
     $('content').append(legacy);
-    view = v; selected = ''; projectID = name === 'project' ? r.id : ''; skillsView = null;
-    // 我负责的 / 我处理的 preset the people filters; other pages clear a preset.
-    if (people || peoplePreset) { $('owner-filter').value = people?.[0] || ''; $('assignee-filter').value = people?.[1] || '' }
-    peoplePreset = !!people;
+    view = v; selected = ''; skillsView = null;
     await list();
   });
 }
 legacyPage('inbox', 'mine');
-legacyPage('owned', 'owned', ['me', '']);
-legacyPage('assigned', 'assigned', ['', 'me']);
-legacyPage('tasks', 'all');
 legacyPage('goals', 'goals');
 legacyPage('projects', 'projects');
-legacyPage('project', 'project');
 legacyPage('skills', 'skills');
 legacyPage('settings', 'space');
 route('task', async r => {
   $('content').append(legacy);
   const missing = () => { selected = ''; notice('该任务不存在或你已无权查看'); return navigate('#/inbox', { replace: true }) };
-  selected = '';
+  view = 'mine'; selected = '';
   if (!taskCache.some(d => d.Task.ID === r.id)) await list();
   if (!r.current()) return;
   if (!taskCache.some(d => d.Task.ID === r.id)) return missing();

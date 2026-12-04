@@ -67,19 +67,6 @@
      <select id="status-filter" aria-label="筛选状态"><option value="">全部状态</option><option value="unassigned">待分配</option><option value="handling">处理中</option><option value="blocked">已阻塞</option><option value="accepting">验收中</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select>
      <select id="task-layout" aria-label="任务视图"><option value="list">列表</option><option value="board">看板</option></select>
     </div>
-    <details id="create-box"><summary>+ 新建任务</summary>
-     <form id="create">
-      <label>标题<input name="Title" required maxlength="200"></label>
-      <label>所属项目<select name="ProjectID" id="create-project"></select></label>
-      <label>目标（分配前必填）<textarea name="Goal" placeholder="要达成什么"></textarea></label>
-      <label>验收标准（可选）<textarea name="Criteria" placeholder="怎样算完成；不填则由负责人验收时判断"></textarea></label>
-      <label>验收方式<select name="Acceptance" id="create-acceptance"></select></label>
-      <label>处理人（可选）<select name="Assignee" id="create-assignee"></select></label>
-      <div><span class="small">标签（可选）</span><div id="create-tags"></div></div>
-      <p class="muted small">可以先只写标题记下来，分配处理人前再补全目标；创建时就选处理人则目标必填。</p>
-      <div class="actions"><button class="primary">创建</button></div>
-     </form>
-    </details>
     <nav id="tasks" aria-label="任务列表" style="margin-top:18px"></nav>
    </div>
   </section>

@@ -1,0 +1,40 @@
+/* Task list pages: toolbar, status buttons, table, board, new-task dialog. */
+.tl .page-head h2 { font-size: 20px }
+.tl-head { margin-bottom: 4px }
+.tl-head > div > .link { margin-bottom: 8px }
+.tl-head > p { margin-top: 4px }
+.tl-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 10px }
+.tl-bar > input[type=search] { flex: 1 1 220px; width: auto; min-width: 160px; max-width: 360px }
+.tl-bar > select { width: auto; max-width: 220px }
+.tl-bar > .primary { margin-left: auto }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg) }
+.seg button { border: 0; background: none; padding: 3px 10px; border-radius: var(--r); color: var(--muted) }
+.seg button:hover { color: var(--ink) }
+.seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line2) }
+.tl-status { margin-bottom: 10px }
+.tl-more { position: relative }
+.tl-pop { position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; width: 260px; padding: 4px 14px 14px; background: var(--surface); border: 1px solid var(--line2); border-radius: var(--r-lg); box-shadow: var(--shadow-pop) }
+.tl-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.tl-chips:not(:empty) { margin-bottom: 10px }
+.tl-chip { padding: 1px 8px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); border-color: transparent; font-size: 12px }
+.tl-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg) }
+.tl-table { width: 100%; border-collapse: collapse }
+.tl-table th, .tl-table td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line) }
+.tl-table th { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--bg); white-space: nowrap }
+.tl-table tbody tr { cursor: pointer }
+.tl-table tbody tr:hover { background: var(--row-sel) }
+.tl-table tbody tr:last-child td { border-bottom: 0 }
+.tl-table td:nth-child(n+2) { white-space: nowrap }
+.tl-table .title, .tl-card .title { color: var(--ink); font-weight: 600; text-decoration: none; overflow-wrap: anywhere }
+.tl-table .title:hover, .tl-card .title:hover { color: var(--accent) }
+.tl-sub { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 2px }
+.tl-id { font-size: 12px; color: var(--muted) }
+.tl-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start }
+.tl-lane { display: grid; gap: 8px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg) }
+.tl-lane h3 { font-size: 13px; color: var(--muted) }
+.tl-card { padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); cursor: pointer }
+.tl-card:hover { border-color: var(--muted2) }
+dialog.modal.wide { width: min(560px, 95vw) }
+.form-error { color: var(--danger); margin-top: 8px }
+.form-error:empty { display: none }
+@media (max-width: 760px) { .tl-board { grid-template-columns: 1fr } .tl-bar > select { max-width: 100% } }

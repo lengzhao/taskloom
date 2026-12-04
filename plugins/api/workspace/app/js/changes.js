@@ -37,6 +37,7 @@ function isEditing() {
   const palette = document.getElementById('palette');
   return !!document.activeElement?.matches('input,textarea,select')
     || !!document.querySelector('dialog[open]')
+    || parseRoute(location.hash).name === 'settings' // the space-settings forms are never replaced mid-edit
     || !!(palette && !palette.hidden);
 }
 
@@ -52,7 +53,7 @@ setInterval(async () => {
       if (c.Kind === 'task.changed' && c.TaskID) pendingIDs.add(c.TaskID); else pendingRefresh = true;
     }
     const due = pendingRefresh || pendingIDs.size > 0;
-    const editing = isEditing() || (view==='space') || $('create-box').open;
+    const editing = isEditing();
     if (due && !editing) {
       const all = pendingRefresh || pendingIDs.size > 100, open = selected && (pendingRefresh || pendingIDs.has(selected));
       if (pendingRefresh) people = null;
@@ -75,8 +76,8 @@ setInterval(async () => {
     cursor = '';
     if (e.status === 403) {
       selected = '';
-      $('tasks').replaceChildren();
-      $('detail').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
+      legacy.querySelector('#tasks').replaceChildren();
+      legacy.querySelector('#detail').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
     }
     notice(e.message + '；请刷新同步。');
   }

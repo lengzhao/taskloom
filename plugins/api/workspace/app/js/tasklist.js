@@ -33,7 +33,7 @@ function writeListFilters(f) {
   const cur = parseRoute(location.hash), q = new URLSearchParams();
   for (const k of LIST_KEYS) if (f[k] && !(k === 'layout' && f[k] === 'list')) q.set(k, f[k]);
   const hash = formatRoute(cur.name, cur.id, q);
-  history.replaceState(null, '', location.pathname + location.search + hash);
+  history.replaceState(history.state, '', location.pathname + location.search + hash);
   lastListHash = hash;
 }
 

@@ -33,7 +33,7 @@ form { margin: 0 }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px }
 
 /* Surfaces */
-aside, #detail { min-width: 0 }
+aside { min-width: 0 }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px }
 .panel + .panel { margin-top: 14px }
 .panel h3 { font-size: 14px; margin-bottom: 10px }
@@ -85,12 +85,7 @@ dialog::backdrop { background: var(--backdrop) }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
 .head h2 { font-size: 22px }
 .head .meta { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap }
-.next { border-left: 3px solid var(--accent) }
-.next.mine { border-left-color: var(--st-blocked); background: var(--st-blocked-soft) }
-.next h3 { font-size: 15px }
 .reasons { margin: 8px 0 0; padding-left: 18px; color: var(--muted) }
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; margin-top: 14px; align-items: start }
-.cols > div > .panel:first-child { margin-top: 0 }
 .result { padding: 12px; border-radius: var(--r-lg); background: var(--bg); border: 1px solid var(--line); margin-top: 8px }
 .kv { display: grid; grid-template-columns: 76px 1fr; gap: 4px 10px }
 .kv dt { color: var(--muted) }
@@ -117,7 +112,6 @@ ul.attachments.chosen li { margin: 2px 0 }
 
 #login { max-width: 420px; margin: 80px auto }
 .empty { padding: 40px 10px; text-align: center; color: var(--muted) }
-@media (max-width: 1100px) { .cols { grid-template-columns: 1fr } }
 
 .page-head {display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px}
 .toolbar {display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
@@ -127,5 +121,4 @@ ul.attachments.chosen li { margin: 2px 0 }
 .lane {background:var(--bg);border:1px solid var(--line);border-radius:var(--r-lg);padding:12px;display:grid;gap:8px}.lane h3{margin:0 0 6px}
 .project-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
 .project-card {text-align:left;min-height:120px}.project-card strong{display:block;margin-bottom:8px}
-#detail-back {margin-bottom:14px}
 @media(max-width:760px){#tasks.board{grid-template-columns:1fr}.toolbar select{max-width:100%}}

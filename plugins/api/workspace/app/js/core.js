@@ -119,6 +119,7 @@ function stateOf(position, assignee) {
 let tags=[]; // the space's tag vocabulary, archived included
 let spaceInfo=null, projects=[], taskCache=[], inboxMap=new Map(), overview=new Map(), editingProject=null;
 // The member directory pages by subject; selectors here take the first page of 200.
+let people = null; // the member directory, read once per session
 async function directory() { return people ||= (await api('/people?limit=200')).Items }
 // who shows a member's display name; IDs missing from the active directory
 // (inactive members) or without a name show as the ID itself.

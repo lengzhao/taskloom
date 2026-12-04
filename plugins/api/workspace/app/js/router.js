@@ -5,6 +5,12 @@ const ROUTE_NAMES = new Set(['inbox', 'owned', 'assigned', 'goals', 'projects', 
 const routes = new Map();
 let lastListHash = '#/inbox'; // where "back to the list" goes from a task
 let dispatchSeq = 0;
+// Each history entry of this page carries its depth (0 for the entry the page
+// was opened on), so a back button knows whether there is an earlier page of
+// ours to return to. An entry made by a plain link has no state yet and gets
+// one more than the page shown before it.
+let shownDepth = -1;
+const historyDepth = () => history.state?.depth ?? 0;
 
 function parseRoute(hash) {
   const raw = String(hash || '').replace(/^#\/?/, '');
@@ -27,8 +33,8 @@ function formatRoute(name, id, query) {
 // replace, swaps the current entry; then it renders the page itself.
 function navigate(hash, { replace = false } = {}) {
   const url = location.pathname + location.search + hash;
-  if (replace) history.replaceState(null, '', url);
-  else if (location.hash !== hash) history.pushState(null, '', url);
+  if (replace) history.replaceState(history.state, '', url);
+  else if (location.hash !== hash) history.pushState({ depth: historyDepth() + 1 }, '', url);
   return dispatch();
 }
 function route(name, render) { routes.set(name, render) }
@@ -39,6 +45,8 @@ async function dispatch() {
   if (!viewer) return;
   let r = parseRoute(location.hash);
   if (!routes.has(r.name)) r = { name: 'inbox', query: new URLSearchParams() };
+  if (history.state?.depth === undefined) history.replaceState({ depth: shownDepth + 1 }, '', location.href);
+  shownDepth = history.state.depth;
   const seq = ++dispatchSeq;
   r.current = () => seq === dispatchSeq;
   if (r.name !== 'task') lastListHash = formatRoute(r.name, r.id, r.query);

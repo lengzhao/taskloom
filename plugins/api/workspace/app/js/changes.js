@@ -75,9 +75,9 @@ setInterval(async () => {
     }
     cursor = '';
     if (e.status === 403) {
-      selected = '';
+      selected = ''; detailKeep = null;
       legacy.querySelector('#tasks').replaceChildren();
-      legacy.querySelector('#detail').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
+      if (parseRoute(location.hash).name === 'task') $('content').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
     }
     notice(e.message + '；请刷新同步。');
   }

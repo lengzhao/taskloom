@@ -13,8 +13,8 @@ var assets embed.FS
 // Source files inlined into the page, relative to app/. The CSP only allows
 // inline styles and scripts, so they are concatenated in this order.
 var (
-	styleFiles  = []string{"css/tokens.css", "css/base.css", "css/shell.css", "css/list.css"}
-	scriptFiles = []string{"js/core.js", "js/ui.js", "js/router.js", "js/changes.js", "js/tasklist.js", "js/main.js"}
+	styleFiles  = []string{"css/tokens.css", "css/base.css", "css/shell.css", "css/list.css", "css/detail.css"}
+	scriptFiles = []string{"js/core.js", "js/ui.js", "js/router.js", "js/changes.js", "js/tasklist.js", "js/detail.js", "js/main.js"}
 )
 
 // page is the assembled workbench, built once at process start.

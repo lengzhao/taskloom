@@ -230,6 +230,12 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
   // Only a cancelled task can be reopened; completed is final and rework is a new task.
   // On the task page this control sits under 任务控制.
   if (compact) { const r = restartButton(ctx); if (r) actions.append(r) }
+  // On the task page the answer box and the reopen control live further down; point at them.
+  if (!compact) {
+    const jump = (text, sel) => { const l = el('button', text, 'link'); l.type = 'button'; l.onclick = () => document.querySelector(sel)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); panel.append(h('p', 'small', l)) };
+    if (mine === 'addressee' && w.Questions?.length) jump('↓ 到下方回答问题', '.dt-questions');
+    else if (restartButton(ctx)) jump('→ 重开任务在「任务控制」中', '.dt-control');
+  }
   if (actions.children.length) head.append(actions);
   container.append(panel);
   return panel;

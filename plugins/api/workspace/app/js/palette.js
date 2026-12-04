@@ -141,6 +141,7 @@ function markPalette() {
 function runPalette(item) { closePalette(); handle(() => item.run())() }
 
 function paletteKey(e) {
+  if (e.isComposing) return; // committing pinyin is not a command
   const p = palette, n = p.items.length;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();

@@ -10,7 +10,7 @@ let inboxSelected = '';
 // row that left during the preview's own write stood.
 let inbox = null;
 // Below this width the preview is hidden and a row opens the task page.
-const inboxNarrow = matchMedia('(max-width: 1100px)');
+const inboxNarrow = matchMedia('(max-width: 1099.98px)');
 
 // mineBlocked: my own work (as handler, or as owner when human) waiting on its
 // required subtasks; display only, the server decides who is next.
@@ -29,7 +29,7 @@ function inboxGroups(rows) {
 }
 // inboxSummary: what is asked of me · who handles it · how long ago.
 function inboxSummary(x) {
-  const ask = !x.ForMe && x.Position?.WaitingOnSubtasks ? '等待子任务' : MINE_LABEL[x.NextActor] || '等待子任务';
+  const ask = !x.ForMe && x.Position?.WaitingOnSubtasks ? '等待子任务' : MINE_LABEL[x.NextActor] || (x.ForMe ? '等你处理' : '等待子任务');
   return [ask, '处理人 ' + (x.Assignee ? personText(x.Assignee) : '未分配'), x.UpdatedAt ? ago(x.UpdatedAt) : null].filter(Boolean).join(' · ');
 }
 
@@ -71,7 +71,9 @@ function paintInbox() {
   s.order = order;
   s.root.classList.toggle('ib-none', !groups.length);
   if (!groups.length) { s.list.replaceChildren(el('p', '暂无需要处理的事项', 'empty')); return }
+  const hadFocus = s.list.contains(document.activeElement); // a repaint must not drop the arrow keys
   s.list.replaceChildren(...groups.flatMap(g => [el('div', g.label + ' · ' + g.rows.length, 'ib-group'), ...g.rows.map(inboxRow)]));
+  if (hadFocus) s.list.focus({ preventScroll: true });
   markSelected();
   // The selected task changed under the preview: read it again. A write from
   // the preview is settled by its own onDone instead.
@@ -111,7 +113,7 @@ function selectRow(id) {
 }
 // ↑/↓ move the selection while the list has focus; Enter opens the task page.
 function inboxKey(e) {
-  if (isEditing() || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.isComposing || isEditing() || e.altKey || e.metaKey || e.ctrlKey) return;
   const order = inbox.order, i = order.indexOf(inboxSelected);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();

@@ -50,8 +50,11 @@ function listMatches(d, f, preset, kids, search) {
   return !search || [d.Task.Title, d.Task.Goal, d.Task.ID].some(x => (x || '').toLowerCase().includes(search));
 }
 
-function renderTaskList(container, { preset = {}, hideProject = false, head = null } = {}) {
+function renderTaskList(container, { preset = {}, hideProject = false, head = null, signal = undefined } = {}) {
   const f = readListFilters();
+  // A preset fixes its key: a stray URL value for it is ignored, not shown as a chip.
+  if (preset.owner) f.owner = '';
+  if (preset.assignee) f.assignee = '';
   const root = h('div', 'tl');
   const headSlot = h('div', 'tl-head');
   const search = el('input'); search.type = 'search'; search.value = f.q;
@@ -109,12 +112,9 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
     if (pop.getBoundingClientRect().right > document.documentElement.clientWidth - 8) { pop.style.left = 'auto'; pop.style.right = '0' }
   }
   more.onclick = () => pop ? closePop() : openPop();
-  const outside = e => {
-    if (!root.isConnected) { document.removeEventListener('click', outside); document.removeEventListener('keydown', esc); return }
-    if (pop && !moreWrap.contains(e.target)) closePop();
-  };
-  const esc = e => { if (e.key === 'Escape' && pop) { closePop(); more.focus() } };
-  document.addEventListener('click', outside); document.addEventListener('keydown', esc);
+  // The document-level listeners end with the page (signal, aborted on route leave).
+  document.addEventListener('click', e => { if (pop && !moreWrap.contains(e.target)) closePop() }, { signal });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) { closePop(); more.focus() } }, { signal });
 
   function chipOf(key, text) {
     const b = el('button', text + ' ✕', 'tl-chip'); b.type = 'button'; b.setAttribute('aria-label', '清除筛选：' + text);
@@ -168,10 +168,12 @@ function openRow(node, id) {
   };
 }
 // titleCell is the task's name, number and marks, shared by the table and the board.
+// idTag shows the first 8 characters of a task number; the full one is the tooltip.
+function idTag(id) { const s = el('span', id.slice(0, 8), 'tl-id'); s.title = id; return s }
 function titleCell(d, titles) {
   const o = overview.get(d.Task.ID) || {};
   const a = el('a', d.Task.Title, 'title'); a.href = formatRoute('task', d.Task.ID);
-  const sub = h('div', 'tl-sub', el('span', d.Task.ID, 'tl-id'),
+  const sub = h('div', 'tl-sub', idTag(d.Task.ID),
     freshIDs.has(d.Task.ID) ? el('span', '新', 'pill mine') : null,
     titles.has(o.ParentID) ? el('span', '属于「' + titles.get(o.ParentID) + '」', 'small muted') : null,
     ...tagPills(d.Task.Tags));
@@ -264,9 +266,10 @@ async function openCreateTask({ projectID = '', parentID = '' } = {}) {
 function listPage(name, options) {
   route(name, async r => {
     selected = '';
-    const box = h('div');
+    const box = h('div'), stop = new AbortController();
+    r.onLeave(() => stop.abort());
     $('content').append(box);
-    renderTaskList(box, options(r));
+    renderTaskList(box, { ...options(r), signal: stop.signal });
     await list();
   });
 }

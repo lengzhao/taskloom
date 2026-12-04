@@ -46,7 +46,6 @@ dialog.modal .head { margin-bottom: 12px }
 dialog.modal .head h2 { font-size: 16px }
 dialog::backdrop { background: var(--backdrop) }
 .member-row { border-bottom: 1px solid var(--line); padding: 12px 0; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap }
-#members-content > section { margin-top: 20px }
 /* Task list */
 .tabs { display: flex; gap: 4px; padding: 3px; background: var(--bg); border-radius: var(--r-lg); margin-bottom: 10px }
 .tabs button { flex: 1; border: 0; background: none; padding: 6px }
@@ -114,4 +113,4 @@ ul.attachments.chosen li { margin: 2px 0 }
 .toolbar input {flex:1;min-width:150px}.toolbar select{width:auto;max-width:220px}
 .project-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
 .project-card {text-align:left;min-height:120px}.project-card strong{display:block;margin-bottom:8px}
-@media(max-width:760px){.toolbar select{max-width:100%}}
+@media(max-width:759.98px){.toolbar select{max-width:100%}.tag-admin form{flex-wrap:wrap}.tag-admin input,.tag-admin input[name=Name]{flex:1 1 140px}}

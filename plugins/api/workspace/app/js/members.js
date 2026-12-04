@@ -102,7 +102,7 @@ route('members', async r => {
   selected = '';
   const box = h('div', 'page');
   $('content').append(box);
-  r.onLeave(() => { box.replaceChildren(); if (viewer) pendingRefresh = true }); // drops issued secrets and the issue form
+  r.onLeave(() => { if (passwordTarget && $('password-dialog').open) $('password-dialog').close(); box.replaceChildren(); if (viewer) pendingRefresh = true }); // drops issued secrets and the issue form
   await paintMembers(box, r);
 });
 

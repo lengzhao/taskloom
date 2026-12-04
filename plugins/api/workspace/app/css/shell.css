@@ -29,9 +29,11 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 5px;
 #sidebar a.on { background: var(--nav-on); font-weight: 600 }
 #content { min-width: 0; max-width: 1280px; padding: 20px 28px }
 
-@media (max-width: 760px) {
+@media (max-width: 759.98px) {
   #topbar { padding: 0 10px; gap: 8px }
-  #search-trigger { margin-left: 0 }
+  .logo-name { display: none }
+  #search-trigger { margin-left: 0; flex: 1 1 0; min-width: 0 }
+  .tools { margin-left: 0; flex: none; gap: 4px }
   #search-trigger kbd { display: none }
   #work { grid-template-columns: 1fr }
   #sidebar { display: none }
@@ -39,4 +41,4 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 5px;
   #content { padding: 12px }
   #notice { margin: 0 12px }
 }
-@media (min-width: 761px) { #nav-toggle { display: none } }
+@media (min-width: 760px) { #nav-toggle { display: none } }

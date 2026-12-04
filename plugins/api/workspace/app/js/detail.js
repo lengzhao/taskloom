@@ -97,6 +97,7 @@ route('task', async r => {
   const d = await showTask(r.id);
   if (!r.current()) return;
   if (!d) return missing();
+  rememberOpened(d.Task.ID, d.Task.Title);
   paintDetail(d);
 });
 

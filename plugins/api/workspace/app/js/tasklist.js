@@ -224,14 +224,14 @@ async function openCreateTask({ projectID = '', parentID = '' } = {}) {
   const assignee = el('select'); assignee.name = 'Assignee'; assigneeOptions(assignee, members);
   const picker = tagPicker();
   const required = el('input'); required.type = 'checkbox'; required.checked = true; required.style.width = 'auto';
-  const requiredLabel = el('label', ' 必需：完成后父任务才能提交结果'); requiredLabel.prepend(required);
+  const requiredLabel = el('label', ' 必需：完成后本任务才能提交结果'); requiredLabel.prepend(required);
   const status = el('p', '', 'form-error'); status.setAttribute('role', 'alert');
   const form = h('form', null, field('标题', title), field('所属项目', project), field('目标（分配前必填）', goal),
     field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance), field('处理人（可选）', assignee),
     h('div', null, el('span', '标签（可选）', 'small'), picker.node),
     el('p', '可以先只写标题记下来，分配处理人前再补全目标；创建时就选处理人则目标必填。', 'muted small'),
-    status, h('div', 'actions', el('button', '创建', 'primary')));
-  const dlg = openDialog('新建任务', form);
+    status, h('div', 'actions', el('button', parentID ? '创建子任务' : '创建', 'primary')));
+  const dlg = openDialog(parentID ? '新建子任务' : '新建任务', form);
   dlg.node.classList.add('wide');
   form.onsubmit = handle(async () => {
     status.textContent = '';
@@ -242,7 +242,11 @@ async function openCreateTask({ projectID = '', parentID = '' } = {}) {
       if (parentID) Object.assign(body, { ProjectID: projectID, ParentID: parentID, Required: required.checked });
       const d = await api('/tasks', 'POST', body);
       dlg.close();
-      await refresh([d.Task.ID]);
+      // A subtask placed under the open task changes that task too. With a
+      // goal it is listed there and the parent stays on screen; a task without
+      // a goal opens at once so it gets one.
+      await refresh(parentID ? [d.Task.ID, parentID] : [d.Task.ID]);
+      if (parentID && d.Task.Goal.trim()) { if (selected === parentID) await show(); return }
       if (!d.Task.Goal.trim()) expandBasis = d.Task.ID;
       await navigate(formatRoute('task', d.Task.ID));
       openBasisIfIncomplete(d.Task);

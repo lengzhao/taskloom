@@ -1,0 +1,83 @@
+// ---------- New work arriving ----------
+// Nothing is stored for this: the inbox is derived on the server, and a task
+// that enters it between two reads is new. Tasks this page itself just wrote
+// to are skipped on the next read of them, so nobody is told about their own move.
+let freshIDs = new Set(), ownWrites = new Set(), inboxSeen = false;
+const ARRIVAL_LABEL = { owner: '等你安排', assignee: '分配给你处理', reviewer: '等你验收', addressee: '有人向你提问' };
+function wrote(path, out) {
+  const m = path.match(/^\/tasks\/([^/?]+)/);
+  const id = m ? decodeURIComponent(m[1]) : out?.Task?.ID || out?.TaskID;
+  if (id) ownWrites.add(id);
+}
+// read lists the task IDs this inbox read covered; null means all of them.
+function arrivals(before, read) {
+  const covered = id => !read || read.includes(id);
+  const own = new Set([...ownWrites].filter(covered));
+  for (const id of own) ownWrites.delete(id);
+  if (!inboxSeen) { inboxSeen = true; return }
+  const fresh = [];
+  for (const [id, actor] of inboxMap) {
+    if (before.get(id) === actor || own.has(id) || (id === selected && !document.hidden)) continue;
+    freshIDs.add(id); fresh.push([id, actor]);
+  }
+  for (const id of freshIDs) if (!inboxMap.has(id)) freshIDs.delete(id);
+  if (!fresh.length) return;
+  const title = id => taskCache.find(d => d.Task.ID === id)?.Task.Title || '任务 ' + id;
+  notice('新的待处理：' + fresh.map(([id, a]) => '「' + title(id) + '」' + (ARRIVAL_LABEL[a] || '')).join('，'));
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  for (const [id, a] of fresh.slice(0, 3)) {
+    const n = new Notification('Taskloom · ' + (ARRIVAL_LABEL[a] || '等你处理'), { body: title(id), tag: 'taskloom-' + id + '-' + a });
+    n.onclick = () => { window.focus(); n.close(); handle(() => openTask(id))() };
+  }
+}
+
+// isEditing is true while the user is typing, a dialog is open or the command
+// palette (#palette) is showing; a refresh must not replace the page then.
+function isEditing() {
+  const palette = document.getElementById('palette');
+  return !!document.activeElement?.matches('input,textarea,select')
+    || !!document.querySelector('dialog[open]')
+    || !!(palette && !palette.hidden);
+}
+
+// Poll the authorized change feed; never overwrite a form the user is editing.
+setInterval(async () => {
+  if (!cursor || busy || $('work').hidden) return;
+  try {
+    const p = await api('/changes?cursor=' + encodeURIComponent(cursor));
+    cursor = p.Cursor;
+    // A task change re-reads that task only; membership, space or project
+    // changes (access.changed) re-read everything.
+    for (const c of p.Changes) {
+      if (c.Kind === 'task.changed' && c.TaskID) pendingIDs.add(c.TaskID); else pendingRefresh = true;
+    }
+    const due = pendingRefresh || pendingIDs.size > 0;
+    const editing = isEditing() || (view==='space') || $('create-box').open;
+    if (due && !editing) {
+      const all = pendingRefresh || pendingIDs.size > 100, open = selected && (pendingRefresh || pendingIDs.has(selected));
+      if (pendingRefresh) people = null;
+      if (all) { await directory(); await list(); } else await refresh([...pendingIDs]);
+      if (open && selected) await show();
+      pendingRefresh = false; pendingIDs.clear();
+    } else if (due && editing) notice('任务有新变化，已保留你的输入；完成编辑后刷新。');
+  } catch (e) {
+    // Events older than the retained range are gone: start over from a fresh
+    // cursor and full lists instead of guessing what was missed.
+    if (e.code === 'resync_required') {
+      try {
+        cursor = (await api('/changes')).Cursor; people = null; pendingRefresh = false; pendingIDs.clear();
+        await directory(); await list();
+        if (selected) await show();
+        notice('已重新同步任务列表');
+      } catch (e2) { cursor = ''; notice(e2.message + '；请刷新同步。') }
+      return;
+    }
+    cursor = '';
+    if (e.status === 403) {
+      selected = '';
+      $('tasks').replaceChildren();
+      $('detail').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
+    }
+    notice(e.message + '；请刷新同步。');
+  }
+}, 4000);

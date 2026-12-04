@@ -1,132 +1,3 @@
-// ---------- Labels (display only; flow rules stay on the server) ----------
-// One vocabulary everywhere: list, board, filter and detail. "Blocked" is a tag, not a state.
-const STATES = [['unassigned', '待分配'], ['handling', '处理中'], ['accepting', '验收中'], ['completed', '已完成'], ['cancelled', '已取消']];
-const ACTOR_LABEL = { owner: '负责人', assignee: '处理人', reviewer: '验收人', addressee: '被提问人' };
-const execLabel = (ex, pos) => pos && pos.Status !== 'active' ? '任务已结束' : ex.Writable ? '进行中' : '已停止（被取消或转交）';
-const OUTCOME_LABEL = { pending: '待验收', approved: '已通过', rejected: '未通过' };
-// Acceptance is fixed when a task is created: manual waits for the owner's
-// verdict, none completes on a submitted result.
-const ACCEPTANCE_LABEL = { manual: '需负责人验收', none: '免验收：提交结果即完成' };
-const KIND_LABEL = { 'task.owner': '移交负责人', comment: '留言', result: '结果', question: '提问', answer: '回答', 'review.approved': '验收通过', 'review.rejected': '验收退回', 'task.created': '创建任务', 'task.basis': '修改要求', 'plan.changed': '调整子任务', 'question.closed': '关闭问题' };
-
-// ---------- State ----------
-const $ = id => document.getElementById(id);
-const prefix = location.pathname.replace(/\/app$/, '');
-const retryKeys = new Map();
-let selected = '', cursor = '', busy = false, pendingRefresh = false, view = 'mine';
-const pendingIDs = new Set(); // changed tasks not yet re-read
-let inboxIDs = new Set(); // tasks currently waiting on the signed-in user
-let blockedMine = new Set(); // the user's own tasks waiting on required subtasks
-let expandBasis = ''; // a task created incomplete keeps its agreement editor open
-
-// ---------- Helpers ----------
-function el(tag, text, cls) {
-  const n = document.createElement(tag);
-  if (text !== undefined && text !== null) n.textContent = text;
-  if (cls) n.className = cls;
-  return n;
-}
-function h(tag, cls, ...children) {
-  const n = el(tag, undefined, cls);
-  for (const c of children) if (c !== null && c !== undefined && c !== false) n.append(c);
-  return n;
-}
-function notice(s) { $('project-notice').textContent=$('project-dialog').open?s:''; $('notice').textContent = s; $('members-notice').textContent = $('members-dialog').open ? s : ''; $('password-notice').textContent = $('password-dialog').open ? s : '' }
-function formdata(form) { return Object.fromEntries(new FormData(form)) }
-function handle(fn) {
-  return async e => {
-    e?.preventDefault();
-    if (busy) return;
-    busy = true;
-    try { notice(''); await fn(e) } catch (x) { notice(x.message) } finally { busy = false }
-  };
-}
-function button(text, fn, cls = '') {
-  const b = el('button', text, cls);
-  b.type = 'button';
-  b.onclick = handle(fn);
-  return b;
-}
-function field(labelText, input) { const l = el('label', labelText); l.append(input); return l }
-function textarea(name, required, placeholder) {
-  const t = el('textarea'); t.name = name; t.required = !!required; if (placeholder) t.placeholder = placeholder; return t;
-}
-function time(v) { return v ? new Date(v).toLocaleString() : '' }
-function ago(v) {
-  const m = Math.max(0, Math.round((Date.now() - new Date(v)) / 60000));
-  return m < 1 ? '刚刚' : m < 60 ? m + ' 分钟前' : m < 1440 ? Math.round(m / 60) + ' 小时前' : Math.round(m / 1440) + ' 天前';
-}
-
-// Writes reuse the same Idempotency-Key until a definite answer arrives.
-async function api(path, method = 'GET', data, headers = {}) {
-  const fingerprint = method + ' ' + path + ' ' + JSON.stringify(data);
-  let requestKey = '';
-  if (method !== 'GET') {
-    requestKey = retryKeys.get(fingerprint) || crypto.randomUUID();
-    if (retryKeys.size >= 256) retryKeys.delete(retryKeys.keys().next().value);
-    retryKeys.set(fingerprint, requestKey);
-  }
-  const r = await fetch(prefix + path, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-Taskloom-Request': '1', ...(method === 'GET' ? {} : { 'Idempotency-Key': requestKey }), ...headers },
-    ...(data ? { body: JSON.stringify(data) } : {}),
-  });
-  const out = await answer(r, fingerprint);
-  if (method !== 'GET') wrote(path, out);
-  return out;
-}
-// allTasks reads the task list in bounded pages: the server returns the next
-// page's cursor in X-Next-Cursor, so no single request derives every task.
-async function allTasks(query = '') {
-  let out = [], next = '';
-  do {
-    const path = '/tasks?limit=200' + query + (next ? '&cursor=' + encodeURIComponent(next) : '');
-    const r = await fetch(prefix + path, { headers: { 'X-Taskloom-Request': '1' } });
-    next = r.ok ? (r.headers.get('X-Next-Cursor') || '') : '';
-    out = out.concat(await answer(r, 'GET ' + path));
-  } while (next);
-  return out;
-}
-// upload sends one file's raw bytes; the same file keeps its key until answered.
-async function upload(path, file) {
-  const fingerprint = 'upload ' + path + ' ' + file.name + ' ' + file.size + ' ' + file.lastModified;
-  const requestKey = retryKeys.get(fingerprint) || crypto.randomUUID();
-  retryKeys.set(fingerprint, requestKey);
-  const r = await fetch(prefix + path + '/files?name=' + encodeURIComponent(file.name), {
-    method: 'POST',
-    headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Taskloom-Request': '1', 'Idempotency-Key': requestKey },
-    body: file,
-  });
-  return answer(r, fingerprint);
-}
-async function answer(r, fingerprint) {
-  if (!r.ok) {
-    if (r.status >= 400 && r.status < 500) retryKeys.delete(fingerprint);
-    if (r.status === 401) showLogin();
-    const raw = await r.text();
-    let p = null;
-    try { p = JSON.parse(raw) } catch {}
-    const error = Error(p?.Message ? p.Message + (p.Field ? '（' + p.Field + '）' : '') : raw || '请求失败');
-    error.status = r.status; error.code = p?.Code;
-    throw error;
-  }
-  // 204: the write succeeded but the caller can no longer read the task.
-  const result = r.status === 204 ? null : await r.json();
-  retryKeys.delete(fingerprint);
-  return result;
-}
-
-// ---------- Status presentation ----------
-// stateOf names a task's state for display only; flow rules stay on the server.
-// An active task is 验收中 when a result awaits acceptance, else 处理中 once
-// someone handles it, else 待分配.
-function stateOf(position, assignee) {
-  const key = position.Status !== 'active' ? position.Status
-    : position.State === 'accepting' ? 'accepting' : assignee ? 'handling' : 'unassigned';
-  const cls = { completed: 'done', cancelled: 'stopped' }[key] || 'active';
-  return { key, text: Object.fromEntries(STATES)[key], cls };
-}
-function pill(s) { return el('span', s.text, 'pill ' + s.cls) }
 
 // ---------- Session ----------
 // Leaving the session must not leave another user's task details on screen.
@@ -139,7 +10,15 @@ let loginFailed = false;
   const q = new URLSearchParams(location.search);
   if (q.get('login') === 'failed') {
     loginFailed = true; q.delete('login');
-    history.replaceState(null, '', location.pathname + (q.size ? '?' + q : ''));
+    history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash);
+  }
+}
+// An old shared link /v1/app?task=<ID> becomes #/task/<ID>, without the query.
+{
+  const q = new URLSearchParams(location.search), linked = q.get('task');
+  if (linked) {
+    q.delete('task');
+    history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + formatRoute('task', linked));
   }
 }
 // The buttons only appear for providers the deployment configured.
@@ -155,7 +34,7 @@ async function loadProviders() {
 }
 function showLogin() {
   viewer = null; retryKeys.clear();
-  $('account-password').hidden=true;$('account-name').hidden=true;
+  $('account-password').hidden=true;$('account-name').hidden=true;closeAccountMenu();setSession(false);
   $('password-dialog').close();$('change-password').reset();
   $('project-dialog').close();$('catalog-content').replaceChildren();projectID='';
   $('members-dialog').close();
@@ -165,6 +44,7 @@ function showLogin() {
   $('detail').replaceChildren(h('div', 'panel empty', '选择左侧任务，或新建一个任务。'));
   $('tasks').replaceChildren();
   $('work').hidden = true; $('login').hidden = false; $('logout').hidden = true;
+  document.querySelectorAll('dialog.modal[open]').forEach(d => d.close());
   loadProviders();
   if (loginFailed) { loginFailed = false; notice('外部登录失败或无权访问') }
 }
@@ -174,53 +54,21 @@ async function start() {
   $('account-password').hidden=external(viewer.Subject);$('account-name').hidden=false;
   const p = await api('/changes');
   cursor = p.Cursor;
-  // Open on "待我处理" only when something is actually waiting.
-  view = (await allTasks('&mine=true')).length ? 'mine' : 'all';
+  setSession(true);
   await directory();
   await Promise.all([list(), probeSkills()]);
   $('work').hidden = false; $('login').hidden = true; $('logout').hidden = false;
   $('desktop-notify').hidden = !('Notification' in window) || Notification.permission !== 'default';
-  // A shared link opens one task directly: /v1/app?task=<ID>.
-  const linked = new URLSearchParams(location.search).get('task');
-  if (linked) await openTask(linked);
+  if (!location.hash) history.replaceState(null, '', location.pathname + location.search + formatRoute('inbox'));
+  await dispatch();
 }
 
-// ---------- New work arriving ----------
-// Nothing is stored for this: the inbox is derived on the server, and a task
-// that enters it between two reads is new. Tasks this page itself just wrote
-// to are skipped on the next read of them, so nobody is told about their own move.
-let freshIDs = new Set(), ownWrites = new Set(), inboxSeen = false;
-const ARRIVAL_LABEL = { owner: '等你安排', assignee: '分配给你处理', reviewer: '等你验收', addressee: '有人向你提问' };
-function wrote(path, out) {
-  const m = path.match(/^\/tasks\/([^/?]+)/);
-  const id = m ? decodeURIComponent(m[1]) : out?.Task?.ID || out?.TaskID;
-  if (id) ownWrites.add(id);
-}
-// read lists the task IDs this inbox read covered; null means all of them.
-function arrivals(before, read) {
-  const covered = id => !read || read.includes(id);
-  const own = new Set([...ownWrites].filter(covered));
-  for (const id of own) ownWrites.delete(id);
-  if (!inboxSeen) { inboxSeen = true; return }
-  const fresh = [];
-  for (const [id, actor] of inboxMap) {
-    if (before.get(id) === actor || own.has(id) || (id === selected && !document.hidden)) continue;
-    freshIDs.add(id); fresh.push([id, actor]);
-  }
-  for (const id of freshIDs) if (!inboxMap.has(id)) freshIDs.delete(id);
-  if (!fresh.length) return;
-  const title = id => taskCache.find(d => d.Task.ID === id)?.Task.Title || '任务 ' + id;
-  notice('新的待处理：' + fresh.map(([id, a]) => '「' + title(id) + '」' + (ARRIVAL_LABEL[a] || '')).join('，'));
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  for (const [id, a] of fresh.slice(0, 3)) {
-    const n = new Notification('Taskloom · ' + (ARRIVAL_LABEL[a] || '等你处理'), { body: title(id), tag: 'taskloom-' + id + '-' + a });
-    n.onclick = () => { window.focus(); n.close(); handle(() => openTask(id))() };
-  }
-}
-async function openTask(id) {
-  await list();
-  if (!taskCache.some(d => d.Task.ID === id)) { notice('该任务不存在或你已无权查看'); return }
-  selected = id; render(); await show();
+// openTask shows one task through its own address, so back returns to the list.
+function openTask(id) { return navigate(formatRoute('task', id)) }
+// closeTask leaves the task page once the task is gone or the user is done with it.
+function closeTask() {
+  selected = '';
+  if (parseRoute(location.hash).name === 'task') navigate(lastListHash, { replace: true });
 }
 $('desktop-notify').onclick = handle(async () => {
   const r = await Notification.requestPermission();
@@ -228,8 +76,6 @@ $('desktop-notify').onclick = handle(async () => {
   notice(r === 'granted' ? '已开启桌面通知：页面打开期间，有任务新开始等你时会弹出提醒。' : '浏览器未允许桌面通知。');
 });
 
-let tags=[]; // the space's tag vocabulary, archived included
-let spaceInfo=null, projects=[], projectID='', taskCache=[], inboxMap=new Map(), overview=new Map(), editingProject=null;
 // ---------- Task list ----------
 // index derives the list views from task rows: rows waiting on me, and my
 // own tasks waiting on their required subtasks (display only; the server
@@ -266,14 +112,13 @@ async function refresh(ids) {
 }
 function render() {
  const sp=spaceInfo;
- $('space-name').textContent=sp.Name;$('mine-count').hidden=!inboxMap.size;$('mine-count').textContent=inboxMap.size;
- for(const name of ['mine','goals','all','projects','skills','space'])$('tab-'+name).classList.toggle('on',view===name);
+ $('space-name').textContent=sp.Name;$('mine-count').hidden=!inboxMap.size;$('mine-count').textContent=inboxMap.size;$('bell').classList.toggle('dot',inboxMap.size>0);
  peopleFilters();tagFilter();
  if(!$('create-box').open)$('create-tags').replaceChildren((createTags=tagPicker()).node);
  const prev=$('project-filter').value;projectOptions($('project-filter'),true);$('project-filter').value=prev;
  const createPrev=$('create-project').value;projectOptions($('create-project'),false);$('create-project').value=projectID||createPrev;if(!$('create-project').value)$('create-project').value='';
  renderBrowse();
- if(selected&&!taskCache.some(d=>d.Task.ID===selected)){selected='';notice('任务访问权限已变更')}
+ if(selected&&!taskCache.some(d=>d.Task.ID===selected)){closeTask();notice('任务访问权限已变更')}
  $('browse').hidden=!!selected;$('detail-shell').hidden=!selected;
 }
 function projectOptions(select,filter=false,current=''){
@@ -286,7 +131,7 @@ const memberText=p=>'成员 '+((p.Members||[]).map(who).join('、')||'无');
 function counts(id){const ts=taskCache.filter(d=>d.Task.ProjectID===id);const done=ts.filter(d=>d.Position.Status==='completed').length;const cancelled=ts.filter(d=>d.Position.Status==='cancelled').length;return `可见任务 ${ts.length} · 完成 ${done} · 未完成 ${ts.length-done-cancelled} · 取消 ${cancelled}`}
 function renderBrowse(){
  const root=$('catalog-content');root.replaceChildren();$('task-area').hidden=view==='projects'||view==='space'||view==='skills'||view==='goals';
- $('page-title').textContent=({mine:'等我处理',goals:'目标',all:'全部任务',projects:'项目',skills:'Skill',space:'空间设置',project:'项目任务'})[view];
+ $('page-title').textContent=({mine:'等我处理',owned:'我负责的',assigned:'我处理的',goals:'目标',all:'全部任务',projects:'项目',skills:'Skill',space:'空间设置',project:'项目任务'})[view];
  $('create-box').hidden=false;$('project-filter').hidden=view==='project';
  // The Skill page loads when its tab is opened or its filter changes; task
  // refreshes re-render the page around the same, already loaded list.
@@ -310,7 +155,7 @@ function renderBrowse(){
   archived.onchange=()=>{showArchived=archived.checked;renderBrowse()};root.append(field('显示已归档项目',archived));
   const grid=h('div','project-grid');root.append(grid);
   for(const p of projects.filter(p=>showArchived||!p.Archived)){
-   const card=button('',async()=>{view='project';projectID=p.ID;selected='';await list() },'project-card');
+   const card=button('',()=>navigate(formatRoute('project',p.ID)),'project-card');
    card.append(el('strong',p.Name+(p.Archived?' · 已归档':'')),el('p',p.Description||'尚未填写项目说明','muted small'),el('p','负责人 '+who(p.Owner)+' · '+memberText(p),'small'),el('p',counts(p.ID),'small'));grid.append(card)
   }
   if(!grid.children.length)grid.append(el('p','还没有项目。你也可以直接在“全部任务”中创建任务。','empty'));
@@ -319,7 +164,7 @@ function renderBrowse(){
  if(view==='project'){
   const p=projects.find(p=>p.ID===projectID);if(!p){view='projects';renderBrowse();return}
   $('page-title').textContent=p.Name;root.append(el('p',p.Description||'尚未填写项目说明','muted'),el('p','负责人 '+who(p.Owner)+' · '+memberText(p)+' · '+counts(p.ID),'small'));
-  const actions=h('div','actions',button('← 所有项目',async()=>{view='projects';projectID='';await list()}));root.append(actions);
+  const actions=h('div','actions',button('← 所有项目',()=>navigate(formatRoute('projects'))));root.append(actions);
   if(viewer.CanAdmin||p.Owner===viewer.Subject){
    actions.append(button('编辑项目',()=>openProject(p)),button(p.Archived?'恢复项目':'归档项目',()=>confirmThen(p.Archived?'恢复后可以向项目添加任务。继续？':'归档后不能新增或移入任务，已有任务及历史保留。继续？',async()=>{await api('/projects/'+p.ID,'PATCH',{Name:p.Name,Description:p.Description,Owner:p.Owner,Members:p.Members||[],Archived:!p.Archived,ExpectedVersion:p.Version});await list()})))
   }
@@ -372,7 +217,7 @@ function renderGoals(root){
  const rank=d=>d.Position.Status==='active'?0:d.Position.Status==='completed'?1:2;
  const goals=taskCache.filter(d=>levelOf(d,kids)==='goal'&&(!goalsMine||d.Task.Owner===viewer.Subject)).sort((a,b)=>rank(a)-rank(b)||(overview.get(b.Task.ID)?.UpdatedAt||'').localeCompare(overview.get(a.Task.ID)?.UpdatedAt||''));
  if(!goals.length){root.append(el('p',goalsMine?'你负责的任务还没有拆分出子任务。':'还没有拆分出子任务的顶层任务。','empty'));return}
- const open=id=>async()=>{selected=id;render();await show()};
+ const open=id=>()=>openTask(id);
  for(const g of goals){
   const all=subtree(g.Task.ID,kids),live=all.filter(d=>d.Position.Status!=='cancelled');
   const done=live.filter(d=>d.Position.Status==='completed'),auto=done.filter(d=>d.Position.Acceptance==='none');
@@ -429,7 +274,7 @@ function renderTasks(){
  shown.sort((a,b)=>updated(b).localeCompare(updated(a)));
  for(const d of shown){
   const o=overview.get(d.Task.ID)||{};
-  const b=button('',async()=>{selected=d.Task.ID;render();await show()},'task');
+  const b=button('',()=>openTask(d.Task.ID),'task');
   const project=projects.find(p=>p.ID===d.Task.ProjectID);
   const state=stateOf(d.Position,o.Assignee);
   // Only the exception is named in the list; the detail names either mode.
@@ -454,10 +299,9 @@ async function openProject(p=null){
  $('project-dialog').showModal();
 }
 $('project-close').onclick=()=>$('project-dialog').close();
-$('project-form').onsubmit=handle(async()=>{const p=editingProject;const result=await api(p?'/projects/'+p.ID:'/projects',p?'PATCH':'POST',{Name:$('project-name').value,Description:$('project-description').value,Owner:$('project-owner').value,Members:[...$('project-members').querySelectorAll('input:checked')].map(c=>c.value).filter(v=>v!==$('project-owner').value),Archived:p?.Archived||false,ExpectedVersion:p?.Version||0});$('project-dialog').close();projectID=result.ID;view='project';selected='';await list();notice('项目已保存')});
+$('project-form').onsubmit=handle(async()=>{const p=editingProject;const result=await api(p?'/projects/'+p.ID:'/projects',p?'PATCH':'POST',{Name:$('project-name').value,Description:$('project-description').value,Owner:$('project-owner').value,Members:[...$('project-members').querySelectorAll('input:checked')].map(c=>c.value).filter(v=>v!==$('project-owner').value),Archived:p?.Archived||false,ExpectedVersion:p?.Version||0});$('project-dialog').close();await list();await navigate(formatRoute('project',result.ID));notice('项目已保存')});
 for(const id of ['task-search','status-filter','project-filter','level-filter','tag-filter','owner-filter','assignee-filter','task-layout'])$(id).addEventListener(id==='task-search'?'input':'change',()=>renderTasks());
-for(const name of ['mine','goals','all','projects','skills','space'])$('tab-'+name).onclick=handle(async()=>{view=name;projectID='';selected='';skillsView=null;await list()});
-$('detail-back').onclick=handle(async()=>{selected='';render()});
+$('detail-back').onclick=handle(async()=>{await navigate(lastListHash)});
 
 // ---------- Skills ----------
 // The tab appears only when the deployment mounts the skill module group.
@@ -466,7 +310,7 @@ $('detail-back').onclick=handle(async()=>{selected='';render()});
 const TRUST_LABEL = { approved: '已通过审核', rejected: '已拒绝', unreviewed: '待审核' };
 let skillTrust = '', skillSearch = '', skillsView = null;
 async function probeSkills() {
-  try { await api('/skills/capabilities?size=1'); $('tab-skills').hidden = false } catch { $('tab-skills').hidden = true }
+  try { await api('/skills/capabilities?size=1'); $('nav-skills').hidden = false } catch { $('nav-skills').hidden = true }
 }
 async function renderSkills(root) {
   const q = el('input'); q.placeholder = '按名字或描述筛选'; q.value = skillSearch; q.setAttribute('aria-label', '筛选 Skill');
@@ -492,7 +336,7 @@ async function renderSkills(root) {
       const dl = el('a', '下载 zip'); dl.href = prefix + '/skills/releases/' + encodeURIComponent(c.Release.Ref) + '/artifact'; actions.append(dl);
       if (viewer.CanAdmin && viewer.Kind !== 'agent' && c.Release.Publisher !== viewer.Subject) {
         const verdict = (v) => async () => {
-          const reason = prompt(v === 'approved' ? '审核意见（可选）' : '拒绝理由（必填）') ?? null;
+          const reason = await promptDialog({ title: v === 'approved' ? '通过审核' : '拒绝审核', label: v === 'approved' ? '审核意见（可选）' : '拒绝理由（必填）', required: v === 'rejected' });
           if (reason === null) return;
           if (v === 'rejected' && !reason.trim()) throw Error('拒绝时请写明理由');
           await api('/skills/admin/releases/' + encodeURIComponent(c.Release.Ref) + '/reviews', 'POST', { Verdict: v, Reason: reason });
@@ -561,8 +405,8 @@ async function older() {
 // the detail renders from the answer. 204 means the task left the caller's view.
 async function settle(view, id = selected) {
   await refresh([id]);
-  if (!view) { if (id === selected) { selected = ''; render() } notice('该任务已不在你的可见范围内'); return }
-  if (view.Task.ID !== selected) { selected = view.Task.ID; render() }
+  if (!view) { if (id === selected) { closeTask(); render() } notice('该任务已不在你的可见范围内'); return }
+  if (view.Task.ID !== selected) { await navigate(formatRoute('task', view.Task.ID)); return }
   await show(view);
 }
 
@@ -722,16 +566,9 @@ function assignForm(ctx, text) {
   return f;
 }
 
-// The member directory pages by subject; selectors here take the first page of 200.
-async function directory() { return people ||= (await api('/people?limit=200')).Items }
-// who shows a member's display name; IDs missing from the active directory
-// (inactive members) or without a name show as the ID itself.
-function who(s) { const m = s && (people || []).find(m => m.Subject === s); return m && m.Name ? m.Name : s }
-// memberLabel is a selector option's text: name and ID together.
-function memberLabel(m) { return m.Name ? m.Name + '（' + m.Subject + '）' : m.Subject }
-function showViewer() { const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject }
+function showViewer() { const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject; $('account').textContent = [...(viewer.Name || viewer.Subject)][0].toUpperCase() }
 async function renameSelf() {
-  const name = prompt('昵称（最多 64 个字符，留空则显示 ID）', viewer.Name || '');
+  const name = await promptDialog({ title: '修改昵称', label: '昵称（最多 64 个字符，留空则显示 ID）', value: viewer.Name || '', maxlength: 64 });
   if (name === null) return;
   await api('/account/profile', 'POST', { Name: name });
   viewer = await api('/me'); showViewer(); people = null; await directory(); await list();
@@ -754,8 +591,6 @@ function assigneeOptions(select, members) {
 function checkCreate(v, goal) {
   if (v.Assignee && !(v.Goal || '').trim()) { goal?.focus(); throw Error('创建时就分配处理人，需要先填写目标') }
 }
-
-function confirmThen(message, fn) { if (confirm(message)) return fn() }
 
 function renderResult({ w, active, send, files, path }) {
   const panel = h('div', 'panel', el('h3', '当前结果'));
@@ -970,7 +805,7 @@ function renderPlan(ctx) {
   const manage = d.CanEdit && active;
   if (!w.Parent && !w.Children?.length && !w.HiddenRequired && !manage) return null;
   const panel = h('div', 'panel', el('h3', '任务拆分'));
-  const open = id => async () => { selected = id; render(); await show() };
+  const open = id => () => openTask(id);
   // Placing changes both tasks; this page shows the parent.
   const place = (child, input) => async () => { await api('/tasks/' + encodeURIComponent(child) + '/parent', 'POST', input); await refresh([child, d.Task.ID]); await show() };
   const status = t => pill(stateOf({ Status: t.Status, State: t.State }, overview.get(t.TaskID)?.Assignee));
@@ -1113,7 +948,7 @@ async function openMembers(preselect = '') {
     const actions = h('div', 'actions');
     if(m.Kind==='human' && !external(m.Subject)) actions.append(button('设置 / 重置密码',()=>openPassword(m.Subject)));
     actions.append(button('改昵称', async () => {
-      const name = prompt('「' + m.Subject + '」的昵称（最多 64 个字符，留空则显示 ID）', m.Name || '');
+      const name = await promptDialog({ title: '改昵称', label: '「' + m.Subject + '」的昵称（最多 64 个字符，留空则显示 ID）', value: m.Name || '', maxlength: 64 });
       if (name === null) return;
       await api('/admin/identities/rename', 'POST', { Subject: m.Subject, Name: name }); people = null; await openMembers();
     }));
@@ -1251,48 +1086,55 @@ $('logout').onclick = handle(async () => {
 });
 $('refresh').onclick = handle(async () => { await list(); if (selected) await show() });
 
+// ---------- Shell: account menu, mobile navigation ----------
+// The session-only controls stay hidden on the login screen.
+function setSession(on) { for (const id of ['search-trigger', 'bell', 'account', 'nav-toggle']) $(id).hidden = !on }
+function closeAccountMenu() { $('account-menu').hidden = true; $('account').setAttribute('aria-expanded', 'false') }
+$('account').onclick = () => {
+  const open = $('account-menu').hidden;
+  $('account-menu').hidden = !open; $('account').setAttribute('aria-expanded', String(open));
+};
+$('account-menu').addEventListener('click', e => { if (e.target.closest('button')) closeAccountMenu() });
+document.addEventListener('click', e => { if (!e.target.closest('#account-wrap')) closeAccountMenu() });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAccountMenu() });
+$('nav-toggle').onclick = () => document.body.classList.toggle('nav-open');
+$('sidebar').addEventListener('click', e => { if (e.target.closest('a')) document.body.classList.remove('nav-open') });
+$('bell').onclick = () => navigate(formatRoute('inbox'));
 
-
-// Poll the authorized change feed; never overwrite a form the user is editing.
-setInterval(async () => {
-  if (!cursor || busy || $('work').hidden) return;
-  try {
-    const p = await api('/changes?cursor=' + encodeURIComponent(cursor));
-    cursor = p.Cursor;
-    // A task change re-reads that task only; membership, space or project
-    // changes (access.changed) re-read everything.
-    for (const c of p.Changes) {
-      if (c.Kind === 'task.changed' && c.TaskID) pendingIDs.add(c.TaskID); else pendingRefresh = true;
-    }
-    const due = pendingRefresh || pendingIDs.size > 0;
-    const editing = document.activeElement?.matches('input,textarea,select') || (view==='space') || $('create-box').open;
-    if (due && !editing && !document.querySelector('dialog[open]')) {
-      const all = pendingRefresh || pendingIDs.size > 100, open = selected && (pendingRefresh || pendingIDs.has(selected));
-      if (pendingRefresh) people = null;
-      if (all) { await directory(); await list(); } else await refresh([...pendingIDs]);
-      if (open && selected) await show();
-      pendingRefresh = false; pendingIDs.clear();
-    } else if (due && editing) notice('任务有新变化，已保留你的输入；完成编辑后刷新。');
-  } catch (e) {
-    // Events older than the retained range are gone: start over from a fresh
-    // cursor and full lists instead of guessing what was missed.
-    if (e.code === 'resync_required') {
-      try {
-        cursor = (await api('/changes')).Cursor; people = null; pendingRefresh = false; pendingIDs.clear();
-        await directory(); await list();
-        if (selected) await show();
-        notice('已重新同步任务列表');
-      } catch (e2) { cursor = ''; notice(e2.message + '；请刷新同步。') }
-      return;
-    }
-    cursor = '';
-    if (e.status === 403) {
-      selected = '';
-      $('tasks').replaceChildren();
-      $('detail').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
-    }
-    notice(e.message + '；请刷新同步。');
-  }
-}, 4000);
+// ---------- Pages ----------
+// Until the redesigned pages arrive, every route shows the existing browse
+// and detail views (#legacy) in the new shell; a route only picks the view.
+const legacy = $('legacy');
+let peoplePreset = false;
+function legacyPage(name, v, people) {
+  route(name, async r => {
+    $('content').append(legacy);
+    view = v; selected = ''; projectID = name === 'project' ? r.id : ''; skillsView = null;
+    // 我负责的 / 我处理的 preset the people filters; other pages clear a preset.
+    if (people || peoplePreset) { $('owner-filter').value = people?.[0] || ''; $('assignee-filter').value = people?.[1] || '' }
+    peoplePreset = !!people;
+    await list();
+  });
+}
+legacyPage('inbox', 'mine');
+legacyPage('owned', 'owned', ['me', '']);
+legacyPage('assigned', 'assigned', ['', 'me']);
+legacyPage('tasks', 'all');
+legacyPage('goals', 'goals');
+legacyPage('projects', 'projects');
+legacyPage('project', 'project');
+legacyPage('skills', 'skills');
+legacyPage('settings', 'space');
+route('task', async r => {
+  $('content').append(legacy);
+  const missing = () => { selected = ''; notice('该任务不存在或你已无权查看'); return navigate('#/inbox', { replace: true }) };
+  selected = '';
+  if (!taskCache.some(d => d.Task.ID === r.id)) await list();
+  if (!r.current()) return;
+  if (!taskCache.some(d => d.Task.ID === r.id)) return missing();
+  selected = r.id; render();
+  try { await show() } catch (e) { if (e.status === 404 || e.status === 403) return missing(); throw e }
+});
+window.addEventListener('hashchange', dispatch);
 
 start().catch(() => {});

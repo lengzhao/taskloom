@@ -5,6 +5,9 @@ const ROUTE_NAMES = new Set(['inbox', 'owned', 'assigned', 'goals', 'projects', 
 const routes = new Map();
 let lastListHash = '#/inbox'; // where "back to the list" goes from a task
 let dispatchSeq = 0;
+// dispatching counts route renders in flight; the change poll waits them out
+// so its refresh never interleaves with a page's own list().
+let dispatching = 0;
 // Each history entry of this page carries its depth (0 for the entry the page
 // was opened on), so a back button knows whether there is an earlier page of
 // ours to return to. An entry made by a plain link has no state yet and gets
@@ -58,5 +61,6 @@ async function dispatch() {
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   document.body.classList.remove('nav-open');
-  try { await routes.get(r.name)(r) } catch (e) { notice(e.message) }
+  dispatching++;
+  try { await routes.get(r.name)(r) } catch (e) { notice(e.message) } finally { dispatching-- }
 }

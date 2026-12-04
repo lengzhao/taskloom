@@ -13,10 +13,8 @@ const KIND_LABEL = { 'task.owner': '移交负责人', comment: '留言', result:
 const $ = id => document.getElementById(id);
 const prefix = location.pathname.replace(/\/app$/, '');
 const retryKeys = new Map();
-let selected = '', cursor = '', busy = false, pendingRefresh = false, view = 'mine';
+let selected = '', cursor = '', busy = false, pendingRefresh = false, view = '';
 const pendingIDs = new Set(); // changed tasks not yet re-read
-let inboxIDs = new Set(); // tasks currently waiting on the signed-in user
-let blockedMine = new Set(); // the user's own tasks waiting on required subtasks
 let expandBasis = ''; // a task created incomplete keeps its agreement editor open
 
 // ---------- Helpers ----------

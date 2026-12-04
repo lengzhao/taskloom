@@ -142,14 +142,15 @@ const sec = (text, extra) => h('h3', 'dt-sec', text, extra ? el('span', ' · ' +
 
 // The breadcrumb names the parent task (or nothing for a top-level task), the
 // project and a short task number; the full number is in the title.
-function renderCrumb({ d, w }) {
-  const back = el('button', '← 返回', 'link'); back.type = 'button'; back.onclick = goBack;
+function renderCrumb({ d, w }, { back: withBack = true } = {}) {
+  const back = withBack ? el('button', '← 返回', 'link') : null;
+  if (back) { back.type = 'button'; back.onclick = goBack }
   const p = projects.find(p => p.ID === d.Task.ProjectID);
   const parts = [];
   if (w.Parent) { const a = el('a', w.Parent.Title); a.href = formatRoute('task', w.Parent.TaskID); parts.push(a) }
   if (p) { const a = el('a', p.Name); a.href = formatRoute('project', p.ID); parts.push(a) } else parts.push(el('span', '未归属项目'));
   const no = el('span', d.Task.ID.slice(0, 8), 'dt-id'); no.title = d.Task.ID; parts.push(no);
-  const crumb = h('nav', 'dt-crumb', back, el('span', '/', 'muted'));
+  const crumb = h('nav', 'dt-crumb', back, back ? el('span', '/', 'muted') : null);
   crumb.setAttribute('aria-label', '位置');
   parts.forEach((x, i) => { if (i) crumb.append(el('span', '›', 'muted')); crumb.append(x) });
   return crumb;

@@ -43,7 +43,7 @@ function isEditing() {
 
 // Poll the authorized change feed; never overwrite a form the user is editing.
 setInterval(async () => {
-  if (!cursor || busy || $('work').hidden) return;
+  if (!cursor || busy || dispatching || $('work').hidden) return;
   try {
     const p = await api('/changes?cursor=' + encodeURIComponent(cursor));
     cursor = p.Cursor;
@@ -74,10 +74,11 @@ setInterval(async () => {
       return;
     }
     cursor = '';
+    // Access changed: nothing read before may stay on screen, and a task page
+    // leaves its address.
     if (e.status === 403) {
-      selected = ''; detailKeep = null;
-      legacy.querySelector('#tasks').replaceChildren();
-      if (parseRoute(location.hash).name === 'task') $('content').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
+      detailKeep = null; dropInbox();
+      closeTask();
     }
     notice(e.message + '；请刷新同步。');
   }

@@ -39,10 +39,9 @@ function showLogin() {
   $('project-dialog').close();legacy.querySelector('#catalog-content').replaceChildren();activeList=null;
   $('members-dialog').close();
   $('members-content').replaceChildren();
-  selected = ''; cursor = ''; skillsView = null; inboxIDs = new Set(); blockedMine = new Set(); people = null; current = null;
+  selected = ''; inboxSelected = ''; cursor = ''; skillsView = null; people = null; current = null;
   freshIDs = new Set(); ownWrites = new Set(); inboxSeen = false; $('desktop-notify').hidden = true;
   detailKeep = null;
-  legacy.querySelector('#tasks').replaceChildren();
   $('content').replaceChildren();
   $('work').hidden = true; $('login').hidden = false; $('logout').hidden = true;
   document.querySelectorAll('dialog.modal[open]').forEach(d => d.close());
@@ -78,22 +77,18 @@ $('desktop-notify').onclick = handle(async () => {
 });
 
 // ---------- Task list ----------
-// index derives the list views from task rows: rows waiting on me, and my
-// own tasks waiting on their required subtasks (display only; the server
-// decides who is next).
-function mineBlocked(x) { return !x.ForMe && x.Position.WaitingOnSubtasks && (x.Assignee === viewer.Subject || (viewer.Kind === 'human' && x.Task.Owner === viewer.Subject)) }
+// index derives the lookups from task rows: each row by ID, and the rows
+// waiting on me (display only; the server decides who is next).
 function index(rows) {
  for (const x of rows) {
   overview.set(x.Task.ID, x);
   if (x.ForMe) inboxMap.set(x.Task.ID, x.NextActor);
-  else if (mineBlocked(x)) blockedMine.add(x.Task.ID);
  }
- inboxIDs = new Set(inboxMap.keys());
 }
 async function list() {
  const [tasks,ps,sp,tg]=await Promise.all([allTasks(),api('/projects'),api('/space'),api('/tags')]);
  const before=inboxMap;
- taskCache=tasks;projects=ps;spaceInfo=sp;tags=tg;overview=new Map();inboxMap=new Map();blockedMine=new Set();index(tasks);
+ taskCache=tasks;projects=ps;spaceInfo=sp;tags=tg;overview=new Map();inboxMap=new Map();index(tasks);
  pendingIDs.clear();
  arrivals(before, null);
  render();
@@ -106,7 +101,7 @@ async function refresh(ids) {
  const before=new Map(inboxMap);
  const gone=new Set(ids);
  taskCache=taskCache.filter(d=>!gone.has(d.Task.ID)).concat(tasks).sort((a,b)=>a.Task.ID<b.Task.ID?-1:a.Task.ID>b.Task.ID?1:0);
- for(const id of ids){overview.delete(id);inboxMap.delete(id);blockedMine.delete(id)}
+ for(const id of ids){overview.delete(id);inboxMap.delete(id)}
  index(tasks);
  arrivals(before, ids);
  render();
@@ -115,11 +110,7 @@ function render() {
  const sp=spaceInfo;
  $('space-name').textContent=sp.Name;$('mine-count').hidden=!inboxMap.size;$('mine-count').textContent=inboxMap.size;$('bell').classList.toggle('dot',inboxMap.size>0);
  // The old browse area exists only while a legacy page is on screen.
- if(legacy.isConnected){
-  peopleFilters();tagFilter();
-  const prev=$('project-filter').value;projectOptions($('project-filter'),true);$('project-filter').value=prev;
-  renderBrowse();
- }
+ if(legacy.isConnected)renderBrowse();
  repaintTaskList();
  if(selected&&!taskCache.some(d=>d.Task.ID===selected)){closeTask();notice('任务访问权限已变更')}
 }
@@ -132,8 +123,8 @@ function projectOptions(select,filter=false,current=''){
 const memberText=p=>'成员 '+((p.Members||[]).map(who).join('、')||'无');
 function counts(id){const ts=taskCache.filter(d=>d.Task.ProjectID===id);const done=ts.filter(d=>d.Position.Status==='completed').length;const cancelled=ts.filter(d=>d.Position.Status==='cancelled').length;return `可见任务 ${ts.length} · 完成 ${done} · 未完成 ${ts.length-done-cancelled} · 取消 ${cancelled}`}
 function renderBrowse(){
- const root=$('catalog-content');root.replaceChildren();$('task-area').hidden=view==='projects'||view==='space'||view==='skills'||view==='goals';
- $('page-title').textContent=({mine:'等我处理',goals:'目标',projects:'项目',skills:'Skill',space:'空间设置'})[view];
+ const root=$('catalog-content');root.replaceChildren();
+ $('page-title').textContent=({goals:'目标',projects:'项目',skills:'Skill',space:'空间设置'})[view];
  // The Skill page loads when its tab is opened or its filter changes; task
  // refreshes re-render the page around the same, already loaded list.
  if(view==='goals'){renderGoals(root);return}
@@ -160,25 +151,9 @@ function renderBrowse(){
    card.append(el('strong',p.Name+(p.Archived?' · 已归档':'')),el('p',p.Description||'尚未填写项目说明','muted small'),el('p','负责人 '+who(p.Owner)+' · '+memberText(p),'small'),el('p',counts(p.ID),'small'));grid.append(card)
   }
   if(!grid.children.length)grid.append(el('p','还没有项目。你也可以直接在“全部任务”中创建任务。','empty'));
-  return;
  }
- renderTasks();
 }
 let showArchived=false;
-// peopleFilters offers the owners and handlers of the tasks already loaded,
-// so filtering needs no extra request; "me" is always first.
-function peopleFilters(){
- const fill=(id,all,mine,names,extra=[])=>{const sel=$(id),prev=sel.value;sel.replaceChildren();
-  for(const [v,t] of [['',all],['me',mine],...extra,...[...names].filter(n=>n&&n!==viewer.Subject).sort().map(n=>[n,who(n)])]){const o=el('option',t);o.value=v;sel.append(o)}
-  sel.value=[...sel.options].some(o=>o.value===prev)?prev:''};
- fill('owner-filter','全部负责人','我负责的',new Set(taskCache.map(d=>d.Task.Owner)));
- fill('assignee-filter','全部处理人','我处理的',new Set([...overview.values()].map(o=>o.Assignee)),[['none','未分配']]);
-}
-function byPeople(d){
- const owner=$('owner-filter').value,assignee=$('assignee-filter').value,who=overview.get(d.Task.ID)?.Assignee||'';
- const me=v=>v==='me'?viewer.Subject:v;
- return (!owner||d.Task.Owner===me(owner))&&(!assignee||(assignee==='none'?!who:who===me(assignee)));
-}
 // ---------- Hierarchy and tags ----------
 // Levels are derived from parent links, never stored: a goal is a top-level
 // task that has been split, a subtask has a parent (readable or not).
@@ -188,9 +163,6 @@ function levelOf(d,kids){return parentOf(d.Task.ID)?'sub':kids.has(d.Task.ID)?'g
 function subtree(id,kids){const out=[],stack=[...(kids.get(id)||[])];while(stack.length){const d=stack.pop();out.push(d);stack.push(...(kids.get(d.Task.ID)||[]))}return out}
 const tagByID=id=>tags.find(t=>t.ID===id);
 function tagPills(ids){return (ids||[]).map(id=>{const t=tagByID(id);return t?el('span','#'+t.Name,'pill tag'):null})}
-function tagFilter(){const sel=$('tag-filter'),prev=sel.value;sel.replaceChildren();sel.hidden=!tags.length;
- for(const [v,t] of [['','全部标签'],...tags.map(t=>[t.ID,'#'+t.Name+(t.Archived?'（已归档）':'')])]){const o=el('option',t);o.value=v;sel.append(o)}
- sel.value=[...sel.options].some(o=>o.value===prev)?prev:''}
 // tagPicker offers active tags, plus archived ones already chosen so they can be kept or removed.
 function tagPicker(chosen=[]){
  const set=new Set(chosen),box=h('div','tag-picker');
@@ -213,7 +185,7 @@ function renderGoals(root){
   const all=subtree(g.Task.ID,kids),live=all.filter(d=>d.Position.Status!=='cancelled');
   const done=live.filter(d=>d.Position.Status==='completed'),auto=done.filter(d=>d.Position.Acceptance==='none');
   const unassigned=live.filter(d=>d.Position.Status==='active'&&!overview.get(d.Task.ID)?.Assignee);
-  const forMe=[g,...all].filter(d=>inboxIDs.has(d.Task.ID));
+  const forMe=[g,...all].filter(d=>inboxMap.has(d.Task.ID));
   const pct=live.length?Math.round(done.length*100/live.length):0;
   const card=h('div','panel goal-card');
   const head=h('div','head',h('div',null,button(g.Task.Title,open(g.Task.ID),'link'),h('div','meta muted small',el('span','负责人 '+who(g.Task.Owner)),el('span',projects.find(p=>p.ID===g.Task.ProjectID)?.Name||'未归属项目'),...tagPills(g.Task.Tags))),pill(stateOf(g.Position,overview.get(g.Task.ID)?.Assignee)));
@@ -252,32 +224,6 @@ function renderTagAdmin(){
  list.append(add);
  return box;
 }
-function renderTasks(){
- const search=$('task-search').value.trim().toLowerCase(),filter=$('project-filter').value,status=$('status-filter').value;
- const kids=childrenIndex(),level=$('level-filter').value,tag=$('tag-filter').value;
- const shown=taskCache.filter(d=>(inboxIDs.has(d.Task.ID)||blockedMine.has(d.Task.ID))&&byPeople(d)&&(!level||levelOf(d,kids)===level)&&(!tag||(d.Task.Tags||[]).includes(tag))&&(!filter||(filter==='none'?!d.Task.ProjectID:d.Task.ProjectID===filter))&&(!status||(status==='blocked'?!!d.Position.WaitingOnSubtasks:stateOf(d.Position,overview.get(d.Task.ID)?.Assignee).key===status))&&(!search||[d.Task.Title,d.Task.Goal,d.Task.ID].some(x=>(x||'').toLowerCase().includes(search))));
- const nav=$('tasks');nav.replaceChildren();const board=$('task-layout').value==='board';nav.classList.toggle('board',board);
- if(!shown.length){nav.append(el('p','没有符合条件的任务','empty'));return}
- // Board lanes follow the work's order; empty lanes are not drawn. Newest activity first.
- const lanes=new Map(STATES.map(([key,text])=>[key,h('section','lane',el('h3',text))]));
- const titles=new Map(taskCache.map(x=>[x.Task.ID,x.Task.Title]));
- const updated=d=>overview.get(d.Task.ID)?.UpdatedAt||'';
- shown.sort((a,b)=>updated(b).localeCompare(updated(a)));
- for(const d of shown){
-  const o=overview.get(d.Task.ID)||{};
-  const b=button('',()=>openTask(d.Task.ID),'task');
-  const project=projects.find(p=>p.ID===d.Task.ProjectID);
-  const state=stateOf(d.Position,o.Assignee);
-  // Only the exception is named in the list; the detail names either mode.
-  const facts=[project?.Name||'未归属项目','处理人 '+(who(o.Assignee)||'—'),d.Position.Acceptance==='none'?'免验收':null,o.UpdatedAt?'最近动态 '+ago(o.UpdatedAt):null].filter(Boolean).join(' · ');
-  b.append(el('strong',d.Task.Title),h('span','meta',levelOf(d,kids)==='goal'?el('span','目标','pill goal'):null,pill(state),d.Position.WaitingOnSubtasks?el('span','阻塞：等待子任务','pill blocked'):null,inboxIDs.has(d.Task.ID)?el('span','等你：'+ACTOR_LABEL[inboxMap.get(d.Task.ID)],'pill mine'):null,freshIDs.has(d.Task.ID)?el('span','新','pill mine'):null),
-   el('p',facts,'muted small'));
-  if(titles.has(o.ParentID))b.append(el('p','属于「'+titles.get(o.ParentID)+'」','muted small'));
-  if(d.Task.Tags?.length)b.append(h('span','meta',...tagPills(d.Task.Tags)));
-  if(board)lanes.get(state.key).append(b);else nav.append(b);
- }
- if(board)for(const lane of lanes.values())if(lane.children.length>1)nav.append(lane);
-}
 async function openProject(p=null){
  editingProject=p;const people=await directory();$('project-form').reset();$('project-notice').textContent='';$('project-title').textContent=p?'编辑项目':'新建项目';$('project-name').value=p?.Name||'';$('project-description').value=p?.Description||'';
  const owner=$('project-owner');owner.replaceChildren();for(const m of people.filter(m=>m.Kind==='human')){const o=el('option',memberLabel(m));o.value=m.Subject;owner.append(o)}owner.value=p?.Owner||viewer.Subject;
@@ -291,7 +237,6 @@ async function openProject(p=null){
 }
 $('project-close').onclick=()=>$('project-dialog').close();
 $('project-form').onsubmit=handle(async()=>{const p=editingProject;const result=await api(p?'/projects/'+p.ID:'/projects',p?'PATCH':'POST',{Name:$('project-name').value,Description:$('project-description').value,Owner:$('project-owner').value,Members:[...$('project-members').querySelectorAll('input:checked')].map(c=>c.value).filter(v=>v!==$('project-owner').value),Archived:p?.Archived||false,ExpectedVersion:p?.Version||0});$('project-dialog').close();await list();await navigate(formatRoute('project',result.ID));notice('项目已保存')});
-for(const id of ['task-search','status-filter','project-filter','level-filter','tag-filter','owner-filter','assignee-filter','task-layout'])$(id).addEventListener(id==='task-search'?'input':'change',()=>renderTasks());
 
 // ---------- Skills ----------
 // The tab appears only when the deployment mounts the skill module group.
@@ -526,8 +471,8 @@ $('bell').onclick = () => navigate(formatRoute('inbox'));
 
 // ---------- Pages ----------
 // Until the redesigned pages arrive, these routes show the existing browse
-// views (#legacy) in the new shell; a route only picks the view. A task opens
-// on its own page (#/task/<ID>, detail.js).
+// views (#legacy) in the new shell; a route only picks the view. The inbox
+// (inbox.js) and a task's own page (#/task/<ID>, detail.js) are new pages.
 const legacy = $('legacy');
 function legacyPage(name, v) {
   route(name, async r => {
@@ -536,7 +481,6 @@ function legacyPage(name, v) {
     await list();
   });
 }
-legacyPage('inbox', 'mine');
 legacyPage('goals', 'goals');
 legacyPage('projects', 'projects');
 legacyPage('skills', 'skills');

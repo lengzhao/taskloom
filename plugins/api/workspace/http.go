@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"embed"
 	"errors"
 	"github.com/lengzhao/taskloom/runtime/httpx"
 	"net/http"
@@ -17,9 +16,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/security"
 	api "github.com/lengzhao/taskloom/cap/workspace"
 )
-
-//go:embed app.html
-var assets embed.FS
 
 // Origin and CSRF checks belong to the HTTP transport; this module only needs
 // the tenant to log into when one database holds several.
@@ -76,9 +72,8 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	token := httpx.Credential(r)
 	path := r.URL.Path
 	if strings.HasSuffix(path, "/app") {
-		b, _ := assets.ReadFile("app.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(b)
+		w.Write(page)
 		return
 	}
 	if strings.HasSuffix(path, "/session") {

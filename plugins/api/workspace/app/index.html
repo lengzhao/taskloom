@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taskloom · 任务工作台</title>
+<!--STYLES-->
+</head>
+<body>
+<header>
+  <h1>Taskloom <span>/</span> 工作台</h1>
+  <div class="actions" style="margin:0"><button id="desktop-notify" hidden>开启桌面通知</button><button id="account-name" hidden>修改昵称</button><button id="account-password" hidden>修改密码</button><button id="logout" hidden>退出</button></div>
+</header>
+<div id="notice" role="status" aria-live="polite"></div>
+
+<section id="login" class="panel">
+  <h2>登录 Taskloom</h2>
+  <form id="password-login">
+    <label>用户名<input id="username" autocomplete="username" required maxlength="128"></label>
+    <label>密码<input id="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+    <div class="actions"><button class="primary">登录</button></div>
+  </form>
+  <div id="providers" class="actions" hidden></div>
+</section>
+
+<main id="work" hidden>
+ <aside id="sidebar" class="panel">
+  <p class="muted small">工作空间</p><h2 id="space-name">当前空间</h2>
+  <nav aria-label="工作台导航">
+   <button id="tab-mine">等我处理<span id="mine-count" class="count" hidden></span></button>
+   <button id="tab-goals">目标</button>
+   <button id="tab-all">全部任务</button>
+   <button id="tab-projects">项目</button>
+   <button id="tab-skills" hidden>Skill</button>
+   <button id="tab-space">空间设置</button>
+  </nav>
+  <p id="viewer-name" class="muted small"></p>
+ </aside>
+ <section id="content">
+  <section id="browse" class="panel">
+   <div class="page-head"><h2 id="page-title">全部任务</h2><button id="refresh">刷新</button></div>
+   <div id="catalog-content"></div>
+   <div id="task-area">
+    <div class="toolbar">
+     <input id="task-search" aria-label="搜索任务" placeholder="搜索标题、目标或任务编号">
+     <select id="project-filter" aria-label="筛选项目"></select>
+     <select id="level-filter" aria-label="筛选层级"><option value="">全部层级</option><option value="goal">目标</option><option value="top">顶层任务</option><option value="sub">子任务</option></select>
+     <select id="tag-filter" aria-label="筛选标签"></select>
+     <select id="owner-filter" aria-label="筛选负责人"></select>
+     <select id="assignee-filter" aria-label="筛选处理人"></select>
+     <select id="status-filter" aria-label="筛选状态"><option value="">全部状态</option><option value="unassigned">待分配</option><option value="handling">处理中</option><option value="blocked">已阻塞</option><option value="accepting">验收中</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select>
+     <select id="task-layout" aria-label="任务视图"><option value="list">列表</option><option value="board">看板</option></select>
+    </div>
+    <details id="create-box"><summary>+ 新建任务</summary>
+     <form id="create">
+      <label>标题<input name="Title" required maxlength="200"></label>
+      <label>所属项目<select name="ProjectID" id="create-project"></select></label>
+      <label>目标（分配前必填）<textarea name="Goal" placeholder="要达成什么"></textarea></label>
+      <label>验收标准（可选）<textarea name="Criteria" placeholder="怎样算完成；不填则由负责人验收时判断"></textarea></label>
+      <label>验收方式<select name="Acceptance" id="create-acceptance"></select></label>
+      <label>处理人（可选）<select name="Assignee" id="create-assignee"></select></label>
+      <div><span class="small">标签（可选）</span><div id="create-tags"></div></div>
+      <p class="muted small">可以先只写标题记下来，分配处理人前再补全目标；创建时就选处理人则目标必填。</p>
+      <div class="actions"><button class="primary">创建</button></div>
+     </form>
+    </details>
+    <nav id="tasks" aria-label="任务列表" style="margin-top:18px"></nav>
+   </div>
+  </section>
+  <section id="detail-shell" hidden><button id="detail-back">← 返回列表</button><section id="detail"></section></section>
+ </section>
+</main>
+<dialog id="project-dialog" aria-labelledby="project-title">
+ <div class="page-head"><h2 id="project-title">新建项目</h2><button id="project-close" type="button">关闭</button></div>
+ <p id="project-notice" role="status"></p>
+ <form id="project-form">
+  <label>项目名称<input id="project-name" required maxlength="200"></label>
+  <label>项目目标与说明<textarea id="project-description" maxlength="20000"></textarea></label>
+  <label>项目负责人<select id="project-owner" required></select></label>
+  <fieldset id="project-members-box" style="border:1px solid var(--line);border-radius:var(--radius);padding:8px 12px"><legend class="small">项目成员（可读项目内全部任务并留言、提问；可以是用户或 Agent）</legend><div id="project-members"></div></fieldset>
+  <div class="actions"><button class="primary">保存项目</button></div>
+ </form>
+</dialog>
+<dialog id="password-dialog" aria-labelledby="password-title">
+ <div class="head"><h2 id="password-title">修改密码</h2><button id="password-close" type="button">关闭</button></div>
+ <p id="password-notice" role="status" style="color:var(--warn)"></p>
+ <form id="change-password">
+  <label id="current-password-field">当前密码<input id="current-password" type="password" autocomplete="current-password" maxlength="128"></label>
+  <label>新密码<input id="new-password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="8–128 位"></label>
+  <label>确认新密码<input id="confirm-password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+  <p class="muted small">保存后，该用户已登录的会话全部失效，需要用新密码重新登录；已签发的凭据继续有效，怀疑泄露请撤销对应凭据。</p>
+  <div class="actions"><button class="primary">保存密码</button></div>
+ </form>
+</dialog>
+<dialog id="members-dialog" aria-labelledby="members-title">
+ <div class="head"><h2 id="members-title">用户与 Agent</h2><button id="members-close" type="button">关闭</button></div>
+ <p id="members-notice" role="status" style="color:var(--warn);margin-top:10px"></p>
+ <div id="members-content"></div>
+</dialog>
+<!--SCRIPTS-->
+</body>
+</html>

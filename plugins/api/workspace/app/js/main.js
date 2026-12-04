@@ -39,7 +39,10 @@ function showLogin() {
   $('project-dialog').close();activeList=null;leavePage();showArchived=false;goalsMine=true;skillTrust='';skillSearch='';
   selected = ''; inboxSelected = ''; cursor = ''; people = null; current = null;
   freshIDs = new Set(); ownWrites = new Set(); inboxSeen = false; $('desktop-notify').hidden = true;
-  detailKeep = null;
+  detailKeep = null; earlier = { id: '', commits: [], more: false };
+  // The next user's ⌘K must not list this user's recently opened tasks.
+  closePalette(); opened.length = 0; palette?.list.replaceChildren();
+  $('notice').textContent = '';
   $('content').replaceChildren();
   $('work').hidden = true; $('login').hidden = false; $('logout').hidden = true;
   document.querySelectorAll('dialog.modal[open]').forEach(d => d.close());

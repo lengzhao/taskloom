@@ -113,7 +113,7 @@ function selectRow(id) {
 }
 // ↑/↓ move the selection while the list has focus; Enter opens the task page.
 function inboxKey(e) {
-  if (e.isComposing || isEditing() || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.isComposing || e.keyCode === 229 || isEditing() || e.altKey || e.metaKey || e.ctrlKey) return;
   const order = inbox.order, i = order.indexOf(inboxSelected);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();

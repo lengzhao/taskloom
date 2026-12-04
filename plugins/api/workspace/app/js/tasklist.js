@@ -149,7 +149,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
       f.assignee ? chipOf('assignee', '处理人：' + (f.assignee === 'me' ? '我' : f.assignee === 'none' ? '未分配' : who(f.assignee))) : null,
       f.level ? chipOf('level', '层级：' + levelText[f.level]) : null,
     ].filter(Boolean));
-    results.replaceChildren(shown.length ? (f.layout === 'board' ? boardOf(shown) : tableOf(shown))
+    results.replaceChildren(shown.length ? (f.layout === 'board' ? boardOf(shown, kids) : tableOf(shown, kids))
       : el('p', taskCache.some(d => listMatches(d, {}, preset, kids, '')) ? '没有符合条件的任务' : '还没有任务', 'empty'));
   }
   activeList = { root, paint };
@@ -167,25 +167,28 @@ function openRow(node, id) {
     navigate(formatRoute('task', id));
   };
 }
-// titleCell is the task's name, number and marks, shared by the table and the board.
+// titleCell is the task's name, number and marks (目标 level, 等你：role,
+// 新), shared by the table and the board.
 // idTag shows the first 8 characters of a task number; the full one is the tooltip.
 function idTag(id) { const s = el('span', id.slice(0, 8), 'tl-id'); s.title = id; return s }
-function titleCell(d, titles) {
-  const o = overview.get(d.Task.ID) || {};
-  const a = el('a', d.Task.Title, 'title'); a.href = formatRoute('task', d.Task.ID);
-  const sub = h('div', 'tl-sub', idTag(d.Task.ID),
-    freshIDs.has(d.Task.ID) ? el('span', '新', 'pill mine') : null,
+function titleCell(d, titles, kids) {
+  const id = d.Task.ID, o = overview.get(id) || {};
+  const a = el('a', d.Task.Title, 'title'); a.href = formatRoute('task', id);
+  const sub = h('div', 'tl-sub', idTag(id),
+    levelOf(d, kids) === 'goal' ? el('span', '目标', 'pill goal') : null,
+    inboxMap.has(id) ? el('span', '等你：' + ACTOR_LABEL[inboxMap.get(id)], 'pill mine') : null,
+    freshIDs.has(id) ? el('span', '新', 'pill mine') : null,
     titles.has(o.ParentID) ? el('span', '属于「' + titles.get(o.ParentID) + '」', 'small muted') : null,
     ...tagPills(d.Task.Tags));
   return [a, sub];
 }
-function tableOf(rows) {
+function tableOf(rows, kids) {
   const titles = new Map(taskCache.map(x => [x.Task.ID, x.Task.Title]));
   const tbody = el('tbody');
   for (const d of byUpdated(rows)) {
     const o = overview.get(d.Task.ID) || {}, tr = el('tr');
-    const first = el('td'); first.append(...titleCell(d, titles));
-    const state = el('td'); state.append(pill(stateOf(d.Position, o.Assignee)), ...(d.Position.WaitingOnSubtasks ? [' ', el('span', '等待子任务', 'pill blocked')] : []));
+    const first = el('td'); first.append(...titleCell(d, titles, kids));
+    const state = el('td'); state.append(pill(stateOf(d.Position, o.Assignee)), ...(d.Position.WaitingOnSubtasks ? [' ', el('span', '阻塞：等待子任务', 'pill blocked')] : []));
     tr.append(first, state, el('td', personText(o.Assignee)), el('td', personText(d.Task.Owner)), el('td', o.UpdatedAt ? ago(o.UpdatedAt) : '', 'muted'));
     openRow(tr, d.Task.ID);
     tbody.append(tr);
@@ -196,12 +199,12 @@ function tableOf(rows) {
   const table = el('table', undefined, 'tl-table'); table.append(thead, tbody);
   return h('div', 'tl-scroll', table);
 }
-function boardOf(rows) {
+function boardOf(rows, kids) {
   const titles = new Map(taskCache.map(x => [x.Task.ID, x.Task.Title]));
   const lanes = new Map(STATES.map(([key, text]) => [key, h('section', 'tl-lane', el('h3', text))]));
   for (const d of byUpdated(rows)) {
     const o = overview.get(d.Task.ID) || {}, card = h('div', 'tl-card');
-    card.append(...titleCell(d, titles), h('div', 'tl-sub', d.Position.WaitingOnSubtasks ? el('span', '等待子任务', 'pill blocked') : null, el('span', personText(o.Assignee), 'small'), o.UpdatedAt ? el('span', ago(o.UpdatedAt), 'small muted') : null));
+    card.append(...titleCell(d, titles, kids), h('div', 'tl-sub', d.Position.WaitingOnSubtasks ? el('span', '阻塞：等待子任务', 'pill blocked') : null, el('span', personText(o.Assignee), 'small'), o.UpdatedAt ? el('span', ago(o.UpdatedAt), 'small muted') : null));
     openRow(card, d.Task.ID);
     lanes.get(stateOf(d.Position, o.Assignee).key).append(card);
   }

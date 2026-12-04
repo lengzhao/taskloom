@@ -50,17 +50,23 @@ async function older() {
   earlier = { id, commits: page.Commits.concat(earlier.commits), more: !!page.Earlier };
   paintDetail(current.d);
 }
-// settle shows what a task write on this page returned: that task's list row
-// is re-read, the page renders from the answer. 204 means the task left the
-// caller's view.
-async function settle(view, id = selected) {
+// settle shows what a write to task id (fixed before the request) returned:
+// that task's list row is re-read, the page renders from the answer. 204
+// means the task left the caller's view.
+async function settle(view, id) {
   await refresh([id]);
   await afterWrite(view, id);
 }
+// afterWrite touches the page only while task id's own page is still shown;
+// a write that finishes after the user moved on leaves that page alone.
 async function afterWrite(view, id) {
+  if (selected !== id || parseRoute(location.hash).id !== id) {
+    notice(view ? '已保存' : '该任务已不在你的可见范围内');
+    return;
+  }
   detailKeep = null;
-  if (!view) { if (id === selected) { closeTask(); render() } notice('该任务已不在你的可见范围内'); return }
-  if (view.Task.ID !== selected) { await navigate(formatRoute('task', view.Task.ID)); return }
+  if (!view) { closeTask(); render(); notice('该任务已不在你的可见范围内'); return }
+  if (view.Task.ID !== id) { await navigate(formatRoute('task', view.Task.ID)); return }
   await show(view);
 }
 
@@ -505,7 +511,7 @@ function renderComposer(ctx) {
     const fixing = el('div', '', 'muted small dt-fixing'); fixing.hidden = true;
     const extra = attachInputs();
     comment = h('form', null, field('给处理人留言 / 引导', body), fixing, extra.node, ref, h('div', 'actions', el('button', '发送留言', 'primary')));
-    comment.onsubmit = handle(async () => { const v = formdata(comment); await settle(await api(path + '/commits', 'POST', { Body: v.Body, RefID: v.RefID, ...await extra.collect(path, v.Body) })) });
+    comment.onsubmit = handle(async () => { const v = formdata(comment); await settle(await api(path + '/commits', 'POST', { Body: v.Body, RefID: v.RefID, ...await extra.collect(path, v.Body) }), d.Task.ID) });
     const undo = button('取消更正', () => { ref.value = ''; fixing.hidden = true }, 'link');
     correct = c => {
       setMode('comment');
@@ -531,7 +537,7 @@ function renderComposer(ctx) {
       ask = h('form', null, field('问谁', to), field('问题', body),
         el('p', '可问任一成员；对方不在任务中时会自动加为参与者。未回答前任务不能完成。', 'muted small'),
         h('div', 'actions', el('button', '提问', 'primary')));
-      ask.onsubmit = handle(async () => { await settle(await api(path + '/questions', 'POST', { RoundID: w.Position.RoundID, Body: body.value, Addressee: to.value })) });
+      ask.onsubmit = handle(async () => { await settle(await api(path + '/questions', 'POST', { RoundID: w.Position.RoundID, Body: body.value, Addressee: to.value }), d.Task.ID) });
     }
   }
   if (!comment && !ask) return null;
@@ -636,7 +642,7 @@ function renderProps(ctx) {
     reason.placeholder = '移交原因（可选）'; reason.maxLength = 2000;
     const form = h('form', null, field('移交负责人', to), field('原因', reason), h('div', 'actions', el('button', '移交')));
     form.onsubmit = handle(() => confirmThen('移交后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {
-      await settle(await api(path + '/owner', 'POST', { Owner: to.value, SeenOwner: d.Task.Owner, Reason: reason.value }));
+      await settle(await api(path + '/owner', 'POST', { Owner: to.value, SeenOwner: d.Task.Owner, Reason: reason.value }), d.Task.ID);
       notice('已移交给 ' + to.value);
     }));
     owner.append(h('details', null, el('summary', '移交'), form));
@@ -657,7 +663,7 @@ function renderProps(ctx) {
   // The owner holds every right on the task, so it is never listed or offered as a participant.
   const joined = (w.Participants || []).filter(s => s !== d.Task.Owner);
   if (d.CanEdit || joined.length) {
-    const set = (subject, present) => async () => { await settle(await api(path + '/participants', 'POST', { Subject: subject, Present: present })) };
+    const set = (subject, present) => async () => { await settle(await api(path + '/participants', 'POST', { Subject: subject, Present: present }), d.Task.ID) };
     const ul = el('ul', undefined, 'dt-people');
     for (const s of joined) {
       const span = el('span', personText(s)); span.title = s; const li = h('li', null, span);
@@ -680,7 +686,7 @@ function renderProps(ctx) {
   if (d.CanEdit) {
     const select = el('select'); select.setAttribute('aria-label', '目标项目'); projectOptions(select, false, d.Task.ProjectID); select.value = d.Task.ProjectID || '';
     project.append(h('details', null, el('summary', '移动到其他项目'),
-      h('div', 'actions', select, button('移动', async () => { await settle(await api(path + '/project', 'POST', { ProjectID: select.value })) }))));
+      h('div', 'actions', select, button('移动', async () => { await settle(await api(path + '/project', 'POST', { ProjectID: select.value }), d.Task.ID) }))));
   }
   side.append(project);
 
@@ -690,7 +696,7 @@ function renderProps(ctx) {
     const picker = tagPicker(d.Task.Tags || []);
     tagBox.append(h('details', null, el('summary', '编辑标签'), picker.node, h('div', 'actions', button('保存标签', async () => {
       const now = new Set(picker.value()), was = new Set(d.Task.Tags || []);
-      await settle(await api(path + '/tags', 'POST', { Add: [...now].filter(x => !was.has(x)), Remove: [...was].filter(x => !now.has(x)) }));
+      await settle(await api(path + '/tags', 'POST', { Add: [...now].filter(x => !was.has(x)), Remove: [...was].filter(x => !now.has(x)) }), d.Task.ID);
     }, 'primary'))));
   }
   side.append(tagBox);

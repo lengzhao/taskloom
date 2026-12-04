@@ -45,8 +45,12 @@ function isEditing() {
 // Poll the authorized change feed; never overwrite a form the user is editing.
 setInterval(async () => {
   if (!cursor || busy || dispatching || $('work').hidden) return;
+  // A logout (or another login) during an await ends this poll: nothing it
+  // read may reach the cursor or the screen of the next session.
+  const me = viewer, ended = () => viewer !== me;
   try {
     const p = await api('/changes?cursor=' + encodeURIComponent(cursor));
+    if (ended()) return;
     cursor = p.Cursor;
     // A task change re-reads that task only; membership, space or project
     // changes (access.changed) re-read everything.
@@ -58,32 +62,50 @@ setInterval(async () => {
     if (due && !editing) {
       const all = pendingRefresh || pendingIDs.size > 100, open = selected && (pendingRefresh || pendingIDs.has(selected));
       if (pendingRefresh) people = null;
-      if (all) { await directory(); await list(); } else await refresh([...pendingIDs]);
+      if (all) { await directory(); if (ended()) return; await list(); } else await refresh([...pendingIDs]);
+      if (ended()) return;
       if (open && selected) await show();
+      if (ended()) return;
       pendingRefresh = false; pendingIDs.clear();
     } else if (due && editing) notice('任务有新变化，已保留你的输入；完成编辑后刷新。');
   } catch (e) {
+    if (ended()) return;
     // Events older than the retained range are gone: start over from a fresh
     // cursor and full lists instead of guessing what was missed.
     if (e.code === 'resync_required') {
       try {
-        cursor = (await api('/changes')).Cursor; people = null; pendingRefresh = false; pendingIDs.clear();
-        await directory(); await list();
+        const c = (await api('/changes')).Cursor;
+        if (ended()) return;
+        cursor = c; people = null; pendingRefresh = false; pendingIDs.clear();
+        await directory(); if (ended()) return;
+        await list(); if (ended()) return;
         if (selected) await show();
+        if (ended()) return;
         notice('已重新同步任务列表');
-      } catch (e2) { cursor = ''; notice(e2.message + '；请刷新同步。') }
+      } catch (e2) { if (ended()) return; cursor = ''; notice(e2.message + '；请刷新同步。') }
       return;
     }
     cursor = '';
     // Access changed: nothing read before may stay on screen, and a task page
     // leaves its address.
-    if (e.status === 403) {
-      detailKeep = null; dropInbox();
-      closeTask();
-    }
+    if (e.status === 403) dropAccess();
     notice(e.message + '；请刷新同步。');
   }
 }, 4000);
+
+// dropAccess empties everything read before access changed and shows only
+// the 访问权限已变更 panel; the address becomes the inbox without rendering it
+// (polling stays stopped until the page is reloaded).
+function dropAccess() {
+  dispatchSeq++; // a page still loading must not paint over the panel
+  detailKeep = null; current = null; dropInbox();
+  taskCache = []; overview = new Map(); inboxMap = new Map(); projects = [];
+  activeList = null; selected = ''; leavePage();
+  $('content').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
+  lastListHash = formatRoute('inbox');
+  history.replaceState(history.state, '', location.pathname + location.search + lastListHash);
+  $('mine-count').hidden = true; $('bell').classList.remove('dot');
+}
 
 // ---------- Task list ----------
 // index derives the lookups from task rows: each row by ID, and the rows

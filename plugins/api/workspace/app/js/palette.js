@@ -141,7 +141,7 @@ function markPalette() {
 function runPalette(item) { closePalette(); handle(() => item.run())() }
 
 function paletteKey(e) {
-  if (e.isComposing) return; // committing pinyin is not a command
+  if (e.isComposing || e.keyCode === 229) return; // committing pinyin is not a command (229: Safari)
   const p = palette, n = p.items.length;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();

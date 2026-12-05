@@ -5,14 +5,10 @@
 # (examples/login/oauth.config.yaml): only members who signed in through
 # Feishu ("lark:<user_id>") receive cards.
 #
-# Feishu enterprise self-built app ("企业自建应用"):
-# - enable the bot capability;
-# - permissions: im:message:send_as_bot (send cards) and im:message (update
-#   the cards it sent); user_id needs contact:user.employee_id:readonly, the
-#   same permission the login uses;
-# - "消息卡片请求网址" (card callback URL):
-#   https://taskloom.example.com/v1/integrations/lark/callback
-# - set an Encrypt Key and copy it below.
+# Feishu enterprise self-built app ("企业自建应用"): bot capability,
+# permissions, availability and the card callback URL
+# (https://taskloom.example.com/v1/integrations/lark/callback) are listed in
+# docs/configuration.md#飞书通知; set an Encrypt Key and copy it below.
 # Fill in real values: secrets come only from this file.
 
 # Authentication keeps the local credentials and adds in-memory tokens a

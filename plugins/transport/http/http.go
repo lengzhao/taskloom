@@ -109,9 +109,6 @@ func New(c Config, d Deps) (*Server, error) {
 	return &Server{cfg: c, modules: d.Modules, mux: mux, ready: make(chan struct{}), stopDone: make(chan struct{})}, nil
 }
 
-// guard applies the request envelope every route shares: no caching or
-// sniffing, only the configured browser origin, and a custom header on
-// cookie-authenticated writes so another site cannot forge them.
 // statusWriter records the response status for the access log. Unwrap keeps
 // http.ResponseController (flush, deadlines) working through it.
 type statusWriter struct {
@@ -169,6 +166,11 @@ func logged(operation string, next stdhttp.Handler) stdhttp.Handler {
 	})
 }
 
+// guard applies the request envelope every route shares: no caching or
+// sniffing, only the configured browser origin, and a custom header on
+// cookie-authenticated writes so another site cannot forge them. External
+// routes skip those two browser checks: they authenticate the caller
+// themselves (for example by a signature) and keep the security headers.
 func guard(origin string, external bool, next stdhttp.Handler) stdhttp.Handler {
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		w.Header().Set("Cache-Control", "no-store")

@@ -317,6 +317,13 @@ func TestSkillsExampleOverlayBuilds(t *testing.T) {
 	}
 }
 
+// The Lark notification overlay adds its nodes to the real default graph.
+func TestNotifyExampleBuilds(t *testing.T) {
+	if _, _, err := cfg.BuildFiles(context.Background(), "../../base.yaml", "../../examples/notify/lark.config.yaml"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSemanticModeNeedsEmbedder(t *testing.T) {
 	raw, err := os.ReadFile("../../examples/skills/skills.config.yaml")
 	if err != nil {

@@ -5,3 +5,5 @@
 [s3](storage/s3.config.yaml) 把文件字节存到 S3 兼容存储（替换 `blobs` 节点），凭据只从环境变量或实例角色读取，见[开发说明](../docs/development.md#文件存储)。
 
 [skills](skills/skills.config.yaml) 加入 skill 交付控制面（发布、审核、检索、交付判定），默认不需要 embedding（name、lexical、bm25）；语义检索可选，需取消注释 embedder 并接 OpenAI 兼容端点，令牌只从 `tokenEnv` 指定的环境变量读取，见 [Skill 交付控制面](../docs/skills.md)。
+
+[notify](notify/lark.config.yaml) 加入飞书通知（`identity/vouched` 与 `notify/lark`）：等人处理的任务推卡片到飞书单聊，卡片按钮以点击人的身份执行命令；须与[外部登录](login/oauth.config.yaml)一起使用且来源 `subject` 取 `data.user_id`，凭据只写在 config，见[飞书通知](../docs/configuration.md#飞书通知)。

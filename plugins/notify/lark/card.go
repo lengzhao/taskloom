@@ -1,0 +1,141 @@
+package lark
+
+import "encoding/json"
+
+// cardInput is everything one card shows; built by the worker from the
+// person's own view of the task.
+type cardInput struct {
+	TaskID, Title, Role, Link string
+	Summary                   string        // goal / question body / result excerpt, at most 300 runes
+	QuestionID                string        // addressee
+	ResultID                  string        // reviewer: the result commit ID
+	Agents                    []agentOption // the person's own active Agents, at most 3
+	Self                      string        // owner role: "我来处理" assigns to this subject
+}
+
+type agentOption struct{ Subject, Name string }
+
+const (
+	maxSummaryRunes = 300
+	maxAgentButtons = 3
+)
+
+type obj = map[string]any
+
+// cbValue is the button payload: a=answer|approve|reject|assign.
+type cbValue struct {
+	A string `json:"a"`
+	T string `json:"t"`
+	Q string `json:"q,omitempty"`
+	C string `json:"c,omitempty"`
+	S string `json:"s,omitempty"`
+}
+
+func text(s string) obj { return obj{"tag": "plain_text", "content": s} }
+
+func markdown(s string) obj { return obj{"tag": "markdown", "content": s} }
+
+func callbackButton(label, name, kind string, v cbValue, form bool) obj {
+	b := obj{
+		"tag": "button", "text": text(label), "type": kind,
+		"behaviors": []any{obj{"type": "callback", "value": v}},
+	}
+	if name != "" {
+		b["name"] = name
+	}
+	if form {
+		b["form_action_type"] = "submit"
+	}
+	return b
+}
+
+func linkButton(link string) obj {
+	return obj{
+		"tag": "button", "text": text("打开任务"), "type": "default",
+		"behaviors": []any{obj{"type": "open_url", "default_url": link}},
+	}
+}
+
+func input(name, placeholder string) obj {
+	return obj{"tag": "input", "name": name, "placeholder": text(placeholder), "required": true}
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
+func card(title, template string, elements []any) []byte {
+	b, _ := json.Marshal(obj{
+		"schema": "2.0",
+		"config": obj{"update_multi": true},
+		"header": obj{"title": text(title), "template": template},
+		"body":   obj{"elements": elements},
+	})
+	return b
+}
+
+func assignButtons(in cardInput) []any {
+	var out []any
+	agents := in.Agents
+	if len(agents) > maxAgentButtons {
+		agents = agents[:maxAgentButtons]
+	}
+	for i, a := range agents {
+		out = append(out, callbackButton("交给 "+a.Name, "assign_"+itoa(i), "default",
+			cbValue{A: "assign", T: in.TaskID, S: a.Subject}, false))
+	}
+	return out
+}
+
+func itoa(i int) string { return string(rune('0' + i)) }
+
+// renderCard renders the card for the role the person is waiting in.
+func renderCard(in cardInput) []byte {
+	summary := truncate(in.Summary, maxSummaryRunes)
+	var head string
+	var els []any
+	switch in.Role {
+	case "addressee":
+		head = "有人向你提问"
+		els = []any{markdown("**" + head + "**\n" + summary), obj{
+			"tag": "form", "name": "answer_form", "elements": []any{
+				input("answer", "输入你的回答"),
+				callbackButton("回答", "answer_submit", "primary",
+					cbValue{A: "answer", T: in.TaskID, Q: in.QuestionID}, true),
+			},
+		}}
+	case "reviewer":
+		head = "等你验收"
+		els = []any{markdown("**" + head + "**\n" + summary),
+			callbackButton("通过", "approve", "primary", cbValue{A: "approve", T: in.TaskID, C: in.ResultID}, false),
+			obj{"tag": "form", "name": "reject_form", "elements": []any{
+				input("reason", "退回原因（必填）"),
+				callbackButton("退回", "reject_submit", "danger",
+					cbValue{A: "reject", T: in.TaskID, C: in.ResultID}, true),
+			}},
+		}
+	case "assignee":
+		head = "分给你处理"
+		els = append([]any{markdown("**" + head + "**\n" + summary)}, assignButtons(in)...)
+	default: // owner
+		head = "等你安排"
+		els = []any{markdown("**" + head + "**\n" + summary)}
+		if in.Self != "" {
+			els = append(els, callbackButton("我来处理", "assign_self", "primary",
+				cbValue{A: "assign", T: in.TaskID, S: in.Self}, false))
+		}
+		els = append(els, assignButtons(in)...)
+	}
+	els = append(els, linkButton(in.Link))
+	return card(in.Title, "blue", els)
+}
+
+// renderDone is the static card that replaces an actionable one once the
+// task no longer waits on this person: no buttons, no callbacks.
+func renderDone(title, link, note string) []byte {
+	return card(title, "grey", []any{markdown(note + "\n[打开任务](" + link + ")")})
+}

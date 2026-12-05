@@ -1,0 +1,135 @@
+package lark
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestClientSendsAndUpdatesWithCachedToken(t *testing.T) {
+	var tokens, sends, updates atomic.Int32
+	var sendBody, updateBody map[string]any
+	var sendQuery string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/open-apis/auth/v3/tenant_access_token/internal", func(w http.ResponseWriter, r *http.Request) {
+		tokens.Add(1)
+		var b map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		if b["app_id"] != "app" || b["app_secret"] != "sec" {
+			t.Errorf("token body = %v", b)
+		}
+		_, _ = w.Write([]byte(`{"code":0,"tenant_access_token":"tok","expire":7200}`))
+	})
+	mux.HandleFunc("/open-apis/im/v1/messages", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("auth = %q", r.Header.Get("Authorization"))
+		}
+		n := sends.Add(1)
+		sendQuery = r.URL.RawQuery
+		_ = json.NewDecoder(r.Body).Decode(&sendBody)
+		if n == 3 {
+			_, _ = w.Write([]byte(`{"code":230013,"msg":"no permission"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"data":{"message_id":"om_1"}}`))
+	})
+	mux.HandleFunc("/open-apis/im/v1/messages/om_1", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("update %s auth=%q", r.Method, r.Header.Get("Authorization"))
+		}
+		updates.Add(1)
+		_ = json.NewDecoder(r.Body).Decode(&updateBody)
+		_, _ = w.Write([]byte(`{"code":0}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := newClient(srv.URL, "app", "sec", srv.Client())
+	ctx := context.Background()
+	id, err := c.send(ctx, "u1", []byte(`{"a":1}`))
+	if err != nil || id != "om_1" {
+		t.Fatalf("send = %q, %v", id, err)
+	}
+	if _, err := c.send(ctx, "u1", []byte(`{"a":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if tokens.Load() != 1 {
+		t.Fatalf("token fetched %d times", tokens.Load())
+	}
+	if sendQuery != "receive_id_type=user_id" || sendBody["receive_id"] != "u1" || sendBody["msg_type"] != "interactive" || sendBody["content"] != `{"a":1}` {
+		t.Fatalf("send request = %s %v", sendQuery, sendBody)
+	}
+	if err := c.update(ctx, "om_1", []byte(`{"b":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	if updateBody["content"] != `{"b":2}` {
+		t.Fatalf("update body = %v", updateBody)
+	}
+	_, err = c.send(ctx, "u1", []byte(`{}`))
+	if err == nil || !strings.Contains(err.Error(), "230013") {
+		t.Fatalf("expected code error, got %v", err)
+	}
+}
+
+func TestClientRefreshesExpiredToken(t *testing.T) {
+	var tokens atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/internal") {
+			tokens.Add(1)
+			_, _ = w.Write([]byte(`{"code":0,"tenant_access_token":"tok","expire":7200}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"data":{"message_id":"m"}}`))
+	}))
+	defer srv.Close()
+	c := newClient(srv.URL, "a", "s", srv.Client())
+	now := time.Unix(1000, 0)
+	c.now = func() time.Time { return now }
+	_, _ = c.send(context.Background(), "u", []byte(`{}`))
+	now = now.Add(7200*time.Second - 6*time.Minute)
+	_, _ = c.send(context.Background(), "u", []byte(`{}`))
+	if tokens.Load() != 1 {
+		t.Fatalf("refreshed too early: %d", tokens.Load())
+	}
+	now = now.Add(2 * time.Minute)
+	_, _ = c.send(context.Background(), "u", []byte(`{}`))
+	if tokens.Load() != 2 {
+		t.Fatalf("not refreshed within 5 minutes of expiry: %d", tokens.Load())
+	}
+}
+
+func TestConfigValidate(t *testing.T) {
+	ok := Config{Tenant: "t", Provider: "lark", AppID: "a", AppSecret: "s", EncryptKey: "k", AppURL: "https://x/v1/app"}
+	ok.SetDefaults()
+	if ok.APIBase != "https://open.feishu.cn" || ok.PollSeconds != 3 {
+		t.Fatalf("defaults = %+v", ok)
+	}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	mut := func(f func(*Config)) error { c := ok; f(&c); return c.Validate() }
+	cases := map[string]func(*Config){
+		"tenant":   func(c *Config) { c.Tenant = "" },
+		"provider": func(c *Config) { c.Provider = "Lark!" },
+		"appid":    func(c *Config) { c.AppID = "" },
+		"secret":   func(c *Config) { c.AppSecret = "" },
+		"key":      func(c *Config) { c.EncryptKey = "" },
+		"apibase":  func(c *Config) { c.APIBase = "http://open.feishu.cn" },
+		"appurl":   func(c *Config) { c.AppURL = "http://x/app" },
+		"poll0":    func(c *Config) { c.PollSeconds = 0 },
+		"poll61":   func(c *Config) { c.PollSeconds = 61 },
+	}
+	for name, f := range cases {
+		if mut(f) == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+	if err := mut(func(c *Config) { c.APIBase = "http://127.0.0.1:8080"; c.AppURL = "http://localhost:3000/app" }); err != nil {
+		t.Errorf("loopback http rejected: %v", err)
+	}
+}

@@ -55,11 +55,28 @@ type ProjectReader interface {
 // Tag is one entry of the tenant's managed tag vocabulary. Tags only
 // classify and filter tasks: they never change a basis, flow, permission or
 // completion. Archived tags stay on the tasks that carry them but cannot be
-// newly attached.
+// newly attached. A built-in tag is part of every tenant's vocabulary without
+// being stored: it cannot be edited, renamed or archived.
 type Tag struct {
 	Tenant, ID, Name, Description string
 	Archived                      bool
+	BuiltIn                       bool `json:",omitempty"`
 	Version                       int64
+}
+
+// GoalTagID is the built-in tag that marks a task as a goal: the owner's
+// statement, never derived from the task tree. Its name is reserved.
+const (
+	GoalTagID   = "goal"
+	GoalTagName = "目标"
+)
+
+// BuiltInTag returns the built-in tag with this ID, if there is one.
+func BuiltInTag(tenant, id string) (Tag, bool) {
+	if id != GoalTagID {
+		return Tag{}, false
+	}
+	return Tag{Tenant: tenant, ID: GoalTagID, Name: GoalTagName, Description: "标为目标的任务出现在「目标」页", BuiltIn: true}, true
 }
 
 // TagEdit replaces the whole tag; an empty ID creates one.
@@ -71,7 +88,7 @@ type TagEdit struct {
 
 // Tag limits: names are unique in a tenant ignoring case.
 const (
-	MaxTags       = 200 // per tenant, archived included
+	MaxTags       = 200 // per tenant, archived included, built-in excluded
 	MaxTaskTags   = 10  // per task
 	MaxTagName    = 40  // characters
 	MaxTagDetails = 2000

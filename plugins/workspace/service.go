@@ -626,6 +626,11 @@ func (s *Service) tags(ctx context.Context, tenant string, current, add, remove 
 		if seen[id] || drop[id] {
 			continue
 		}
+		if _, ok := catalog.BuiltInTag(tenant, id); ok {
+			seen[id] = true
+			out = append(out, id)
+			continue
+		}
 		t, e := s.d.Catalog.GetTag(ctx, tenant, id)
 		if errors.Is(e, fault.ErrNotFound) || id == "" {
 			return nil, fault.Input("tag_unknown", "Tags")

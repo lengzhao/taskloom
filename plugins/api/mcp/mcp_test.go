@@ -438,11 +438,21 @@ func TestAgentSplitsATaskThroughMCP(t *testing.T) {
 	f.ok("start_work", map[string]string{"task_id": mine, "basis": f.ok("read_task", map[string]string{"task_id": mine})["basis"].(string)})
 }
 
+// An Agent states a goal by creating a task with the built-in tag.
+func TestAgentCreatesGoalThroughMCP(t *testing.T) {
+	f := setup(t)
+	out := f.ok("create_task", map[string]any{"title": "季度目标", "tags": []string{"目标"}})
+	id, _ := out["task_id"].(string)
+	if got := fmt.Sprint(f.ok("read_task", map[string]string{"task_id": id})["tags"]); got != "[目标]" {
+		t.Fatal("the goal tag was not carried", got)
+	}
+}
+
 // An Agent reads the tag vocabulary and tags the subtasks it splits by name.
 func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 	f := setup(t)
-	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "还没有标签") {
-		t.Fatal("empty vocabulary", text)
+	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "目标") {
+		t.Fatal("a new space lists the built-in goal tag", text)
 	}
 	var tag struct{ ID, Name, Description string }
 	f.ownerCall("POST", "/tags", map[string]string{"Name": "Security", "Description": "安全风险"}, &tag)

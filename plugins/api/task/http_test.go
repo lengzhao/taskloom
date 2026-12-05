@@ -193,7 +193,8 @@ func TestTagRoutes(t *testing.T) {
 	}
 	status, body = call("GET", "/tags", "", nil)
 	var tags []struct{ ID string }
-	if status != 200 || json.Unmarshal(body, &tags) != nil || len(tags) != 1 {
+	// The created tag and the built-in goal tag.
+	if status != 200 || json.Unmarshal(body, &tags) != nil || len(tags) != 2 {
 		t.Fatal("list tags", status, string(body))
 	}
 	status, body = call("POST", "/tasks", "create", map[string]any{"Title": "t", "Tags": []string{tag.ID}})
@@ -216,6 +217,10 @@ func TestTagRoutes(t *testing.T) {
 	if status != 200 || json.Unmarshal(body, &view) != nil || len(view.Task.Tags) != 0 {
 		t.Fatal("remove tag", status, string(body))
 	}
+	status, body = call("PATCH", "/tags/goal", "edit-goal", map[string]any{"Name": "x"})
+	if status != 409 || json.Unmarshal(body, &p) != nil || p.Code != "tag_builtin" {
+		t.Fatal("built-in tag edited", status, string(body))
+	}
 }
 
 // Recommended tags: a preview of the missing ones, then one import.
@@ -228,7 +233,7 @@ func TestRecommendedTagRoutes(t *testing.T) {
 	}
 	status, body = call("POST", "/tags/recommended", "import", nil)
 	var tags []struct{ Name string }
-	if status != 200 || json.Unmarshal(body, &tags) != nil || len(tags) != len(missing) {
+	if status != 200 || json.Unmarshal(body, &tags) != nil || len(tags) != len(missing)+1 {
 		t.Fatal("import answers the vocabulary", status, string(body))
 	}
 	if status, body = call("GET", "/tags/recommended", "", nil); status != 200 || string(body) != "[]\n" && string(body) != "[]" {

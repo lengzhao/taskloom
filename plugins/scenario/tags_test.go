@@ -65,7 +65,8 @@ func TestTagVocabulary(t *testing.T) {
 	}
 	for _, who := range []string{lead, f.agent} {
 		tags, e := c.Tags(f.ctx, who)
-		if e != nil || len(tags) != 2 {
+		// 安全, Debt and the built-in goal tag.
+		if e != nil || len(tags) != 3 {
 			t.Fatal("members and Agents read the vocabulary", len(tags), e)
 		}
 	}

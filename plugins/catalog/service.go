@@ -53,6 +53,9 @@ func (c *Config) Validate() error {
 		if seen[strings.ToLower(name)] {
 			return fmt.Errorf("recommendedTags: duplicate name %q", name)
 		}
+		if strings.EqualFold(name, api.GoalTagName) {
+			return fmt.Errorf("recommendedTags: name %q is reserved", name)
+		}
 		seen[strings.ToLower(name)] = true
 		c.RecommendedTags[i].Name = name
 	}
@@ -272,6 +275,8 @@ func (s *Service) Tags(ctx context.Context, token string) ([]api.Tag, error) {
 		if out, e = s.d.Store.ListTags(tx, p.Tenant); e != nil {
 			return e
 		}
+		goal, _ := api.BuiltInTag(p.Tenant, api.GoalTagID)
+		out = append(out, goal)
 		sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 		return nil
 	})
@@ -284,6 +289,10 @@ func (s *Service) Tag(ctx context.Context, token, id string) (api.Tag, error) {
 		p, e := s.actor(tx, token)
 		if e != nil {
 			return e
+		}
+		if t, ok := api.BuiltInTag(p.Tenant, id); ok {
+			out = t
+			return nil
 		}
 		out, e = s.d.Store.GetTag(tx, p.Tenant, id)
 		return e
@@ -309,6 +318,9 @@ func (s *Service) SaveTag(ctx context.Context, token, key string, in api.TagEdit
 		return nil
 	}}
 	b, e := command.Run(ctx, s.d.Commands, req, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
+		if _, ok := api.BuiltInTag(p.Tenant, in.ID); ok {
+			return nil, fault.Conflict("tag_builtin")
+		}
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
 			return nil, fault.Input(fault.CodeRequired, "Name")
@@ -333,6 +345,11 @@ func (s *Service) SaveTag(ctx context.Context, token, key string, in api.TagEdit
 		}
 		if in.ID != "" && old.ID == "" {
 			return nil, fault.ErrNotFound
+		}
+		// The built-in tag's name is reserved; a tag that already carries it
+		// (older data) may keep it while being edited or archived.
+		if strings.EqualFold(name, api.GoalTagName) && !strings.EqualFold(old.Name, name) {
+			return nil, fault.Conflict("tag_name_taken")
 		}
 		if old.Version != in.ExpectedVersion {
 			return nil, fault.Conflict(fault.CodeVersionChanged)

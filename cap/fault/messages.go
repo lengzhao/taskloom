@@ -57,6 +57,7 @@ var messages = map[string]string{
 	// Tags.
 	"tag_name_taken":     "已有同名标签（不区分大小写）",
 	"too_many_tags":      "空间的标签数量已达上限",
+	"tag_builtin":        "内置标签不能修改",
 	"tag_unknown":        "标签不存在",
 	"tag_archived":       "标签已归档，不能再加到任务上",
 	"too_many_task_tags": "一个任务的标签数量超过上限",

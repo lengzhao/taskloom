@@ -28,7 +28,7 @@ func TestRecommendedTags(t *testing.T) {
 	if e != nil || len(missing) != 7 {
 		t.Fatal("base recommends seven tags, readable by an Agent", names(missing), e)
 	}
-	if tags, _ := c.Tags(f.ctx, f.owner); len(tags) != 0 {
+	if tags, _ := c.Tags(f.ctx, f.owner); len(tags) != 1 || !tags[0].BuiltIn {
 		t.Fatal("recommended tags were written without an import", len(tags))
 	}
 	// The space already has 安全 (archived) and 文档 under another case.
@@ -59,7 +59,8 @@ func TestRecommendedTags(t *testing.T) {
 			archived++
 		}
 	}
-	if len(tags) != 8 || archived != 1 {
+	// Eight stored tags and the built-in goal tag.
+	if len(tags) != 9 || archived != 1 {
 		t.Fatal("archived recommendation came back or tags missing", len(tags), archived)
 	}
 	if ids, e = c.ImportRecommendedTags(f.ctx, f.owner, "again"); e != nil || len(ids) != 0 {
@@ -80,6 +81,7 @@ func TestRecommendedTagsConfig(t *testing.T) {
 	for name, list := range map[string][]any{
 		"duplicate": {map[string]any{"name": "a"}, map[string]any{"name": "A"}},
 		"empty":     {map[string]any{"name": " "}},
+		"reserved":  {map[string]any{"name": "目标"}},
 	} {
 		if _, e := setupErr(t, map[string]any{"catalog": map[string]any{"config": map[string]any{"recommendedTags": list}}}); e == nil {
 			t.Fatal(name, "recommendation list built")
@@ -99,7 +101,14 @@ func TestRecommendedTagsLimit(t *testing.T) {
 	if _, e := c.ImportRecommendedTags(f.ctx, f.owner, "over"); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("import past the limit", e)
 	}
-	if tags, _ := c.Tags(f.ctx, f.owner); len(tags) != catalog.MaxTags-1 {
+	// The stored tags plus the built-in one, which takes no slot.
+	if tags, _ := c.Tags(f.ctx, f.owner); len(tags) != catalog.MaxTags {
 		t.Fatal("a refused import left tags", len(tags))
+	}
+	if _, e := c.SaveTag(f.ctx, f.owner, "last-slot", catalog.TagEdit{Name: "last"}); e != nil {
+		t.Fatal("the built-in tag took a slot", e)
+	}
+	if _, e := c.SaveTag(f.ctx, f.owner, "past-limit", catalog.TagEdit{Name: "past"}); !errors.Is(e, fault.ErrConflict) {
+		t.Fatal("tag past the limit", e)
 	}
 }

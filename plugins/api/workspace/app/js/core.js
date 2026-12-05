@@ -118,7 +118,7 @@ let tags=[]; // the space's tag vocabulary, archived included
 let spaceInfo=null, projects=[], taskCache=[], inboxMap=new Map(), overview=new Map(), editingProject=null;
 // The member directory pages by subject; selectors here take the first page of 200.
 let people = null; // the member directory, read once per session
-async function directory() { return people ||= (await api('/people?limit=200')).Items }
+async function directory() { if (!people) { people = (await api('/people?limit=200')).Items; syncAgentNav() } return people }
 // who shows a member's display name; IDs missing from the active directory
 // (inactive members) or without a name show as the ID itself.
 function who(s) { const m = s && (people || []).find(m => m.Subject === s); return m && m.Name ? m.Name : s }

@@ -40,6 +40,10 @@ type QueryDeps struct {
 	// Participants tells askers whom a question may name; reviewed as the
 	// twelfth reader of this read-only aggregation, no write capability.
 	Participants az.ParticipantLister `json:"participants"`
+	// Agents names the caller's own Agents, so a list row can say which of
+	// them take part in it; the thirteenth reader, kept because the row is
+	// derived per viewer on read and nothing about it is stored.
+	Agents az.AgentLister `json:"agents"`
 }
 type Query struct{ d QueryDeps }
 
@@ -50,7 +54,7 @@ func init() {
 // NewQuery builds the read-only task view aggregation.
 func NewQuery(d QueryDeps) (*Query, error) {
 	{
-		if d.Commits == nil || d.Transactions == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Reviews == nil || d.Identity == nil || d.Authorization == nil || d.Questions == nil || d.Plan == nil || d.Participants == nil {
+		if d.Commits == nil || d.Transactions == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Reviews == nil || d.Identity == nil || d.Authorization == nil || d.Questions == nil || d.Plan == nil || d.Participants == nil || d.Agents == nil {
 			return nil, fault.ErrInput
 		}
 		return &Query{d}, nil
@@ -267,6 +271,13 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 		if e = s.d.Authorization.Check(tx, p, "tasks.list", p.Tenant); e != nil {
 			return e
 		}
+		// A person sees which of their own Agents take part in each row.
+		var agents []string
+		if p.Kind == "human" {
+			if agents, e = s.d.Agents.AgentsOf(tx, p.Tenant, p.ID); e != nil {
+				return e
+			}
+		}
 		blocked := []taskview.Summary{}
 		// add derives one row; it reports whether the row joined the page.
 		add := func(t task.Task) error {
@@ -283,6 +294,13 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 				return e
 			}
 			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
+			if len(agents) > 0 {
+				in, e := s.d.Participants.ListParticipants(tx, t.Tenant, t.ID)
+				if e != nil {
+					return e
+				}
+				row.Agents = takingPart(agents, in)
+			}
 			l, e := s.d.Plan.Parent(tx, t.Tenant, t.ID)
 			if e == nil {
 				row.ParentID = l.ParentID
@@ -350,6 +368,20 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 		return nil
 	})
 	return out, next, e
+}
+
+// takingPart keeps the agents found among a task's participants, in order.
+func takingPart(agents, participants []string) []string {
+	var out []string
+	for _, a := range agents {
+		for _, q := range participants {
+			if a == q {
+				out = append(out, a)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func waitsOn(p identity.Principal, t task.Task, v taskview.Snapshot) bool {

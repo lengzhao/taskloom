@@ -121,7 +121,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	q, e := viewplugin.NewQuery(viewplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Results: s, Reviews: s, Identity: id, Authorization: az, Questions: s, Plan: s, Participants: s})
+	q, e := viewplugin.NewQuery(viewplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Results: s, Reviews: s, Identity: id, Authorization: az, Questions: s, Plan: s, Participants: s, Agents: s})
 	if e != nil {
 		t.Fatal(e)
 	}

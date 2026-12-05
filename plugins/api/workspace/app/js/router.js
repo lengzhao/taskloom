@@ -1,7 +1,7 @@
 // ---------- Hash routes ----------
 // Addresses are plain hashes (#/inbox, #/task/<ID>, #/tasks?status=…); the
 // server serves one page and knows nothing about them.
-const ROUTE_NAMES = new Set(['inbox', 'owned', 'assigned', 'goals', 'projects', 'tasks', 'skills', 'settings', 'members']);
+const ROUTE_NAMES = new Set(['inbox', 'owned', 'assigned', 'agents', 'goals', 'projects', 'tasks', 'skills', 'settings', 'members']);
 const routes = new Map();
 let lastListHash = '#/inbox'; // where "back to the list" goes from a task
 let dispatchSeq = 0;

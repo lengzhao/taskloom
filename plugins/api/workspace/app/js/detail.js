@@ -657,7 +657,11 @@ function renderProps(ctx) {
     if (ex.ProgressAt && !ex.ProgressAt.startsWith('0001')) handler.append(el('div', '最近进展 ' + ago(ex.ProgressAt) + '（' + time(ex.ProgressAt) + '）', 'small muted'));
   }
   // A rejected result returns work to the executor; the owner may also hand it to someone else.
-  if (w.CanAssign && active && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected')) handler.append(h('details', null, el('summary', '转交处理（用户或 Agent）'), assignForm(ctx, '选择新的处理人')));
+  if (w.CanAssign && active && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected')) {
+    // The owner of the handling Agent may take its work over in one step.
+    if (myAgents().some(a => a.Subject === w.Assignee) && d.Task.Goal.trim()) handler.append(h('div', 'actions', button('我来接手', () => confirmThen('接手后由你处理并提交结果，' + who(w.Assignee) + ' 当前的执行随即失效。继续？', () => ctx.send('/assign', { Subject: viewer.Subject })))));
+    handler.append(h('details', null, el('summary', '转交处理（用户或 Agent）'), assignForm(ctx, '选择新的处理人')));
+  }
   side.append(handler);
 
   // Participants may be asked questions besides the owner; the snapshot lists them.

@@ -176,6 +176,18 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 				return nil
 			}
 		}
+		// A person acts for their own Agents: what a participant may do, on a
+		// task one of their active Agents may read. Execution stays with the
+		// handler, so a person takes the work over by reassigning it.
+		if op == "task.read" || op == "commit.append" || op == "file.upload" {
+			ok, e := s.viaAgent(ctx, p, t, false)
+			if e != nil {
+				return e
+			}
+			if ok {
+				return nil
+			}
+		}
 		return az.ErrForbidden
 	default:
 		return az.ErrForbidden
@@ -208,6 +220,52 @@ func (s *Service) mayReassign(ctx context.Context, p identity.Principal, t task.
 			return false, err
 		}
 		if err == nil && project.Owner == p.ID {
+			return true, nil
+		}
+	}
+	// The owner of the handling Agent may hand its work on, to themself too.
+	return s.viaAgent(ctx, p, t, true)
+}
+
+// viaAgent reports whether one of p's active Agents may read t (as a
+// participant or through the task's project) or, when handling is set, is its
+// current handler and still a participant. Only a person acts for Agents; an Agent gains
+// nothing from its owner, and a deactivated Agent grants nothing.
+func (s *Service) viaAgent(ctx context.Context, p identity.Principal, t task.Task, handling bool) (bool, error) {
+	if p.Kind != "human" {
+		return false, nil
+	}
+	agents, err := s.d.Store.AgentsOf(ctx, p.Tenant, p.ID)
+	if err != nil || len(agents) == 0 {
+		return false, err
+	}
+	var project *catalog.Project
+	if t.ProjectID != "" {
+		v, err := s.d.Projects.GetProject(ctx, p.Tenant, t.ProjectID)
+		if err != nil && !errors.Is(err, fault.ErrNotFound) {
+			return false, err
+		}
+		if err == nil {
+			project = &v
+		}
+	}
+	for _, a := range agents {
+		if handling {
+			assigned, err := s.d.Store.IsAssigned(ctx, p.Tenant, t.ID, a)
+			if err != nil {
+				return false, err
+			}
+			if !assigned {
+				continue
+			}
+		}
+		ok, err := s.d.Store.HasParticipant(ctx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: a})
+		if err != nil {
+			return false, err
+		}
+		// A handler hands work on only while still taking part, as for the
+		// Agent itself; reading also follows the task's project.
+		if ok || (!handling && project != nil && project.Includes(a)) {
 			return true, nil
 		}
 	}

@@ -44,6 +44,7 @@ func TestReadOnlyProvidersAreSufficient(t *testing.T) {
 
 func (relations) IsAssigned(context.Context, string, string, string) (bool, error) { return false, nil }
 func (relations) AssignedBy(context.Context, string, string) (string, error)       { return "", nil }
+func (relations) AgentsOf(context.Context, string, string) ([]string, error)       { return nil, nil }
 
 type fixedRelations struct {
 	role                  string
@@ -63,6 +64,7 @@ func (r fixedRelations) IsAssigned(context.Context, string, string, string) (boo
 func (r fixedRelations) AssignedBy(context.Context, string, string) (string, error) {
 	return r.assigner, nil
 }
+func (fixedRelations) AgentsOf(context.Context, string, string) ([]string, error) { return nil, nil }
 
 // Task writes run without a separate task.read check, so every principal
 // allowed a task write must also be allowed to read that task.
@@ -261,6 +263,87 @@ func TestIdentityRename(t *testing.T) {
 		err := check(c.store, c.p, c.target)
 		if (err == nil) != c.ok || (err != nil && !errors.Is(err, az.ErrForbidden)) {
 			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// agentWorld: "boss" owns the active Agent "bot"; "bot" may take part in the
+// task and may be its handler. Nobody else takes part.
+type agentWorld struct {
+	participant, assigned bool
+	agents                []string
+}
+
+func (agentWorld) GetMember(context.Context, string, string) (az.Member, error) {
+	return az.Member{Role: "member", Active: true}, nil
+}
+func (w agentWorld) HasParticipant(_ context.Context, p az.Participant) (bool, error) {
+	return p.Subject == "bot" && w.participant, nil
+}
+func (w agentWorld) IsAssigned(_ context.Context, _, _, subject string) (bool, error) {
+	return subject == "bot" && w.assigned, nil
+}
+func (agentWorld) AssignedBy(context.Context, string, string) (string, error) { return "", nil }
+func (w agentWorld) AgentsOf(_ context.Context, _, owner string) ([]string, error) {
+	if owner == "boss" {
+		return w.agents, nil
+	}
+	return nil, nil
+}
+
+type botProjects struct{}
+
+func (botProjects) GetProject(_ context.Context, tenant, id string) (catalog.Project, error) {
+	return catalog.Project{Tenant: tenant, ID: id, Owner: "lead", Members: []string{"bot"}}, nil
+}
+
+// A person acts for their own active Agents: what a participant may do on a
+// task the Agent may read, and handing on (or taking over) the work the Agent
+// handles. Managing and accepting stay with the task's owner.
+func TestOwnerActsForOwnAgents(t *testing.T) {
+	ctx := context.Background()
+	boss := identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}
+	participantOps := []string{"task.read", "commit.append", "file.upload"}
+	never := []string{"task.edit", "participant.set", "task.cancel", "task.restart", "task.plan", "task.split", "task.project", "task.owner", "task.tag", "result.review", "result.submit", "execution.open"}
+	check := func(w agentWorld, tasks task.Reader, p identity.Principal, op string) error {
+		s, e := access.New(access.Deps{Store: w, Tasks: tasks, Projects: botProjects{}, Skills: skillCaps{}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return s.Check(ctx, p, op, "task")
+	}
+	for _, c := range []struct {
+		name          string
+		w             agentWorld
+		tasks         task.Reader
+		reads, assign bool
+	}{
+		{"agent takes part", agentWorld{participant: true, agents: []string{"bot"}}, taskLookup{}, true, false},
+		{"agent handles", agentWorld{participant: true, assigned: true, agents: []string{"bot"}}, taskLookup{}, true, true},
+		{"agent reads through its project", agentWorld{agents: []string{"bot"}}, filedTask{}, true, false},
+		{"handler removed from the task", agentWorld{assigned: true, agents: []string{"bot"}}, filedTask{}, true, false},
+		{"agent outside the task", agentWorld{agents: []string{"bot"}}, taskLookup{}, false, false},
+		{"agent deactivated", agentWorld{participant: true, assigned: true}, taskLookup{}, false, false},
+	} {
+		for _, op := range participantOps {
+			if got := check(c.w, c.tasks, boss, op) == nil; got != c.reads {
+				t.Errorf("%s: %s = %v", c.name, op, got)
+			}
+		}
+		if got := check(c.w, c.tasks, boss, "execution.assign") == nil; got != c.assign {
+			t.Errorf("%s: execution.assign = %v", c.name, got)
+		}
+		for _, op := range never {
+			if e := check(c.w, c.tasks, boss, op); !errors.Is(e, az.ErrForbidden) {
+				t.Errorf("%s: %s allowed", c.name, op)
+			}
+		}
+	}
+	// Ownership is not inherited the other way, nor by other people or Agents.
+	w := agentWorld{participant: true, assigned: true, agents: []string{"bot"}}
+	for _, p := range []identity.Principal{{Tenant: "t", ID: "stranger", Kind: "human"}, {Tenant: "t", ID: "boss", Kind: "agent", CredentialID: "c"}} {
+		if e := check(w, taskLookup{}, p, "task.read"); !errors.Is(e, az.ErrForbidden) {
+			t.Errorf("%s/%s reads through someone else's Agent", p.ID, p.Kind)
 		}
 	}
 }

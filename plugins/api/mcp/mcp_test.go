@@ -705,7 +705,7 @@ func TestAgentFindsTasksThroughMCP(t *testing.T) {
 	if isErr || !strings.Contains(text, id) || !strings.Contains(text, `"step"`) || strings.Contains(text, "私有") {
 		t.Fatal("find", text)
 	}
-	if text, _ = f.tool("find_tasks", map[string]any{"query": "不存在"}); text != "没有找到标题或目标包含这些词的任务。" {
+	if text, _ = f.tool("find_tasks", map[string]any{"query": "不存在"}); text != "没有找到标题或期望结果包含这些词的任务。" {
 		t.Fatal("miss", text)
 	}
 }

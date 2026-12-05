@@ -62,7 +62,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
   const root = h('div', 'tl');
   const headSlot = h('div', 'tl-head');
   const search = el('input'); search.type = 'search'; search.value = f.q;
-  search.setAttribute('aria-label', '搜索任务'); search.placeholder = '搜索标题、目标或任务编号';
+  search.setAttribute('aria-label', '搜索任务'); search.placeholder = '搜索标题、期望结果或任务编号';
   const project = el('select'); project.setAttribute('aria-label', '筛选项目'); project.hidden = hideProject;
   const moreWrap = h('div', 'tl-more'), more = el('button', '更多筛选'); more.type = 'button';
   more.setAttribute('aria-haspopup', 'dialog'); more.setAttribute('aria-expanded', 'false');
@@ -235,10 +235,10 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const required = el('input'); required.type = 'checkbox'; required.checked = true; required.style.width = 'auto';
   const requiredLabel = el('label', ' 必需：完成后本任务才能提交结果'); requiredLabel.prepend(required);
   const status = el('p', '', 'form-error'); status.setAttribute('role', 'alert');
-  const form = h('form', null, field('标题', title), field('所属项目', project), field('目标（分配前必填）', goal),
+  const form = h('form', null, field('标题', title), field('所属项目', project), field('期望结果（分配前必填）', goal),
     field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance), field('处理人（可选）', assignee),
     h('div', null, el('span', '标签（可选）', 'small'), picker.node),
-    el('p', '可以先只写标题记下来，分配处理人前再补全目标；创建时就选处理人则目标必填。', 'muted small'),
+    el('p', '可以先只写标题记下来，分配处理人前再补全期望结果；创建时就选处理人则期望结果必填。', 'muted small'),
     status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
   const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
   dlg.node.classList.add('wide');
@@ -350,6 +350,6 @@ function assigneeOptions(select, members) {
 }
 // The server rejects assigning work without a goal; say so before sending.
 function checkCreate(v, goal) {
-  if (v.Assignee && !(v.Goal || '').trim()) { goal?.focus(); throw Error('创建时就分配处理人，需要先填写目标') }
+  if (v.Assignee && !(v.Goal || '').trim()) { goal?.focus(); throw Error('创建时就分配处理人，需要先填写期望结果') }
 }
 

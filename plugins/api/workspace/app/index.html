@@ -10,7 +10,7 @@
 <header id="topbar">
   <button id="nav-toggle" type="button" aria-label="展开或收起导航" hidden>☰</button>
   <a class="logo" href="#/inbox"><span class="mark" aria-hidden="true"></span><span class="logo-name">Taskloom</span></a>
-  <button id="search-trigger" type="button" aria-label="搜索任务、目标、项目" hidden><span>搜索任务、目标、项目…</span><kbd>⌘K</kbd></button>
+  <button id="search-trigger" type="button" aria-label="搜索任务、项目" hidden><span>搜索任务、项目…</span><kbd>⌘K</kbd></button>
   <div class="tools">
     <button id="bell" type="button" aria-label="通知：打开收件箱" title="收件箱" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></button>
     <div id="account-wrap">
@@ -59,7 +59,7 @@
  <p id="project-notice" role="status"></p>
  <form id="project-form">
   <label>项目名称<input id="project-name" required maxlength="200"></label>
-  <label>项目目标与说明<textarea id="project-description" maxlength="20000"></textarea></label>
+  <label>项目说明<textarea id="project-description" maxlength="20000"></textarea></label>
   <label>项目负责人<select id="project-owner" required></select></label>
   <fieldset id="project-members-box" style="border:1px solid var(--line);border-radius:var(--radius);padding:8px 12px"><legend class="small">项目成员（可读项目内全部任务并留言、提问；可以是用户或 Agent）</legend><div id="project-members"></div></fieldset>
   <div class="actions"><button class="primary">保存项目</button></div>

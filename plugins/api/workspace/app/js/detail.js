@@ -306,7 +306,7 @@ function memberSelect(members, placeholder) {
 function assignForm(ctx, text) {
   const members = ctx.candidates;
   if (!members.length) return el('p', '暂无可分配的用户或 Agent。请联系管理员登记并启用成员，然后刷新页面。', 'muted');
-  if (!ctx.d.Task.Goal.trim()) return el('p', '请先在「任务要求」中补充目标，再选择处理人。', 'muted');
+  if (!ctx.d.Task.Goal.trim()) return el('p', '请先在「任务要求」中补充期望结果，再选择处理人。', 'muted');
   const input = memberSelect(members, '请选择用户或 Agent');
   const f = h('form', null, field(text, input), h('div', 'actions', el('button', '分配', 'primary')));
   f.onsubmit = handle(() => ctx.send('/assign', { Subject: input.value }));
@@ -449,7 +449,7 @@ function folded(body) {
 function basisText(c) {
   let v;
   try { v = JSON.parse(c.Body) } catch { return c.Body }
-  return ['标题：' + (v.Title || ''), '目标：' + (v.Goal || '（空）'), '验收标准：' + (v.Criteria || '（空）')].join('\n');
+  return ['标题：' + (v.Title || ''), '期望结果：' + (v.Goal || '（空）'), '验收标准：' + (v.Criteria || '（空）')].join('\n');
 }
 
 // ownerText turns a task.owner body into words.
@@ -565,7 +565,7 @@ function renderBasisView(container, view, { editable = false, onDone } = {}) {
   // The basis can change while work runs: a claim or result on the old basis must be redone.
   if (editable && d.CanEdit && active) {
     const f = el('form');
-    for (const [name, text] of [['Title', '标题'], ['Goal', '目标'], ['Criteria', '验收标准']]) {
+    for (const [name, text] of [['Title', '标题'], ['Goal', '期望结果'], ['Criteria', '验收标准']]) {
       const input = name === 'Title' ? el('input') : el('textarea');
       input.name = name;
       input.value = d.Task[name];
@@ -685,7 +685,7 @@ function renderProps(ctx) {
   const p = projects.find(p => p.ID === d.Task.ProjectID);
   const project = prop('项目', el('div', p?.Name || '未归属', 'dt-prop-value'));
   if (d.CanEdit) {
-    const select = el('select'); select.setAttribute('aria-label', '目标项目'); projectOptions(select, false, d.Task.ProjectID); select.value = d.Task.ProjectID || '';
+    const select = el('select'); select.setAttribute('aria-label', '移到哪个项目'); projectOptions(select, false, d.Task.ProjectID); select.value = d.Task.ProjectID || '';
     project.append(h('details', null, el('summary', '移动到其他项目'),
       h('div', 'actions', select, button('移动', async () => { await settle(await api(path + '/project', 'POST', { ProjectID: select.value }), d.Task.ID) }))));
   }

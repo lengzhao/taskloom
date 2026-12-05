@@ -51,7 +51,7 @@ func TestDerivationTable(t *testing.T) {
 		{"approved: required subtask before question", facts{mode: capflow.AcceptanceManual, result: true, verdict: acceptance.KindApproved, child: "required", question: true}, capflow.PhaseActive, capflow.StepAccepting, "等待必需子任务完成", true},
 		{"optional subtask does not wait", facts{mode: capflow.AcceptanceNone, result: true, child: "optional", question: true}, capflow.PhaseActive, capflow.StepExecuting, "等待被提问人回答问题", false},
 		{"completed required subtask leaves the question", facts{mode: capflow.AcceptanceNone, result: true, child: "required", childOK: true, question: true}, capflow.PhaseActive, capflow.StepExecuting, "等待被提问人回答问题", false},
-		{"ready ignores subtasks", facts{mode: capflow.AcceptanceManual, noGoal: true, child: "required"}, capflow.PhaseActive, capflow.StepReady, "请补充任务目标", false},
+		{"ready ignores subtasks", facts{mode: capflow.AcceptanceManual, noGoal: true, child: "required"}, capflow.PhaseActive, capflow.StepReady, "请补充期望结果", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := open(t)

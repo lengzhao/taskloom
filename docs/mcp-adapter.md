@@ -22,9 +22,9 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | 工具 | 对应命令 | 说明 |
 | --- | --- | --- |
 | inbox | taskview.List（mine，每页 50） | 等我处理的任务，每行带 step 与 waiting（如“验收未通过，等待重新提交”）；还有下一页时返回 `{tasks, next_cursor}`，用 cursor 续读；不含阻塞任务（Agent 只看到现在能做的事，阻塞任务用 read_task 查看，其中 `waiting_on_subtasks` 为 true） |
-| find_tasks | taskview.List（query，每页 50） | 按关键词在可读任务中查找：每个词都须出现在标题或目标中（不区分大小写），含已完成和已取消的任务；每行 task_id、title、step、waiting、next_actor、updated_at；分页同 inbox |
+| find_tasks | taskview.List（query，每页 50） | 按关键词在可读任务中查找：每个词都须出现在标题或期望结果中（不区分大小写），含已完成和已取消的任务；每行 task_id、title、step、waiting、next_actor、updated_at；分页同 inbox |
 | read_result | taskview.ReadResult | 传 task_id、result_id，按需完整读取正文；每页最多 2000 个 Unicode 字符（单页输出低于 8KB，宿主不必截断），返回 next_cursor 时原样作为 cursor 续读。旧结果同样可读，每页重新校验任务读权限；文件与 read_task 一样带文件名，另含链接 |
-| read_task | taskview.Read（默认最新页，可按游标翻页）+ file.Queries.List | 你是谁（you）、目标、标准、标签名称（tags）、状态、等谁、can/blocked 原因、待答问题（for_you 标出问你的）、已在任务中的其他参与者（participants）、当前结果的稳定 `result_id`、最多 512 字符正文预览（`truncated` 标示未读完）、最近进展时间、可读的父任务与子任务、最近 20 条时间线（每条带 id、文件名与链接；result 只列 result_id，不重复正文）及 basis；每条带字符串 `sequence`。更早的记录存在时返回 `earlier_before`，作为 `before` 传入向前翻页；用 `after=<已读 sequence>` 读取其后最早的 20 条，`after="0"` 从头开始。返回 `next_after` 时继续作为 after 读取，直到不再返回；无新记录时 timeline 为空，当前快照及 basis 仍返回。before/after 互斥且游标必须是整数形式的字符串 |
+| read_task | taskview.Read（默认最新页，可按游标翻页）+ file.Queries.List | 你是谁（you）、期望结果（goal）、标准、标签名称（tags）、状态、等谁、can/blocked 原因、待答问题（for_you 标出问你的）、已在任务中的其他参与者（participants）、当前结果的稳定 `result_id`、最多 512 字符正文预览（`truncated` 标示未读完）、最近进展时间、可读的父任务与子任务、最近 20 条时间线（每条带 id、文件名与链接；result 只列 result_id，不重复正文）及 basis；每条带字符串 `sequence`。更早的记录存在时返回 `earlier_before`，作为 `before` 传入向前翻页；用 `after=<已读 sequence>` 读取其后最早的 20 条，`after="0"` 从头开始。返回 `next_after` 时继续作为 after 读取，直到不再返回；无新记录时 timeline 为空，当前快照及 basis 仍返回。before/after 互斥且游标必须是整数形式的字符串 |
 | start_work | execution.Commands.Open | 认领执行 |
 | post_message | workspace.Comment | 留言：进度、回复人的引导，可带 files（file_id 字符串数组）与 links（`{url, title}` 对象数组）；记录最近进展，不算交付 |
 | list_people | workspace.People | 空间内有效成员（subject、name、kind），可按 ID 或昵称片段与 kind 过滤，按 subject 分页（next/after，每页 50）；供 ask 的 `to` 与 create_task 的 owner/assignee 选人 |

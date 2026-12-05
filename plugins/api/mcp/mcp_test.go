@@ -451,7 +451,7 @@ func TestAgentCreatesGoalThroughMCP(t *testing.T) {
 // An Agent reads the tag vocabulary and tags the subtasks it splits by name.
 func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 	f := setup(t)
-	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "目标") {
+	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "目标") || !strings.Contains(text, "还没有其他标签") {
 		t.Fatal("a new space lists the built-in goal tag", text)
 	}
 	var tag struct{ ID, Name, Description string }
@@ -462,7 +462,7 @@ func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 	}
 	f.ownerCall("POST", "/tags", map[string]string{"Name": "旧分类"}, &old)
 	f.ownerCall("PATCH", "/tags/"+old.ID, map[string]any{"Name": old.Name, "Archived": true, "ExpectedVersion": old.Version}, nil)
-	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "Security") || strings.Contains(text, "旧分类") {
+	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "Security") || strings.Contains(text, "旧分类") || strings.Contains(text, "还没有其他标签") {
 		t.Fatal("list_tags lists active tags only", text)
 	}
 	var created struct{ Task struct{ ID string } }

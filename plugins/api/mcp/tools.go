@@ -421,10 +421,17 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return "", err
 		}
 		out := []map[string]string{}
+		ordinary := 0
 		for _, t := range tags {
 			if !t.Archived {
 				out = append(out, map[string]string{"name": t.Name, "description": t.Description})
+				if !t.BuiltIn {
+					ordinary++
+				}
 			}
+		}
+		if ordinary == 0 {
+			return pretty(out) + "\n空间还没有其他标签：可以用 ask 请管理员在空间设置中导入推荐标签。", nil
 		}
 		return pretty(out), nil
 	case "reassign":
@@ -772,7 +779,8 @@ func (m *Module) tagIDs(ctx context.Context, c call, args arguments) ([]string, 
 		}
 		found := ""
 		for _, t := range vocabulary {
-			if strings.EqualFold(t.Name, strings.TrimSpace(name)) {
+			// The built-in tag wins over an older stored tag of the same name.
+			if strings.EqualFold(t.Name, strings.TrimSpace(name)) && (found == "" || t.BuiltIn) {
 				found = t.ID
 			}
 		}

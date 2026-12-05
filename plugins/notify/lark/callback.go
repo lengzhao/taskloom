@@ -68,28 +68,28 @@ type callback struct {
 // serveCallback verifies and decrypts the request, then acts as the person who
 // clicked. Once the signature holds it always answers 200 with a toast.
 func (n *Notifier) serveCallback(w http.ResponseWriter, r *http.Request) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxCallbackBody+1))
-	if err != nil || len(raw) > maxCallbackBody {
+	raw, readErr := io.ReadAll(io.LimitReader(r.Body, maxCallbackBody+1))
+	if readErr != nil || len(raw) > maxCallbackBody {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	var envelope struct {
-		Encrypt string `json:"encrypt"`
+	// Feishu may send the url_verification check unsigned while the callback
+	// URL is being registered, so an unsigned request is still decrypted with
+	// our Encrypt Key and answered only if it is exactly that check: echoing
+	// the challenge writes and grants nothing. A request carrying a signature,
+	// and every card action, must pass verify first.
+	signature := r.Header.Get("X-Lark-Signature")
+	var verifyErr error
+	if signature != "" {
+		verifyErr = verify(r.Header.Get("X-Lark-Request-Timestamp"), r.Header.Get("X-Lark-Request-Nonce"),
+			n.c.EncryptKey, raw, signature, time.Now())
 	}
-	err = verify(r.Header.Get("X-Lark-Request-Timestamp"), r.Header.Get("X-Lark-Request-Nonce"),
-		n.c.EncryptKey, raw, r.Header.Get("X-Lark-Signature"), time.Now())
-	var plain []byte
-	if err == nil {
-		err = json.Unmarshal(raw, &envelope)
+	if verifyErr != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
 	}
-	if err == nil {
-		plain, err = decrypt(n.c.EncryptKey, envelope.Encrypt)
-	}
-	var cb callback
-	if err == nil {
-		err = json.Unmarshal(plain, &cb)
-	}
-	if err != nil {
+	cb, err := n.open(raw)
+	if err != nil || (signature == "" && cb.Type != "url_verification") {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -104,6 +104,22 @@ func (n *Notifier) serveCallback(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(w, map[string]any{})
 	}
+}
+
+// open decrypts the {"encrypt": ...} envelope into the callback.
+func (n *Notifier) open(raw []byte) (callback, error) {
+	var cb callback
+	var envelope struct {
+		Encrypt string `json:"encrypt"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return cb, err
+	}
+	plain, err := decrypt(n.c.EncryptKey, envelope.Encrypt)
+	if err != nil {
+		return cb, err
+	}
+	return cb, json.Unmarshal(plain, &cb)
 }
 
 // act checks the clicker is the card's recipient and runs the button's

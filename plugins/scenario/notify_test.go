@@ -660,6 +660,31 @@ func TestCallbackRequiresTextForAnswerAndReject(t *testing.T) {
 	}
 }
 
+func TestCallbackUnsignedCardActionRefused(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	f.sync(t)
+	id := f.submitted(t, u1, "unsigned")
+	f.sync(t)
+	card := f.lastCard(t, "u1")
+	count := f.commitCount(t, id)
+	w := f.larkPost(t, map[string]any{
+		"schema": "2.0",
+		"header": map[string]any{"event_id": "ev-unsigned", "event_type": "card.action.trigger"},
+		"event": map[string]any{
+			"operator": map[string]any{"user_id": "u1"},
+			"action":   map[string]any{"value": buttons(t, card.Content)["approve"]},
+			"context":  map[string]any{"open_message_id": card.ID},
+		},
+	}, func(string, string, []byte) string { return "" })
+	if w.Code != http.StatusUnauthorized || w.Body.Len() != 0 {
+		t.Fatal("unsigned card action accepted", w.Code, w.Body.String())
+	}
+	if f.commitCount(t, id) != count {
+		t.Fatal("unsigned card action wrote")
+	}
+}
+
 func TestCallbackSignatureAndChallenge(t *testing.T) {
 	f := setupNotify(t)
 	challenge := map[string]any{"type": "url_verification", "challenge": "c-123", "token": "v"}
@@ -671,6 +696,12 @@ func TestCallbackSignatureAndChallenge(t *testing.T) {
 	var out map[string]string
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["challenge"] != "c-123" {
 		t.Fatal("challenge", w.Code, w.Body.String())
+	}
+	unsigned := func(string, string, []byte) string { return "" }
+	w = f.larkPost(t, challenge, unsigned)
+	out = nil
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["challenge"] != "c-123" {
+		t.Fatal("unsigned challenge", w.Code, w.Body.String())
 	}
 	w = f.larkPost(t, map[string]any{"schema": "2.0", "header": map[string]any{"event_id": "e", "event_type": "im.message.receive_v1"}}, nil)
 	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {

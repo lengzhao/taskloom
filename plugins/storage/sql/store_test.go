@@ -10,6 +10,7 @@ import (
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	store "github.com/lengzhao/taskloom/plugins/storage/sql"
@@ -241,5 +242,61 @@ func TestAgentsOfListsOnlyActiveOwnedAgents(t *testing.T) {
 	}
 	if got, err = s.AgentsOf(ctx, "t", ""); err != nil || len(got) != 0 {
 		t.Fatalf("agents of nobody = %v, %v", got, err)
+	}
+}
+
+func TestNotifyDeliveriesAndCursor(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "store.db"))
+	ctx := context.Background()
+	do := func(fn func(context.Context) error) error { return s.Do(ctx, fn) }
+	for _, d := range []notify.Delivery{
+		{Tenant: "t", Subject: "u2", TaskID: "a", Role: "owner", MessageID: "m1"},
+		{Tenant: "t", Subject: "u1", TaskID: "a", Role: "assignee"},
+		{Tenant: "t", Subject: "u1", TaskID: "b", Role: "owner"},
+		{Tenant: "x", Subject: "u1", TaskID: "z", Role: "owner"},
+	} {
+		if err := do(func(tx context.Context) error { return s.SaveDelivery(tx, d) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.TaskDeliveries(ctx, "t", "a")
+	if err != nil || len(got) != 2 || got[0].Subject != "u1" || got[1].Subject != "u2" {
+		t.Fatalf("TaskDeliveries = %v, %v", got, err)
+	}
+	if err = do(func(tx context.Context) error {
+		return s.SaveDelivery(tx, notify.Delivery{Tenant: "t", Subject: "u1", TaskID: "a", Role: "owner", MessageID: "m2"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Delivery(ctx, "t", "u1", "a")
+	if err != nil || d.Role != "owner" || d.MessageID != "m2" {
+		t.Fatalf("Delivery = %v, %v", d, err)
+	}
+	if tasks, err := s.DeliveryTasks(ctx, "t"); err != nil || len(tasks) != 2 || tasks[0] != "a" || tasks[1] != "b" {
+		t.Fatalf("DeliveryTasks = %v, %v", tasks, err)
+	}
+	if err = do(func(tx context.Context) error { return s.DeleteDelivery(tx, "t", "u1", "a") }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Delivery(ctx, "t", "u1", "a"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("deleted Delivery err = %v", err)
+	}
+	if _, err = s.Delivery(ctx, "t", "u1", "z"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("other tenant's task visible: %v", err)
+	}
+	if seq, ok, err := s.NotifyCursor(ctx, "t"); err != nil || ok || seq != 0 {
+		t.Fatalf("fresh cursor = %d %v %v", seq, ok, err)
+	}
+	if err = do(func(tx context.Context) error { return s.SetNotifyCursor(tx, "t", 41) }); err != nil {
+		t.Fatal(err)
+	}
+	if err = do(func(tx context.Context) error { return s.SetNotifyCursor(tx, "t", 42) }); err != nil {
+		t.Fatal(err)
+	}
+	if seq, ok, err := s.NotifyCursor(ctx, "t"); err != nil || !ok || seq != 42 {
+		t.Fatalf("cursor = %d %v %v", seq, ok, err)
+	}
+	if _, ok, _ := s.NotifyCursor(ctx, "x"); ok {
+		t.Fatal("cursor leaked across tenants")
 	}
 }

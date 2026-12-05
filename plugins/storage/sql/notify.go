@@ -18,6 +18,7 @@ type notifyDeliveryRow struct {
 	Subject   string `gorm:"size:128"`
 	TaskID    string `gorm:"size:128;index"`
 	Role      string
+	Object    string
 	MessageID string
 }
 type notifyCursorRow struct {
@@ -26,7 +27,7 @@ type notifyCursorRow struct {
 }
 
 func toDelivery(r notifyDeliveryRow) notify.Delivery {
-	return notify.Delivery{Tenant: r.Tenant, Subject: r.Subject, TaskID: r.TaskID, Role: r.Role, MessageID: r.MessageID}
+	return notify.Delivery{Tenant: r.Tenant, Subject: r.Subject, TaskID: r.TaskID, Role: r.Role, Object: r.Object, MessageID: r.MessageID}
 }
 
 func (s *Store) Delivery(ctx context.Context, tenant, subject, taskID string) (notify.Delivery, error) {
@@ -58,7 +59,7 @@ func (s *Store) SaveDelivery(ctx context.Context, d notify.Delivery) error {
 	return s.Do(ctx, func(tx context.Context) error {
 		return s.use(tx, true, func(db *gorm.DB) error {
 			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyDeliveryRow{
-				Key: key(d.Tenant, d.Subject, d.TaskID), Tenant: d.Tenant, Subject: d.Subject, TaskID: d.TaskID, Role: d.Role, MessageID: d.MessageID}).Error
+				Key: key(d.Tenant, d.Subject, d.TaskID), Tenant: d.Tenant, Subject: d.Subject, TaskID: d.TaskID, Role: d.Role, Object: d.Object, MessageID: d.MessageID}).Error
 		})
 	})
 }

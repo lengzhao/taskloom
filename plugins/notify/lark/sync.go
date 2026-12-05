@@ -104,7 +104,14 @@ func (n *Notifier) baseline(ctx context.Context, from int64) error {
 			if !errors.Is(err, fault.ErrNotFound) {
 				return err
 			}
-			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: string(role)}); err != nil {
+			w, err := n.objectOf(ctx, subject, id, role)
+			if err != nil {
+				return err
+			}
+			if !w.waiting {
+				continue
+			}
+			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: string(role), Object: w.object}); err != nil {
 				return err
 			}
 		}
@@ -176,18 +183,18 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		if !n.isLark(subject) {
 			continue
 		}
-		role, waiting, err := n.waitingRole(ctx, subject, taskID)
+		w, err := n.waitingFor(ctx, subject, taskID)
 		if err != nil {
 			return err
 		}
 		d, has := had[subject]
 		switch {
-		case waiting && has && d.Role == string(role):
-		case waiting:
+		case w.waiting && has && w.same(d):
+		case w.waiting:
 			if has && d.MessageID != "" {
 				n.expire(ctx, d.MessageID, title, link, noteMoved)
 			}
-			if err = n.push(ctx, subject, taskID, role); err != nil {
+			if err = n.push(ctx, subject, taskID, w); err != nil {
 				return err
 			}
 		case has:
@@ -207,16 +214,23 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 // known but not pushed, and never retried. Once a send was attempted the
 // record is saved even if ctx was cancelled: delivery is then uncertain, and
 // a missed card beats a duplicate one.
-func (n *Notifier) push(ctx context.Context, subject, taskID string, role taskview.Actor) error {
-	rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: taskID, Role: string(role)}
-	view, err := n.read(ctx, subject, taskID)
-	if err != nil && !refused(err) {
-		return err
+func (n *Notifier) push(ctx context.Context, subject, taskID string, w wait) error {
+	rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: taskID, Role: string(w.role), Object: w.object}
+	view := w.view
+	if view == nil {
+		v, err := n.read(ctx, subject, taskID)
+		if err != nil && !refused(err) {
+			return err
+		}
+		if err != nil {
+			return n.d.Store.SaveDelivery(ctx, rec)
+		}
+		view = &v
 	}
-	if err != nil || lastAuthoredBy(view, subject) {
+	if lastAuthoredBy(*view, subject) {
 		return n.d.Store.SaveDelivery(ctx, rec)
 	}
-	body := renderCard(n.cardFor(ctx, view, subject, role))
+	body := renderCard(n.cardFor(ctx, *view, subject, w.role))
 	if body == nil {
 		return n.d.Store.SaveDelivery(ctx, rec)
 	}
@@ -244,16 +258,11 @@ func (n *Notifier) cardFor(ctx context.Context, v taskview.View, subject string,
 	in := cardInput{TaskID: v.Task.ID, Title: v.Task.Title, Role: string(role), Link: n.link(v.Task.ID), Summary: v.Task.Goal}
 	switch role {
 	case taskview.ActorAddressee:
-		for _, q := range v.Questions {
-			if q.Addressee == subject {
-				in.QuestionID, in.Summary = q.ID, q.Body
-				break
-			}
+		if q := questionFor(v, subject); q != nil {
+			in.QuestionID, in.Summary = q.ID, q.Body
 		}
 	case taskview.ActorReviewer:
-		if v.Result != nil {
-			in.ResultID = v.Result.CommitID
-		}
+		in.ResultID = resultOf(v)
 		if v.ResultCommit != nil {
 			in.Summary = v.ResultCommit.Body
 		}
@@ -301,6 +310,68 @@ func (n *Notifier) read(ctx context.Context, subject, taskID string) (taskview.V
 // that must stop the batch.
 func refused(err error) bool {
 	return errors.Is(err, az.ErrForbidden) || errors.Is(err, identity.ErrUnauthenticated) || errors.Is(err, fault.ErrNotFound)
+}
+
+// wait is what a task waits on one person for: the role, and the object that
+// role acts on, read from their own view (see notify.Delivery). view is that
+// view when it was read (addressee and reviewer), for the card to reuse.
+type wait struct {
+	waiting bool
+	role    taskview.Actor
+	object  string
+	view    *taskview.View
+}
+
+// same says the record already covers this waiting: same role, same object.
+func (w wait) same(d notify.Delivery) bool { return d.Role == string(w.role) && d.Object == w.object }
+
+// waitingFor judges whether and for what the task waits on the person now.
+func (n *Notifier) waitingFor(ctx context.Context, subject, taskID string) (wait, error) {
+	role, waiting, err := n.waitingRole(ctx, subject, taskID)
+	if err != nil || !waiting {
+		return wait{}, err
+	}
+	return n.objectOf(ctx, subject, taskID, role)
+}
+
+// objectOf reads, for the roles that act on one object, which object that is
+// in the person's own view; a refused read means not waiting.
+func (n *Notifier) objectOf(ctx context.Context, subject, taskID string, role taskview.Actor) (wait, error) {
+	w := wait{waiting: true, role: role}
+	if role != taskview.ActorAddressee && role != taskview.ActorReviewer {
+		return w, nil
+	}
+	v, err := n.read(ctx, subject, taskID)
+	if err != nil {
+		return wait{}, notRefused(err)
+	}
+	w.view = &v
+	if role == taskview.ActorAddressee {
+		if q := questionFor(v, subject); q != nil {
+			w.object = q.ID
+		}
+	} else {
+		w.object = resultOf(v)
+	}
+	return w, nil
+}
+
+// questionFor is the first open question addressed to the person.
+func questionFor(v taskview.View, subject string) *taskview.OpenQuestion {
+	for i := range v.Questions {
+		if v.Questions[i].Addressee == subject {
+			return &v.Questions[i]
+		}
+	}
+	return nil
+}
+
+// resultOf is the commit ID of the result under review, "" when none.
+func resultOf(v taskview.View) string {
+	if v.Result == nil {
+		return ""
+	}
+	return v.Result.CommitID
 }
 
 // waitingRole is the role the task waits on the person in, judged by their own

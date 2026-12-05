@@ -177,6 +177,7 @@ func TestNotifyFirstRunOnlyBaselines(t *testing.T) {
 	u1 := f.larkUser(t, "lark:u1")
 	id := f.newTask(t, f.owner, "first")
 	f.assign(t, f.owner, "to-u1", id, "lark:u1")
+	reviewed := f.submitted(t, u1, "first-review")
 	if _, ok := f.cursor(t); ok {
 		t.Fatal("cursor before the first run")
 	}
@@ -191,6 +192,9 @@ func TestNotifyFirstRunOnlyBaselines(t *testing.T) {
 	d, e := f.store.Delivery(f.ctx, "t", "lark:u1", id)
 	if e != nil || d.Role != "assignee" || d.MessageID != "" {
 		t.Fatal("baseline not recorded as known", d, e)
+	}
+	if d, e = f.store.Delivery(f.ctx, "t", "lark:u1", reviewed); e != nil || d.Role != "reviewer" || d.Object != f.lastCommit(t, reviewed).ID || d.MessageID != "" {
+		t.Fatal("baseline reviewer object", d, e)
 	}
 	// A later change that keeps them waiting in the same role pushes nothing.
 	if e = f.comment(u1, "chat", id); e != nil {
@@ -706,5 +710,80 @@ func TestCallbackSignatureAndChallenge(t *testing.T) {
 	w = f.larkPost(t, map[string]any{"schema": "2.0", "header": map[string]any{"event_id": "e", "event_type": "im.message.receive_v1"}}, nil)
 	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {
 		t.Fatal("other event", w.Code, w.Body.String())
+	}
+}
+
+// A replaced result or a second question keeps the person in the same role
+// but changes what the card acts on: the old card turns static and a new one
+// carries the new object.
+func TestNotifyRefreshesCardWhenObjectChanges(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	f.larkUser(t, "lark:u2")
+	f.sync(t) // baseline
+
+	id := f.newTask(t, u1, "replace")
+	f.assign(t, u1, "replace-agent", id, "agent")
+	s, e := f.ex.Open(f.ctx, f.agent, "replace-open", execution.Open{TaskID: id, BasisVersion: 1})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.results.Submit(f.ctx, f.agent, "replace-a", delivery.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: "result A"}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	first := f.lastCard(t, "u1")
+	if !strings.Contains(first.Content, "result A") {
+		t.Fatal("reviewer card A", first)
+	}
+	b, e := f.results.Submit(f.ctx, f.agent, "replace-b", delivery.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: "result B"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	second := f.lastCard(t, "u1")
+	if second.ID == first.ID || !strings.Contains(second.Content, "result B") {
+		t.Fatal("no new reviewer card for result B", f.lark.sends())
+	}
+	if got := buttons(t, second.Content)["approve"]["c"]; got != b.Result.CommitID {
+		t.Fatal("approve button does not carry B", got, b.Result.CommitID)
+	}
+	if up := f.lark.updates(first.ID); len(up) != 1 || !strings.Contains(up[0], "已变化") || strings.Contains(up[0], "callback") {
+		t.Fatal("card for A not static", up)
+	}
+	if d, _ := f.store.Delivery(f.ctx, "t", "lark:u1", id); d.Role != "reviewer" || d.Object != b.Result.CommitID || d.MessageID != second.ID {
+		t.Fatal("delivery not moved to B", d)
+	}
+
+	// An answer and a follow-up question land inside one poll window: the
+	// person still waits as addressee, now on the second question.
+	asked := f.newTask(t, u1, "two-questions")
+	f.assign(t, u1, "two-agent", asked, "agent")
+	s, e = f.ex.Open(f.ctx, f.agent, "two-open", execution.Open{TaskID: asked, BasisVersion: 1})
+	if e != nil {
+		t.Fatal(e)
+	}
+	ask := func(key, body string) {
+		if _, e := f.questions().Ask(f.ctx, f.agent, key, question.Ask{TaskID: asked, RoundID: s.Position.RoundID, Body: body, Addressee: "lark:u2"}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	ask("two-ask-1", "第一个问题")
+	f.sync(t)
+	q1 := f.lastCard(t, "u2")
+	if !strings.Contains(q1.Content, "第一个问题") {
+		t.Fatal("first question card", q1)
+	}
+	if got := f.click(t, "ev-q1", "u2", q1.ID, buttons(t, q1.Content)["answer_submit"], map[string]any{"answer": "一"}); got.Type != "success" {
+		t.Fatal("answer", got)
+	}
+	ask("two-ask-2", "第二个问题")
+	f.sync(t)
+	q2 := f.lastCard(t, "u2")
+	if q2.ID == q1.ID || !strings.Contains(q2.Content, "第二个问题") {
+		t.Fatal("no card for the second question", f.lark.sends())
+	}
+	if up := f.lark.updates(q1.ID); len(up) != 1 || !strings.Contains(up[0], "已变化") {
+		t.Fatal("first question card not static", up)
 	}
 }

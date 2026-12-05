@@ -263,12 +263,12 @@ func TestNotifyDeliveriesAndCursor(t *testing.T) {
 		t.Fatalf("TaskDeliveries = %v, %v", got, err)
 	}
 	if err = s.Do(ctx, func(tx context.Context) error {
-		return s.SaveDelivery(tx, notify.Delivery{Tenant: "t", Subject: "u1", TaskID: "a", Role: "owner", MessageID: "m2"})
+		return s.SaveDelivery(tx, notify.Delivery{Tenant: "t", Subject: "u1", TaskID: "a", Role: "reviewer", Object: "c7", MessageID: "m2"})
 	}); err != nil {
 		t.Fatal(err)
 	}
 	d, err := s.Delivery(ctx, "t", "u1", "a")
-	if err != nil || d.Role != "owner" || d.MessageID != "m2" {
+	if err != nil || d.Role != "reviewer" || d.Object != "c7" || d.MessageID != "m2" {
 		t.Fatalf("Delivery = %v, %v", d, err)
 	}
 	if tasks, err := s.DeliveryTasks(ctx, "t"); err != nil || len(tasks) != 2 || tasks[0] != "a" || tasks[1] != "b" {

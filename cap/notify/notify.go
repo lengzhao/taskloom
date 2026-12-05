@@ -6,9 +6,11 @@ package notify
 import "context"
 
 // Delivery is what was pushed to one person about one task: the role they
-// were waited on as, and the chat message carrying it ("" when known but not
-// pushed: a baseline, their own action, or a failed send).
-type Delivery struct{ Tenant, Subject, TaskID, Role, MessageID string }
+// were waited on as, the object that role acts on (the question ID for an
+// addressee, the result commit ID for a reviewer, "" otherwise), and the chat
+// message carrying it ("" when known but not pushed: a baseline, their own
+// action, or a failed send). A new object in the same role is a new waiting.
+type Delivery struct{ Tenant, Subject, TaskID, Role, Object, MessageID string }
 
 type Store interface {
 	Delivery(ctx context.Context, tenant, subject, taskID string) (Delivery, error) // fault.ErrNotFound

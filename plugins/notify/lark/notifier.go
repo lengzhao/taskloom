@@ -1,0 +1,139 @@
+package lark
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/lengzhao/pluginkit"
+	"github.com/lengzhao/taskloom/cap/acceptance"
+	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/execution"
+	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/record"
+	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskview"
+)
+
+// maxBackoff bounds the poll interval after failed syncs.
+const maxBackoff = 60 * time.Second
+
+// Deps are the capabilities the notifier reads and acts through. Nine fields:
+// following events, reading as a person (vouch + queries), finding Feishu
+// members and their Agents, the task owner to start from, the dedup store,
+// and the three commands a card button may run (used by the callback route).
+type Deps struct {
+	Events     record.EventLog     `json:"events"`
+	Vouch      identity.Voucher    `json:"vouch"`
+	Members    az.MemberDirectory  `json:"members"`
+	Tasks      TaskFacts           `json:"tasks"`
+	Queries    taskview.Queries    `json:"queries"`
+	Store      notify.Store        `json:"store"`
+	Executions execution.Commands  `json:"executions"`
+	Reviews    acceptance.Commands `json:"reviews"`
+	Questions  question.Commands   `json:"questions"`
+}
+
+// TaskFacts is what the notifier reads about a task before reading as anyone:
+// its owner and title, and who made its current assignment (an assignment
+// writes no commit, so this is how a self-assignment is told apart).
+type TaskFacts interface {
+	task.Reader
+	AssignedBy(ctx context.Context, tenant, taskID string) (string, error)
+}
+
+// Notifier follows one tenant's change events and pushes a Lark card to each
+// Feishu member a task starts waiting on. It owns its poll loop.
+type Notifier struct {
+	c   Config
+	d   Deps
+	api *client
+
+	mu      sync.Mutex
+	started bool
+	stopped bool
+	cancel  context.CancelFunc
+	done    chan struct{}
+}
+
+func init() { pluginkit.Register("notify/lark", New) }
+
+func New(c Config, d Deps) (*Notifier, error) {
+	c.SetDefaults()
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	if d.Events == nil || d.Vouch == nil || d.Members == nil || d.Tasks == nil || d.Queries == nil ||
+		d.Store == nil || d.Executions == nil || d.Reviews == nil || d.Questions == nil {
+		return nil, errors.New("notify/lark: events, vouch, members, tasks, queries, store, executions, reviews and questions are required")
+	}
+	return &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{})}, nil
+}
+
+// Run syncs at once, then every PollSeconds, backing off up to a minute while
+// syncs fail. It returns nil when ctx is cancelled or Stop is called.
+func (n *Notifier) Run(parent context.Context) error {
+	n.mu.Lock()
+	if n.started {
+		n.mu.Unlock()
+		return errors.New("notify/lark: already started")
+	}
+	n.started = true
+	if n.stopped {
+		n.mu.Unlock()
+		close(n.done)
+		return nil
+	}
+	ctx, cancel := context.WithCancel(parent)
+	n.cancel = cancel
+	n.mu.Unlock()
+	defer close(n.done)
+	defer cancel()
+
+	base := time.Duration(n.c.PollSeconds) * time.Second
+	wait := base
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-timer.C:
+		}
+		if err := n.Sync(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			wait = min(wait*2, maxBackoff)
+			slog.Default().Warn("lark notify sync failed", slog.String("tenant", n.c.Tenant), slog.String("error", err.Error()), slog.Duration("retry", wait))
+		} else {
+			wait = base
+		}
+		timer.Reset(wait)
+	}
+}
+
+// Stop cancels Run and waits for it to return. It is idempotent and may be
+// called before Run starts, which then returns at once.
+func (n *Notifier) Stop(ctx context.Context) error {
+	n.mu.Lock()
+	n.stopped = true
+	started, cancel := n.started, n.cancel
+	n.mu.Unlock()
+	if !started {
+		return nil
+	}
+	if cancel != nil {
+		cancel()
+	}
+	select {
+	case <-n.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

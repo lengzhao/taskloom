@@ -2,7 +2,7 @@
 # the provider's userinfo endpoint). Merge into the root config.yaml.
 #
 # A person a provider admits becomes "<provider id>:<subject>", e.g.
-# lark:ou_123, an ordinary member of the database's only tenant (a
+# lark:6f1a2b3c, an ordinary member of the database's only tenant (a
 # multi-tenant database refuses external login), named by the provider on
 # first login only.
 # Such accounts never have a password. Fill in real values: the secret comes

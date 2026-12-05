@@ -21,6 +21,8 @@ import (
 	_ "github.com/lengzhao/taskloom/plugins/flow"
 	_ "github.com/lengzhao/taskloom/plugins/identity/local"
 	_ "github.com/lengzhao/taskloom/plugins/identity/oauth"
+	_ "github.com/lengzhao/taskloom/plugins/identity/vouched"
+	_ "github.com/lengzhao/taskloom/plugins/notify/lark"
 	_ "github.com/lengzhao/taskloom/plugins/ownership"
 	_ "github.com/lengzhao/taskloom/plugins/plan"
 	_ "github.com/lengzhao/taskloom/plugins/question"

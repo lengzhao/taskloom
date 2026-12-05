@@ -20,6 +20,9 @@ type Principal struct {
 	// CredentialID is set by authentication: the credential this request used.
 	// It is the only verifiable identity of a running Agent instance.
 	CredentialID string
+	// Via names the trusted integration that vouched for this principal; it is
+	// empty for credential authentication and only recorded in audit.
+	Via string
 }
 type Credential struct {
 	ID        string
@@ -33,6 +36,13 @@ type Credential struct {
 }
 type Authenticator interface {
 	Authenticate(ctx context.Context, secret string) (Principal, error)
+}
+
+// Voucher lets a trusted integration act as a verified human for a short time.
+// It fails with fault.ErrNotFound for an unknown subject and
+// authorization.ErrForbidden for a non-human one.
+type Voucher interface {
+	Vouch(ctx context.Context, tenant, subject, via string) (token string, release func(), err error)
 }
 
 // CredentialLookup is the authentication consumer's sole storage capability.

@@ -49,3 +49,16 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
   - `require`：点路径 → 期望值；值一律写字符串，布尔值写 `"true"`/`"false"`。不强制，但强烈建议用它把来源限定到自己的企业或域名。
 
 构建时校验上述规则，失败即拒绝启动。
+
+## 飞书通知
+
+`notify/lark` 与 `identity/vouched` 不在 base 中，按 [examples/notify/lark.config.yaml](../examples/notify/lark.config.yaml) 与[外部登录](#外部登录)示例一起合并进 config.yaml（`identity` 节点整体换为 `identity/vouched`，并把 `notify-lark` 加进 `server.deps.components` 与 `http.deps.modules`，列表整体替换）。启用后，任务开始等某个飞书成员（处理人、负责人、验收人、被提问人）时给他单聊推一张卡片，等待结束后把卡片改为静态；卡片按钮以点击人的身份执行现有命令。行为见[设计](superpowers/specs/2026-12-05-human-notify-design.md)，回调见 [API](api.md#飞书回调)，模块与 Deps 见[架构](architecture.md#模块装配)。
+
+- `tenant`：被通知的租户（单个）：一个节点只服务一个租户。回调路径固定，一个进程只能装配一个 notify 节点占用它。`provider`：外部登录来源 id，Subject `<provider>:<user_id>` 的前缀；须匹配 `^[a-z][a-z0-9-]{0,31}$`。
+- `appID`、`appSecret`、`encryptKey`：飞书企业自建应用凭据与 Encrypt Key，只写在 config 文件里，不进日志。
+- `apiBase`：默认 `https://open.feishu.cn`，Lark 国际版改为 `https://open.larksuite.com`。`appURL`：工作台页面地址，即 `<origin>/v1/app`（不是站点根路径，根路径没有页面），卡片链接为 `<appURL>#/task/<id>`。二者须为 https（回环主机可用 http）。
+- `pollSeconds`：事件轮询间隔，默认 3，范围 1 到 60；任务不再等某人后，其卡片通常在下一次同步时改为静态；更新失败时旧卡片留着，但它的按钮会被拒绝。
+- 收件人身份：飞书 user_id 就是 Subject 去掉 `<provider>:` 前缀，没有绑定表。因此外部登录来源的 `subject` 路径必须是 `data.user_id`（企业内唯一），不能是 `open_id`（每个应用不同）；登录与通知可以使用不同的飞书应用，仅因为两者都用 user_id。密码账号和其他来源的账号不推送，仍可在工作台看到。
+- 飞书应用：开启机器人能力；权限 `im:message:send_as_bot`（以应用身份发卡片，也足以更新自己发的卡片）、`contact:user.employee_id:readonly`（用 user_id 发消息、回调里拿到 `operator.user_id` 都需要它）；可用范围覆盖要通知的人；「消息卡片请求网址」填 `<origin>/v1/integrations/lark/callback`，并设置 Encrypt Key。该地址须能被飞书访问，内网部署收不到回调。
+- 点击时命令只有 2.5 秒预算，以便在飞书的 3 秒内应答；按钮何时被拒见[设计](superpowers/specs/2026-12-05-human-notify-design.md#4-卡片与处理)。
+- 去重表与事件游标由 SQL 迁移 `notify/001` 创建；首次启动只建基线，不推积压。发送失败不重试，宁可漏推；工作台收件箱仍是权威来源。

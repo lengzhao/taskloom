@@ -385,3 +385,46 @@ func TestExtensionUseCaseCheckRunsBeforeReceiptReplay(t *testing.T) {
 		t.Fatal("extension replay bypassed current check", e)
 	}
 }
+
+type viaIdentity struct{}
+
+func (viaIdentity) Authenticate(context.Context, string) (identity.Principal, error) {
+	return identity.Principal{Tenant: "t", ID: "admin", Kind: "human", Via: "lark"}, nil
+}
+
+func TestAuditRecordsVia(t *testing.T) {
+	s, _, _, _ := fixture(t)
+	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Skills: s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := command.New(command.Deps{Transactions: s, Requests: s, Identity: viaIdentity{}, Authorization: az, Audit: s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	req := capcommand.Request{Token: "x", Operation: "identity.create", Key: "ok", Resource: "t"}
+	if _, err = command.Run(ctx, r, req, 1, func(context.Context, identity.Principal) ([]byte, error) { return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	req.Key = "bad"
+	if _, err = command.Run(ctx, r, req, 1, func(context.Context, identity.Principal) ([]byte, error) { return nil, errors.New("boom") }); err == nil {
+		t.Fatal("expected failure")
+	}
+	rows, err := s.ListAudit(ctx, "t", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, a := range rows {
+		if a.Operation == "identity.create" && a.Subject == "admin" && (a.Outcome == "committed" || a.Outcome == "rejected") {
+			if a.Reason != "via:lark" {
+				t.Fatalf("%+v", a)
+			}
+			seen[a.Outcome] = true
+		}
+	}
+	if !seen["committed"] || !seen["rejected"] {
+		t.Fatalf("%v", seen)
+	}
+}

@@ -1,0 +1,77 @@
+// Package lark pushes "waiting on you" notifications to Feishu/Lark and
+// accepts the card callbacks that act on them.
+package lark
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+)
+
+// Config is the notify/lark node configuration. Secrets live only in config.
+type Config struct {
+	Tenant      string `json:"tenant"`
+	Provider    string `json:"provider"` // external login provider id, e.g. "lark"
+	AppID       string `json:"appID"`
+	AppSecret   string `json:"appSecret"`
+	EncryptKey  string `json:"encryptKey"`
+	APIBase     string `json:"apiBase"`     // default https://open.feishu.cn
+	AppURL      string `json:"appURL"`      // workbench; task link = AppURL + "#/task/<id>"
+	PollSeconds int    `json:"pollSeconds"` // default 3
+}
+
+var providerRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// SetDefaults fills the optional fields.
+func (c *Config) SetDefaults() {
+	if c.APIBase == "" {
+		c.APIBase = "https://open.feishu.cn"
+	}
+	if c.PollSeconds == 0 {
+		c.PollSeconds = 3
+	}
+}
+
+// Validate checks the configuration after SetDefaults.
+func (c Config) Validate() error {
+	for name, v := range map[string]string{
+		"tenant": c.Tenant, "provider": c.Provider, "appID": c.AppID,
+		"appSecret": c.AppSecret, "encryptKey": c.EncryptKey,
+	} {
+		if v == "" {
+			return fmt.Errorf("notify/lark: %s is required", name)
+		}
+	}
+	if !providerRE.MatchString(c.Provider) {
+		return errors.New("notify/lark: provider must match ^[a-z][a-z0-9-]{0,31}$")
+	}
+	if err := httpsURL("apiBase", c.APIBase); err != nil {
+		return err
+	}
+	if err := httpsURL("appURL", c.AppURL); err != nil {
+		return err
+	}
+	if c.PollSeconds < 1 || c.PollSeconds > 60 {
+		return errors.New("notify/lark: pollSeconds must be between 1 and 60")
+	}
+	return nil
+}
+
+// httpsURL requires https; loopback hosts may use http for local development.
+func httpsURL(name, raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("notify/lark: %s must be an absolute URL", name)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		switch u.Hostname() {
+		case "localhost", "127.0.0.1", "::1":
+			return nil
+		}
+	}
+	return fmt.Errorf("notify/lark: %s must be https (http only on loopback)", name)
+}

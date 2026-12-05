@@ -93,7 +93,8 @@ func assignButtons(in cardInput) []any {
 
 func itoa(i int) string { return string(rune('0' + i)) }
 
-// renderCard renders the card for the role the person is waiting in.
+// renderCard renders the card for the role the person is waiting in. An
+// unknown or empty Role returns nil: the caller treats nil as nothing to push.
 func renderCard(in cardInput) []byte {
 	summary := truncate(in.Summary, maxSummaryRunes)
 	var head string
@@ -121,7 +122,7 @@ func renderCard(in cardInput) []byte {
 	case "assignee":
 		head = "分给你处理"
 		els = append([]any{markdown("**" + head + "**\n" + summary)}, assignButtons(in)...)
-	default: // owner
+	case "owner":
 		head = "等你安排"
 		els = []any{markdown("**" + head + "**\n" + summary)}
 		if in.Self != "" {
@@ -129,6 +130,8 @@ func renderCard(in cardInput) []byte {
 				cbValue{A: "assign", T: in.TaskID, S: in.Self}, false))
 		}
 		els = append(els, assignButtons(in)...)
+	default:
+		return nil
 	}
 	els = append(els, linkButton(in.Link))
 	return card(in.Title, "blue", els)

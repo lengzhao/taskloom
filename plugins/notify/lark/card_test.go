@@ -145,3 +145,13 @@ func TestSummaryTruncatedAndDoneStatic(t *testing.T) {
 		t.Fatal("note missing")
 	}
 }
+
+func TestUnknownRoleRendersNothing(t *testing.T) {
+	for _, role := range []string{"", "bogus", "Owner"} {
+		in := cardInput{TaskID: "t", Title: "T", Role: role, Link: "https://x", Self: "user:me",
+			Agents: []agentOption{{"agent:a", "A"}}}
+		if b := renderCard(in); b != nil {
+			t.Errorf("role %q rendered %s", role, b)
+		}
+	}
+}

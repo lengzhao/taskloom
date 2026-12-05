@@ -3,6 +3,7 @@ package lark
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -131,5 +132,39 @@ func TestConfigValidate(t *testing.T) {
 	}
 	if err := mut(func(c *Config) { c.APIBase = "http://127.0.0.1:8080"; c.AppURL = "http://localhost:3000/app" }); err != nil {
 		t.Errorf("loopback http rejected: %v", err)
+	}
+}
+
+// Feishu rejecting the cached tenant token (revoked, rotated secret) drops it,
+// so the next call fetches a new one instead of failing until it expires.
+func TestClientDropsInvalidToken(t *testing.T) {
+	for _, code := range []int{99991663, 99991664, 99991668} {
+		var tokens, sends atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/internal") {
+				n := tokens.Add(1)
+				_, _ = fmt.Fprintf(w, `{"code":0,"tenant_access_token":"tok%d","expire":7200}`, n)
+				return
+			}
+			if sends.Add(1) == 1 {
+				_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"invalid access token"}`, code)
+				return
+			}
+			if r.Header.Get("Authorization") != "Bearer tok2" {
+				t.Errorf("%d: stale token %q", code, r.Header.Get("Authorization"))
+			}
+			_, _ = w.Write([]byte(`{"code":0,"data":{"message_id":"m"}}`))
+		}))
+		c := newClient(srv.URL, "a", "s", srv.Client())
+		if _, err := c.send(context.Background(), "u", []byte(`{}`)); err == nil {
+			t.Fatalf("%d: rejected send succeeded", code)
+		}
+		if err := c.update(context.Background(), "om", []byte(`{}`)); err != nil {
+			t.Fatalf("%d: next call: %v", code, err)
+		}
+		if tokens.Load() != 2 {
+			t.Fatalf("%d: token fetched %d times", code, tokens.Load())
+		}
+		srv.Close()
 	}
 }

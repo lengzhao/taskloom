@@ -16,6 +16,10 @@ import (
 
 const tokenSkew = 5 * time.Minute
 
+// tokenRejected are Feishu codes saying the access token itself is invalid
+// or expired: the cached token is dropped so the next call fetches a new one.
+var tokenRejected = map[int]bool{99991663: true, 99991664: true, 99991668: true}
+
 // client is the minimal Feishu HTTP client: tenant token, send, update.
 type client struct {
 	base, appID, secret string
@@ -129,10 +133,22 @@ func (c *client) do(ctx context.Context, method, path, token string, body, out a
 	var env apiResp
 	_ = json.Unmarshal(data, &env)
 	if env.Code != 0 {
+		if token != "" && tokenRejected[env.Code] {
+			c.dropToken(token)
+		}
 		return fmt.Errorf("lark: %s %s: code %d: %s", method, path, env.Code, env.Msg)
 	}
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("lark: %s %s: http %d", method, path, resp.StatusCode)
 	}
 	return nil
+}
+
+// dropToken forgets the cached token if it is still the rejected one.
+func (c *client) dropToken(token string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.token == token {
+		c.token = ""
+	}
 }

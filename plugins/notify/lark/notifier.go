@@ -11,7 +11,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/execution"
-	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
@@ -66,9 +65,6 @@ func New(c Config, d Deps) (*Notifier, error) {
 	}
 	return &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{})}, nil
 }
-
-// Routes contributes no route yet; the card callback is added with it.
-func (n *Notifier) Routes() []httpapi.Route { return nil }
 
 // Run syncs at once, then every PollSeconds, backing off up to a minute while
 // syncs fail. It returns nil when ctx is cancelled or Stop is called.

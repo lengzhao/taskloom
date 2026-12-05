@@ -1,26 +1,40 @@
 package scenario_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/lengzhao/pluginkit/build"
+	"github.com/lengzhao/taskloom/cap/acceptance"
+	"github.com/lengzhao/taskloom/cap/commit"
+	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/record"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/plugins/notify/lark"
+	httptransport "github.com/lengzhao/taskloom/plugins/transport/http"
 	"gopkg.in/yaml.v3"
 )
 
@@ -330,5 +344,336 @@ func TestNotifierRunStops(t *testing.T) {
 	}
 	if e := f.n.Stop(f.ctx); e != nil {
 		t.Fatal("second stop", e)
+	}
+}
+
+const larkEncryptKey = "replace-with-encrypt-key" // examples/notify/lark.config.yaml
+
+// larkPost signs and posts an encrypted callback body the way Feishu does:
+// cross-origin and without the workbench request header.
+func (f *notifyFixture) larkPost(t *testing.T, plain any, sign func(ts, nonce string, body []byte) string) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, e := json.Marshal(plain)
+	if e != nil {
+		t.Fatal(e)
+	}
+	key := sha256.Sum256([]byte(larkEncryptKey))
+	block, _ := aes.NewCipher(key[:])
+	pad := aes.BlockSize - len(raw)%aes.BlockSize
+	raw = append(raw, bytes.Repeat([]byte{byte(pad)}, pad)...)
+	out := make([]byte, aes.BlockSize+len(raw))
+	if _, e = rand.Read(out[:aes.BlockSize]); e != nil {
+		t.Fatal(e)
+	}
+	cipher.NewCBCEncrypter(block, out[:aes.BlockSize]).CryptBlocks(out[aes.BlockSize:], raw)
+	body, _ := json.Marshal(map[string]string{"encrypt": base64.StdEncoding.EncodeToString(out)})
+	ts, nonce := strconv.FormatInt(time.Now().Unix(), 10), "n1"
+	if sign == nil {
+		sign = func(ts, nonce string, body []byte) string {
+			h := sha256.Sum256(append([]byte(ts+nonce+larkEncryptKey), body...))
+			return hex.EncodeToString(h[:])
+		}
+	}
+	r := httptest.NewRequest(http.MethodPost, "/v1/integrations/lark/callback", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "https://open.feishu.cn")
+	r.Header.Set("X-Lark-Request-Timestamp", ts)
+	r.Header.Set("X-Lark-Request-Nonce", nonce)
+	r.Header.Set("X-Lark-Signature", sign(ts, nonce, body))
+	srv, ok := build.GetByID[*httptransport.Server](f.graph, "http")
+	if !ok {
+		t.Fatal("http not built")
+	}
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, r)
+	return w
+}
+
+type toast struct{ Type, Content string }
+
+// click posts a card.action.trigger for a button value and returns the toast.
+func (f *notifyFixture) click(t *testing.T, eventID, userID, messageID string, value map[string]any, form map[string]any) toast {
+	t.Helper()
+	w := f.larkPost(t, map[string]any{
+		"schema": "2.0",
+		"header": map[string]any{"event_id": eventID, "event_type": "card.action.trigger", "app_id": "cli_xxxxxxxxxxxxxxxx"},
+		"event": map[string]any{
+			"operator": map[string]any{"user_id": userID, "open_id": "ou_" + userID},
+			"action":   map[string]any{"tag": "button", "value": value, "form_value": form},
+			"context":  map[string]any{"open_message_id": messageID, "open_chat_id": "oc_1"},
+		},
+	}, nil)
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+		t.Fatal("callback status", w.Code, w.Body.String())
+	}
+	var out struct{ Toast toast }
+	if e := json.Unmarshal(w.Body.Bytes(), &out); e != nil {
+		t.Fatal(e, w.Body.String())
+	}
+	return out.Toast
+}
+
+// buttons extracts the callback values of a sent card, by button name.
+func buttons(t *testing.T, content string) map[string]map[string]any {
+	t.Helper()
+	var card any
+	if e := json.Unmarshal([]byte(content), &card); e != nil {
+		t.Fatal(e)
+	}
+	out := map[string]map[string]any{}
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if x["tag"] == "button" {
+				for _, b := range x["behaviors"].([]any) {
+					if b := b.(map[string]any); b["type"] == "callback" {
+						out[x["name"].(string)] = b["value"].(map[string]any)
+					}
+				}
+			}
+			for _, c := range x {
+				walk(c)
+			}
+		case []any:
+			for _, c := range x {
+				walk(c)
+			}
+		}
+	}
+	walk(card)
+	return out
+}
+
+// lastCard is the latest card sent to a Feishu user.
+func (f *notifyFixture) lastCard(t *testing.T, user string) larkSent {
+	t.Helper()
+	sent := f.lark.sends()
+	for i := len(sent) - 1; i >= 0; i-- {
+		if sent[i].User == user {
+			return sent[i]
+		}
+	}
+	t.Fatal("no card for", user, sent)
+	return larkSent{}
+}
+
+func (f *notifyFixture) lastCommit(t *testing.T, taskID string) commit.Commit {
+	t.Helper()
+	cs, e := f.commits.List(f.ctx, "t", taskID, 0, 100)
+	if e != nil || len(cs) == 0 {
+		t.Fatal(cs, e)
+	}
+	return cs[len(cs)-1]
+}
+
+// submitted has the owner's task handled by the owner's Agent up to a result.
+func (f *notifyFixture) submitted(t *testing.T, ownerToken, key string) string {
+	t.Helper()
+	id := f.newTask(t, ownerToken, key)
+	f.assign(t, ownerToken, key+"-agent", id, "agent")
+	s, e := f.ex.Open(f.ctx, f.agent, key+"-open", execution.Open{TaskID: id, BasisVersion: 1})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.results.Submit(f.ctx, f.agent, key+"-submit", delivery.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: "result " + key}); e != nil {
+		t.Fatal(e)
+	}
+	return id
+}
+
+func (f *notifyFixture) larkAgent(t *testing.T, id, owner string) {
+	t.Helper()
+	if e := f.security.Create(f.ctx, f.owner, "create-"+id, identity.Principal{Tenant: "t", ID: id, Kind: "agent", OwnerID: owner}); e != nil {
+		t.Fatal(e)
+	}
+}
+
+func TestCallbackAnswersApprovesRejectsAndAssigns(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	f.larkUser(t, "lark:u2")
+	f.larkAgent(t, "u1bot", "lark:u1")
+	f.sync(t) // baseline
+
+	rejected := f.submitted(t, u1, "rej")
+	f.sync(t)
+	card := f.lastCard(t, "u1")
+	if got := f.click(t, "ev-reject", "u1", card.ID, buttons(t, card.Content)["reject_submit"], map[string]any{"reason": "缺少表头"}); got.Type != "success" {
+		t.Fatal("reject", got)
+	}
+	if c := f.lastCommit(t, rejected); c.Kind != acceptance.KindRejected || c.Author != "lark:u1" || c.Body != "缺少表头" {
+		t.Fatal("reject commit", c)
+	}
+
+	approved := f.submitted(t, u1, "app")
+	f.sync(t)
+	card = f.lastCard(t, "u1")
+	if got := f.click(t, "ev-approve", "u1", card.ID, buttons(t, card.Content)["approve"], nil); got.Type != "success" {
+		t.Fatal("approve", got)
+	}
+	if c := f.lastCommit(t, approved); c.Kind != acceptance.KindApproved || c.Author != "lark:u1" {
+		t.Fatal("approve commit", c)
+	}
+	count := f.commitCount(t, approved)
+	if got := f.click(t, "ev-approve", "u1", card.ID, buttons(t, card.Content)["approve"], nil); got.Type != "success" || f.commitCount(t, approved) != count {
+		t.Fatal("replay wrote again", got, f.commitCount(t, approved), count)
+	}
+
+	asked := f.newTask(t, u1, "ask")
+	f.assign(t, u1, "ask-agent", asked, "agent")
+	s, e := f.ex.Open(f.ctx, f.agent, "ask-open", execution.Open{TaskID: asked, BasisVersion: 1})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: asked, RoundID: s.Position.RoundID, Body: "CSV 还是 Excel？", Addressee: "lark:u2"}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	card = f.lastCard(t, "u2")
+	if got := f.click(t, "ev-answer", "u2", card.ID, buttons(t, card.Content)["answer_submit"], map[string]any{"answer": "CSV"}); got.Type != "success" {
+		t.Fatal("answer", got)
+	}
+	if c := f.lastCommit(t, asked); c.Author != "lark:u2" || c.Body != "CSV" {
+		t.Fatal("answer commit", c)
+	}
+
+	handed := f.newTask(t, f.owner, "hand")
+	f.assign(t, f.owner, "hand-u1", handed, "lark:u1")
+	f.sync(t)
+	card = f.lastCard(t, "u1")
+	if got := f.click(t, "ev-assign", "u1", card.ID, buttons(t, card.Content)["assign_0"], nil); got.Type != "success" {
+		t.Fatal("assign", got)
+	}
+	if v := f.read(t, handed); v.Assignee != "u1bot" {
+		t.Fatal("not handed to the Agent", v.Assignee)
+	}
+
+	audits, _ := build.GetByID[record.AuditReader](f.graph, "sql")
+	list, e := audits.ListAudit(f.ctx, "t", 500)
+	if e != nil {
+		t.Fatal(e)
+	}
+	via := map[string]bool{}
+	for _, a := range list {
+		if a.Reason == "via:lark" {
+			via[a.Subject+" "+a.Operation] = true
+		}
+	}
+	for _, want := range []string{"lark:u1 result.review", "lark:u2 commit.append", "lark:u1 execution.assign"} {
+		if !via[want] {
+			t.Fatal("audit without via:lark", want, via)
+		}
+	}
+}
+
+func TestCallbackRejectsWrongRecipientOrStaleCard(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	f.larkUser(t, "lark:u2")
+	f.sync(t)
+	id := f.submitted(t, u1, "stale")
+	f.sync(t)
+	card := f.lastCard(t, "u1")
+	approve := buttons(t, card.Content)["approve"]
+	count := f.commitCount(t, id)
+	if got := f.click(t, "ev-other", "u2", card.ID, approve, nil); got.Type != "error" {
+		t.Fatal("another person's click", got)
+	}
+	if got := f.click(t, "ev-old", "u1", "om_old", approve, nil); got.Type != "error" {
+		t.Fatal("old card", got)
+	}
+	if f.commitCount(t, id) != count {
+		t.Fatal("refused click wrote")
+	}
+}
+
+func TestCallbackConflictAfterTaskChanged(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	f.larkAgent(t, "u1bot", "lark:u1")
+	f.sync(t)
+
+	// Reassigned in the workbench, the former assignee may no longer hand the
+	// task on: access refuses them before the command looks at the task.
+	handed := f.newTask(t, f.owner, "hand")
+	f.assign(t, f.owner, "hand-u1", handed, "lark:u1")
+	f.sync(t)
+	card := f.lastCard(t, "u1")
+	f.assign(t, f.owner, "hand-agent", handed, "agent")
+	if got := f.click(t, "ev-assign", "u1", card.ID, buttons(t, card.Content)["assign_0"], nil); got.Type != "error" || got.Content != "你不能做这个操作" {
+		t.Fatal("hand over after reassignment", got)
+	}
+	if v := f.read(t, handed); v.Assignee != "agent" {
+		t.Fatal("stale card reassigned", v.Assignee)
+	}
+
+	// The owner's card: the task was cancelled in the workbench.
+	v, e := f.tasks.Create(f.ctx, f.owner, "owned", workspace.Create{Title: "owned", Goal: "goal", Criteria: "criteria", Owner: "lark:u1"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	owned := v.Task.ID
+	f.sync(t)
+	card = f.lastCard(t, "u1")
+	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel-owned", flow.Cancel{TaskID: owned}); e != nil {
+		t.Fatal(e)
+	}
+	if got := f.click(t, "ev-owned", "u1", card.ID, buttons(t, card.Content)["assign_0"], nil); got.Type != "warning" || got.Content != "任务已变化，请打开查看" {
+		t.Fatal("hand over after cancel", got)
+	}
+
+	// The reviewer's card goes stale once the task is cancelled in the workbench.
+	reviewed := f.submitted(t, u1, "review")
+	f.sync(t)
+	card = f.lastCard(t, "u1")
+	if _, e = f.controls.Cancel(f.ctx, u1, "cancel", flow.Cancel{TaskID: reviewed}); e != nil {
+		t.Fatal(e)
+	}
+	count := f.commitCount(t, reviewed)
+	if got := f.click(t, "ev-approve", "u1", card.ID, buttons(t, card.Content)["approve"], nil); got.Type != "warning" {
+		t.Fatal("approve after cancel", got)
+	}
+	if f.commitCount(t, reviewed) != count {
+		t.Fatal("stale approval wrote")
+	}
+}
+
+func TestCallbackRequiresTextForAnswerAndReject(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	f.sync(t)
+	id := f.submitted(t, u1, "text")
+	f.sync(t)
+	card := f.lastCard(t, "u1")
+	count := f.commitCount(t, id)
+	for _, form := range []map[string]any{nil, {"reason": "  "}} {
+		if got := f.click(t, "ev-empty", "u1", card.ID, buttons(t, card.Content)["reject_submit"], form); got.Type != "error" || got.Content != "请先填写内容" {
+			t.Fatal("empty reason", got)
+		}
+	}
+	if got := f.click(t, "ev-empty-answer", "u1", card.ID, map[string]any{"a": "answer", "t": id, "q": "q1"}, nil); got.Type != "error" || got.Content != "请先填写内容" {
+		t.Fatal("empty answer", got)
+	}
+	if f.commitCount(t, id) != count {
+		t.Fatal("empty text wrote")
+	}
+}
+
+func TestCallbackSignatureAndChallenge(t *testing.T) {
+	f := setupNotify(t)
+	challenge := map[string]any{"type": "url_verification", "challenge": "c-123", "token": "v"}
+	w := f.larkPost(t, challenge, func(string, string, []byte) string { return strings.Repeat("0", 64) })
+	if w.Code != http.StatusUnauthorized || w.Body.Len() != 0 {
+		t.Fatal("bad signature accepted", w.Code, w.Body.String())
+	}
+	w = f.larkPost(t, challenge, nil)
+	var out map[string]string
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["challenge"] != "c-123" {
+		t.Fatal("challenge", w.Code, w.Body.String())
+	}
+	w = f.larkPost(t, map[string]any{"schema": "2.0", "header": map[string]any{"event_id": "e", "event_type": "im.message.receive_v1"}}, nil)
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {
+		t.Fatal("other event", w.Code, w.Body.String())
 	}
 }

@@ -129,5 +129,9 @@ func checkRequest(req capcommand.Request) error {
 }
 
 func actorAudit(p identity.Principal, op, resource, outcome string) record.Audit {
-	return record.Audit{Tenant: p.Tenant, Subject: p.ID, Operation: op, Resource: resource, Outcome: outcome, OwnerID: p.OwnerID, CredentialID: p.CredentialID}
+	reason := ""
+	if p.Via != "" {
+		reason = "via:" + p.Via
+	}
+	return record.Audit{Reason: reason, Tenant: p.Tenant, Subject: p.ID, Operation: op, Resource: resource, Outcome: outcome, OwnerID: p.OwnerID, CredentialID: p.CredentialID}
 }

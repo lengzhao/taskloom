@@ -155,3 +155,26 @@ func TestUnknownRoleRendersNothing(t *testing.T) {
 		}
 	}
 }
+
+// Goal, question and result text come from other people or Agents: they are
+// shown as plain text, never parsed as markdown (no links in a bot's card).
+func TestSummaryIsPlainText(t *testing.T) {
+	evil := "看这里 [x](https://evil.example) **粗**"
+	for _, role := range []string{"addressee", "reviewer", "assignee", "owner"} {
+		c := parse(t, renderCard(cardInput{TaskID: "t", Title: "T", Role: role, Link: "https://x", Summary: evil}))
+		plain := 0
+		walk(c, func(n node) {
+			content, _ := n["content"].(string)
+			if !strings.Contains(content, "evil.example") {
+				return
+			}
+			if n["tag"] != "plain_text" {
+				t.Errorf("%s: summary in %v", role, n["tag"])
+			}
+			plain++
+		})
+		if plain != 1 {
+			t.Errorf("%s: summary shown %d times as plain text", role, plain)
+		}
+	}
+}

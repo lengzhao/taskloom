@@ -35,6 +35,12 @@ func text(s string) obj { return obj{"tag": "plain_text", "content": s} }
 
 func markdown(s string) obj { return obj{"tag": "markdown", "content": s} }
 
+// lead is the card's fixed heading in markdown, then the summary, which comes
+// from other people or Agents, as plain text: nothing in it becomes a link.
+func lead(head, summary string) []any {
+	return []any{markdown("**" + head + "**"), obj{"tag": "div", "text": text(summary)}}
+}
+
 func callbackButton(label, name, kind string, v cbValue, form bool) obj {
 	b := obj{
 		"tag": "button", "text": text(label), "type": kind,
@@ -102,29 +108,29 @@ func renderCard(in cardInput) []byte {
 	switch in.Role {
 	case "addressee":
 		head = "有人向你提问"
-		els = []any{markdown("**" + head + "**\n" + summary), obj{
+		els = append(lead(head, summary), obj{
 			"tag": "form", "name": "answer_form", "elements": []any{
 				input("answer", "输入你的回答"),
 				callbackButton("回答", "answer_submit", "primary",
 					cbValue{A: "answer", T: in.TaskID, Q: in.QuestionID}, true),
 			},
-		}}
+		})
 	case "reviewer":
 		head = "等你验收"
-		els = []any{markdown("**" + head + "**\n" + summary),
+		els = append(lead(head, summary),
 			callbackButton("通过", "approve", "primary", cbValue{A: "approve", T: in.TaskID, C: in.ResultID}, false),
 			obj{"tag": "form", "name": "reject_form", "elements": []any{
 				input("reason", "退回原因（必填）"),
 				callbackButton("退回", "reject_submit", "danger",
 					cbValue{A: "reject", T: in.TaskID, C: in.ResultID}, true),
 			}},
-		}
+		)
 	case "assignee":
 		head = "分给你处理"
-		els = append([]any{markdown("**" + head + "**\n" + summary)}, assignButtons(in)...)
+		els = append(lead(head, summary), assignButtons(in)...)
 	case "owner":
 		head = "等你安排"
-		els = []any{markdown("**" + head + "**\n" + summary)}
+		els = lead(head, summary)
 		if in.Self != "" {
 			els = append(els, callbackButton("我来处理", "assign_self", "primary",
 				cbValue{A: "assign", T: in.TaskID, S: in.Self}, false))

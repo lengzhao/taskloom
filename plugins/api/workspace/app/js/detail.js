@@ -691,11 +691,21 @@ function renderProps(ctx) {
   side.append(project);
 
   // Tags only classify; the owner or an administrator (who may edit) changes them.
-  const tagBox = prop('标签', d.Task.Tags?.length ? h('div', 'meta', ...tagPills(d.Task.Tags)) : el('div', '无', 'muted'));
-  if (d.CanEdit && tags.length) {
-    const picker = tagPicker(d.Task.Tags || []);
+  // A goal is the owner's statement, kept as the built-in tag: shown and
+  // changed here, apart from the tags that classify.
+  if (isGoal(d) || d.CanEdit) {
+    const goalBox = prop('目标', isGoal(d) ? el('span', '目标', 'pill goal') : el('div', '不是目标', 'muted'));
+    if (d.CanEdit) goalBox.append(h('div', 'actions', button(isGoal(d) ? '取消目标' : '设为目标', async () => {
+      await settle(await api(path + '/tags', 'POST', isGoal(d) ? { Remove: [GOAL_TAG] } : { Add: [GOAL_TAG] }), d.Task.ID);
+    }, 'link')));
+    side.append(goalBox);
+  }
+  const plain = (d.Task.Tags || []).filter(id => id !== GOAL_TAG);
+  const tagBox = prop('标签', plain.length ? h('div', 'meta', ...tagPills(plain)) : el('div', '无', 'muted'));
+  if (d.CanEdit && plainTags().length) {
+    const picker = tagPicker(plain);
     tagBox.append(h('details', null, el('summary', '编辑标签'), picker.node, h('div', 'actions', button('保存标签', async () => {
-      const now = new Set(picker.value()), was = new Set(d.Task.Tags || []);
+      const now = new Set(picker.value()), was = new Set(plain);
       await settle(await api(path + '/tags', 'POST', { Add: [...now].filter(x => !was.has(x)), Remove: [...was].filter(x => !now.has(x)) }), d.Task.ID);
     }, 'primary'))));
   }

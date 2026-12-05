@@ -23,11 +23,12 @@ function renderGoals(root) {
   const mine = el('input'); mine.type = 'checkbox'; mine.style.width = 'auto'; mine.checked = goalsMine;
   mine.onchange = () => { goalsMine = mine.checked; activeList.paint() };
   const toggle = field(' 只看我负责的目标', mine); toggle.className = 'check';
-  root.append(pageHead('目标'), el('p', '目标是已经拆出子任务的顶层任务。这里按整棵子任务树汇总进度，并列出需要你处理的事。', 'muted'), toggle);
+  const create = () => button('+ 新建目标', () => openCreateTask({ goal: true }), 'primary');
+  root.append(pageHead('目标', create()), el('p', '把想达成的结果立为目标，再自己拆分或交给 Buddy 拆分。这里汇总每个目标的子任务进度，并列出需要你处理的事。', 'muted'), toggle);
   const rank = d => d.Position.Status === 'active' ? 0 : d.Position.Status === 'completed' ? 1 : 2;
-  const goals = taskCache.filter(d => levelOf(d, kids) === 'goal' && (!goalsMine || d.Task.Owner === viewer.Subject))
+  const goals = taskCache.filter(d => isGoal(d) && (!goalsMine || d.Task.Owner === viewer.Subject))
     .sort((a, b) => rank(a) - rank(b) || (overview.get(b.Task.ID)?.UpdatedAt || '').localeCompare(overview.get(a.Task.ID)?.UpdatedAt || ''));
-  if (!goals.length) { root.append(el('p', goalsMine ? '你负责的任务还没有拆分出子任务。' : '还没有拆分出子任务的顶层任务。', 'empty')); return }
+  if (!goals.length) { root.append(h('div', 'empty', el('p', goalsMine ? '你还没有负责的目标。' : '还没有目标。'), h('div', 'actions', create()))); return }
   const open = id => () => openTask(id);
   for (const g of goals) {
     const all = subtree(g.Task.ID, kids), live = all.filter(d => d.Position.Status !== 'cancelled');
@@ -40,7 +41,10 @@ function renderGoals(root) {
     const head = h('div', 'head', h('div', null, link, h('div', 'meta muted small', el('span', '负责人 ' + who(g.Task.Owner)), el('span', projects.find(p => p.ID === g.Task.ProjectID)?.Name || '未归属项目'), ...tagPills(g.Task.Tags))), pill(stateOf(g.Position, overview.get(g.Task.ID)?.Assignee)));
     const bar = h('div', 'progress'); const fill = el('span'); fill.style.width = pct + '%'; bar.append(fill);
     const facts = [`子任务完成 ${done.length}/${live.length}`, auto.length ? `其中免验收自动完成 ${auto.length}` : null, unassigned.length ? `待分配 ${unassigned.length}` : null, all.length - live.length ? `已取消 ${all.length - live.length}` : null].filter(Boolean).join(' · ');
-    card.append(head, bar, el('p', facts, 'small'));
+    // A goal not split yet has no progress to show; its owner can start splitting here.
+    if (all.length) card.append(head, bar, el('p', facts, 'small'));
+    else card.append(head, h('div', 'actions', el('span', '尚未拆分', 'muted small'),
+      g.Task.Owner === viewer.Subject || viewer.CanAdmin ? button('添加子任务', () => openCreateTask({ parentID: g.Task.ID, projectID: g.Task.ProjectID || '' }), 'link') : null));
     if (forMe.length) {
       const ul = el('ul', undefined, 'timeline');
       for (const d of forMe) ul.append(h('li', null, el('span', ARRIVAL_LABEL[inboxMap.get(d.Task.ID)] || '等你处理', 'pill mine'), ' ', button(d.Task.Title, open(d.Task.ID), 'link')));
@@ -112,7 +116,8 @@ route('settings', async r => { plainPage(renderSettings); await list() });
 function renderTagAdmin() {
   const box = h('div', 'panel', el('h3', '标签'), el('p', '标签只用于分类和筛选，不影响流程和权限。归档后不能再加到任务上，已打上的保留。', 'muted small'));
   const rows = h('div', 'tag-admin'); box.append(rows);
-  if (!viewer.CanAdmin) { rows.append(...(tags.length ? tagPills(tags.filter(t => !t.Archived).map(t => t.ID)) : [el('span', '还没有标签。', 'muted small')])); return box }
+  rows.append(h('div', 'meta', el('span', '目标', 'pill goal'), el('span', '内置：标为目标的任务出现在「目标」页，不能改名或归档。', 'muted small')));
+  if (!viewer.CanAdmin) { rows.append(...(plainTags().length ? tagPills(plainTags().filter(t => !t.Archived).map(t => t.ID)) : [el('span', '还没有其他标签。', 'muted small')])); return box }
   // Recommended tags come from the deployment; the administrator previews
   // the missing ones and imports them explicitly.
   const recommend = h('div'); rows.append(recommend);
@@ -122,7 +127,7 @@ function renderTagAdmin() {
     recommend.append(h('div', 'actions', button('导入推荐标签（' + missing.length + ' 个）', () => confirmThen('将添加：' + names + '。导入后可以像其他标签一样改名或归档。继续？', async () => { await api('/tags/recommended', 'POST'); await list(); notice('已导入推荐标签') }), 'primary'), el('span', names, 'muted small')));
   }).catch(e => notice(e.message));
   const save = (t, v) => api(t ? '/tags/' + t.ID : '/tags', t ? 'PATCH' : 'POST', { Name: v.Name, Description: v.Description || '', Archived: v.Archived || false, ExpectedVersion: t?.Version || 0 });
-  for (const t of [...tags].sort((a, b) => a.Archived - b.Archived)) {
+  for (const t of plainTags().sort((a, b) => a.Archived - b.Archived)) {
     const name = el('input'); name.name = 'Name'; name.value = t.Name; name.maxLength = 40; name.required = true;
     const desc = el('input'); desc.name = 'Description'; desc.value = t.Description || ''; desc.placeholder = '说明（可选）';
     const f = h('form', null, name, desc, el('button', '保存'), button(t.Archived ? '恢复' : '归档', async () => { await save(t, { Name: t.Name, Description: t.Description, Archived: !t.Archived }); await list() }), t.Archived ? el('span', '已归档', 'pill stopped') : null);

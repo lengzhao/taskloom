@@ -4,7 +4,7 @@
 // shared link shows the same list; a preset (owner, assignee, project) is a
 // fixed part of the page and never appears in the address.
 const LIST_STATUSES = [['', '全部'], ['unassigned', '待分配'], ['handling', '处理中'], ['blocked', '已阻塞'], ['accepting', '验收中'], ['completed', '已完成'], ['cancelled', '已取消']];
-const LIST_LEVELS = [['', '全部层级'], ['goal', '目标'], ['top', '顶层任务'], ['sub', '子任务']];
+const LIST_LEVELS = [['', '全部层级'], ['top', '顶层任务'], ['sub', '子任务']];
 const LIST_KEYS = ['q', 'project', 'status', 'tag', 'owner', 'assignee', 'level', 'layout'];
 // The list on screen, repainted by render() when data changes.
 let activeList = null;
@@ -24,6 +24,9 @@ function readListFilters() {
   const q = parseRoute(location.hash).query, f = {};
   for (const k of LIST_KEYS) f[k] = q.get(k) || '';
   if (!LIST_STATUSES.some(([v]) => v === f.status)) f.status = '';
+  // Goals used to be a level; an old link asking for it now filters by the goal tag.
+  if (f.level === 'goal') { f.level = ''; f.tag = f.tag || GOAL_TAG }
+  if (!LIST_LEVELS.some(([v]) => v === f.level)) f.level = '';
   f.layout = f.layout === 'board' ? 'board' : 'list';
   return f;
 }
@@ -46,7 +49,7 @@ function listMatches(d, f, preset, kids, search) {
   if (f.owner && d.Task.Owner !== me(f.owner)) return false;
   if (f.assignee && (f.assignee === 'none' ? o.Assignee : (o.Assignee || '') !== me(f.assignee))) return false;
   if (f.tag && !(d.Task.Tags || []).includes(f.tag)) return false;
-  if (f.level && levelOf(d, kids) !== f.level) return false;
+  if (f.level && levelOf(d) !== f.level) return false;
   return !search || [d.Task.Title, d.Task.Goal, d.Task.ID].some(x => (x || '').toLowerCase().includes(search));
 }
 
@@ -55,6 +58,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
   // A preset fixes its key: a stray URL value for it is ignored, not shown as a chip.
   if (preset.owner) f.owner = '';
   if (preset.assignee) f.assignee = '';
+  if (parseRoute(location.hash).query.get('level') === 'goal') writeListFilters(f);
   const root = h('div', 'tl');
   const headSlot = h('div', 'tl-head');
   const search = el('input'); search.type = 'search'; search.value = f.q;
@@ -103,7 +107,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
   function openPop() {
     pop = h('div', 'tl-pop');
     pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '更多筛选');
-    if (tags.length) pop.append(popField('标签', '筛选标签', 'tag', [['', '全部标签'], ...tags.map(t => [t.ID, '#' + t.Name + (t.Archived ? '（已归档）' : '')])]));
+    if (tags.length) pop.append(popField('标签', '筛选标签', 'tag', [['', '全部标签'], ...tags.map(t => [t.ID, tagLabel(t) + (t.Archived ? '（已归档）' : '')])]));
     if (!preset.owner) pop.append(popField('负责人', '筛选负责人', 'owner', peopleOptions('全部负责人', '我负责的', new Set(taskCache.map(d => d.Task.Owner)))));
     if (!preset.assignee) pop.append(popField('处理人', '筛选处理人', 'assignee', peopleOptions('全部处理人', '我处理的', new Set([...overview.values()].map(o => o.Assignee)), [['none', '未分配']])));
     pop.append(popField('层级', '筛选层级', 'level', LIST_LEVELS));
@@ -144,7 +148,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
     const shown = base.filter(d => statusMatches(d, f.status));
     const tag = tagByID(f.tag);
     chips.replaceChildren(...[
-      f.tag ? chipOf('tag', '标签：' + (tag ? '#' + tag.Name : f.tag)) : null,
+      f.tag ? chipOf('tag', '标签：' + (tag ? tagLabel(tag) : f.tag)) : null,
       f.owner ? chipOf('owner', '负责人：' + (f.owner === 'me' ? '我' : who(f.owner))) : null,
       f.assignee ? chipOf('assignee', '处理人：' + (f.assignee === 'me' ? '我' : f.assignee === 'none' ? '未分配' : who(f.assignee))) : null,
       f.level ? chipOf('level', '层级：' + levelText[f.level]) : null,
@@ -167,7 +171,7 @@ function openRow(node, id) {
     navigate(formatRoute('task', id));
   };
 }
-// titleCell is the task's name, number and marks (目标 level, 等你：role,
+// titleCell is the task's name, number and marks (目标, 等你：role,
 // 新), shared by the table and the board.
 // idTag shows the first 8 characters of a task number; the full one is the tooltip.
 function idTag(id) { const s = el('span', id.slice(0, 8), 'tl-id'); s.title = id; return s }
@@ -175,7 +179,7 @@ function titleCell(d, titles, kids) {
   const id = d.Task.ID, o = overview.get(id) || {};
   const a = el('a', d.Task.Title, 'title'); a.href = formatRoute('task', id);
   const sub = h('div', 'tl-sub', idTag(id),
-    levelOf(d, kids) === 'goal' ? el('span', '目标', 'pill goal') : null,
+    isGoal(d) ? el('span', '目标', 'pill goal') : null,
     inboxMap.has(id) ? el('span', '等你：' + ACTOR_LABEL[inboxMap.get(id)], 'pill mine') : null,
     freshIDs.has(id) ? el('span', '新', 'pill mine') : null,
     titles.has(o.ParentID) ? el('span', '属于「' + titles.get(o.ParentID) + '」', 'small muted') : null,
@@ -217,7 +221,7 @@ function boardOf(rows, kids) {
 // A dialog shared by the list pages, the palette and the subtask entry.
 // Assigning at creation needs a goal; a task saved with only a title opens
 // its requirements editor so it gets one before assignment.
-async function openCreateTask({ projectID = '', parentID = '' } = {}) {
+async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = false } = {}) {
   const members = await directory();
   const title = el('input'); title.name = 'Title'; title.required = true; title.maxLength = 200;
   const project = el('select'); project.name = 'ProjectID'; projectOptions(project, false);
@@ -235,15 +239,15 @@ async function openCreateTask({ projectID = '', parentID = '' } = {}) {
     field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance), field('处理人（可选）', assignee),
     h('div', null, el('span', '标签（可选）', 'small'), picker.node),
     el('p', '可以先只写标题记下来，分配处理人前再补全目标；创建时就选处理人则目标必填。', 'muted small'),
-    status, h('div', 'actions', el('button', parentID ? '创建子任务' : '创建', 'primary')));
-  const dlg = openDialog(parentID ? '新建子任务' : '新建任务', form);
+    status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
+  const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
   dlg.node.classList.add('wide');
   form.onsubmit = handle(async () => {
     status.textContent = '';
     try {
       const v = formdata(form);
       checkCreate(v, goal);
-      const body = { ...v, Tags: picker.value() };
+      const body = { ...v, Tags: asGoal ? [...picker.value(), GOAL_TAG] : picker.value() };
       if (parentID) Object.assign(body, { ProjectID: projectID, ParentID: parentID, Required: required.checked });
       const d = await api('/tasks', 'POST', body);
       dlg.close();
@@ -251,7 +255,9 @@ async function openCreateTask({ projectID = '', parentID = '' } = {}) {
       // goal it is listed there and the parent stays on screen; a task without
       // a goal opens at once so it gets one.
       await refresh(parentID ? [d.Task.ID, parentID] : [d.Task.ID]);
-      if (parentID && d.Task.Goal.trim()) { if (selected === parentID) await show(); return }
+      if (parentID && d.Task.Goal.trim()) { if (selected === parentID) await show(); else repaintTaskList(); return }
+      // A goal with its requirements written stays on the goals page, where it now shows.
+      if (asGoal && d.Task.Goal.trim() && parseRoute(location.hash).name === 'goals') { repaintTaskList(); return }
       if (!d.Task.Goal.trim()) expandBasis = d.Task.ID;
       await navigate(formatRoute('task', d.Task.ID));
       openBasisIfIncomplete(d.Task);
@@ -308,18 +314,24 @@ function projectOptions(select,filter=false,current=''){
  for(const p of projects.filter(p=>filter||!p.Archived||p.ID===current)){const o=el('option',p.Name+(p.Archived?'（已归档）':''));o.value=p.ID;select.append(o)}
 }
 // ---------- Hierarchy and tags ----------
-// Levels are derived from parent links, never stored: a goal is a top-level
-// task that has been split, a subtask has a parent (readable or not).
+// Levels are derived from parent links, never stored: a subtask has a parent
+// (readable or not). A goal is not a level: it is a task carrying the
+// built-in goal tag, which its owner sets.
 const parentOf=id=>overview.get(id)?.ParentID||'';
 function childrenIndex(){const m=new Map();for(const d of taskCache){const p=parentOf(d.Task.ID);if(p){if(!m.has(p))m.set(p,[]);m.get(p).push(d)}}return m}
-function levelOf(d,kids){return parentOf(d.Task.ID)?'sub':kids.has(d.Task.ID)?'goal':'top'}
+function levelOf(d){return parentOf(d.Task.ID)?'sub':'top'}
+const GOAL_TAG='goal';
+const isGoal=d=>(d.Task.Tags||[]).includes(GOAL_TAG);
+// plainTags is the vocabulary people pick from; the built-in goal tag has its own controls.
+const plainTags=()=>tags.filter(t=>!t.BuiltIn);
+const tagLabel=t=>(t.BuiltIn?'':'#')+t.Name;
 function subtree(id,kids){const out=[],stack=[...(kids.get(id)||[])];while(stack.length){const d=stack.pop();out.push(d);stack.push(...(kids.get(d.Task.ID)||[]))}return out}
 const tagByID=id=>tags.find(t=>t.ID===id);
-function tagPills(ids){return (ids||[]).map(id=>{const t=tagByID(id);return t?el('span','#'+t.Name,'pill tag'):null})}
+function tagPills(ids){return (ids||[]).map(id=>{const t=tagByID(id);return t&&!t.BuiltIn?el('span','#'+t.Name,'pill tag'):null})}
 // tagPicker offers active tags, plus archived ones already chosen so they can be kept or removed.
 function tagPicker(chosen=[]){
  const set=new Set(chosen),box=h('div','tag-picker');
- for(const t of tags.filter(t=>!t.Archived||set.has(t.ID))){const c=el('input');c.type='checkbox';c.value=t.ID;c.checked=set.has(t.ID);c.style.width='auto';const l=el('label');l.title=t.Description||'';l.append(c,document.createTextNode('#'+t.Name+(t.Archived?'（已归档）':'')));box.append(l)}
+ for(const t of plainTags().filter(t=>!t.Archived||set.has(t.ID))){const c=el('input');c.type='checkbox';c.value=t.ID;c.checked=set.has(t.ID);c.style.width='auto';const l=el('label');l.title=t.Description||'';l.append(c,document.createTextNode('#'+t.Name+(t.Archived?'（已归档）':'')));box.append(l)}
  if(!box.children.length)box.append(el('span','空间还没有标签，'+(viewer.CanAdmin?'可在「空间设置」中导入推荐标签或自行添加。':'请联系管理员在「空间设置」中导入推荐标签。'),'muted small'));
  return {node:box,value:()=>[...box.querySelectorAll('input:checked')].map(c=>c.value)};
 }

@@ -196,7 +196,7 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			if e != nil {
 				return e
 			}
-			out.Viewer = p.ID
+			out.Viewer, out.ForMe = p.ID, waitsOn(p, t, *out)
 			if out.Participants, e = s.d.Participants.ListParticipants(tx, t.Tenant, t.ID); e != nil {
 				return e
 			}
@@ -272,7 +272,7 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			return e
 		}
 		// A person sees which of their own Agents take part in each row.
-		var agents []string
+		var agents []az.MemberOption
 		if p.Kind == "human" {
 			if agents, e = s.d.Agents.AgentsOf(tx, p.Tenant, p.ID); e != nil {
 				return e
@@ -371,12 +371,12 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 }
 
 // takingPart keeps the agents found among a task's participants, in order.
-func takingPart(agents, participants []string) []string {
+func takingPart(agents []az.MemberOption, participants []string) []string {
 	var out []string
 	for _, a := range agents {
 		for _, q := range participants {
-			if a == q {
-				out = append(out, a)
+			if a.Subject == q {
+				out = append(out, a.Subject)
 				break
 			}
 		}

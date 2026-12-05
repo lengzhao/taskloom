@@ -62,6 +62,8 @@ type Snapshot struct {
 	ResultCommit *commit.Commit
 	Assignee     string
 	NextActor    Actor
+	// ForMe says NextActor is the viewer, judged as for a list row.
+	ForMe bool `json:",omitempty"`
 	// Blocked holds, for actions relevant to this viewer, why each is not
 	// allowed now: a stable code and its text from fault.Message.
 	Blocked                                             map[string]Reason `json:",omitempty"`

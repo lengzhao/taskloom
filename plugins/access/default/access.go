@@ -251,7 +251,7 @@ func (s *Service) viaAgent(ctx context.Context, p identity.Principal, t task.Tas
 	}
 	for _, a := range agents {
 		if handling {
-			assigned, err := s.d.Store.IsAssigned(ctx, p.Tenant, t.ID, a)
+			assigned, err := s.d.Store.IsAssigned(ctx, p.Tenant, t.ID, a.Subject)
 			if err != nil {
 				return false, err
 			}
@@ -259,13 +259,13 @@ func (s *Service) viaAgent(ctx context.Context, p identity.Principal, t task.Tas
 				continue
 			}
 		}
-		ok, err := s.d.Store.HasParticipant(ctx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: a})
+		ok, err := s.d.Store.HasParticipant(ctx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: a.Subject})
 		if err != nil {
 			return false, err
 		}
 		// A handler hands work on only while still taking part, as for the
 		// Agent itself; reading also follows the task's project.
-		if ok || (!handling && project != nil && project.Includes(a)) {
+		if ok || (!handling && project != nil && project.Includes(a.Subject)) {
 			return true, nil
 		}
 	}

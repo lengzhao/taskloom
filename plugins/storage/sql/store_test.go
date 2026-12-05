@@ -234,7 +234,7 @@ func TestAgentsOfListsOnlyActiveOwnedAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.AgentsOf(ctx, "t", "zs")
-	if err != nil || len(got) != 2 || got[0] != "b1" || got[1] != "b2" {
+	if err != nil || len(got) != 2 || got[0].Subject != "b1" || got[1].Subject != "b2" || got[0].Kind != "agent" || got[0].OwnerID != "zs" {
 		t.Fatalf("agents of zs = %v, %v", got, err)
 	}
 	if got, err = s.AgentsOf(ctx, "t", "b1"); err != nil || len(got) != 0 {

@@ -44,7 +44,9 @@ func TestReadOnlyProvidersAreSufficient(t *testing.T) {
 
 func (relations) IsAssigned(context.Context, string, string, string) (bool, error) { return false, nil }
 func (relations) AssignedBy(context.Context, string, string) (string, error)       { return "", nil }
-func (relations) AgentsOf(context.Context, string, string) ([]string, error)       { return nil, nil }
+func (relations) AgentsOf(context.Context, string, string) ([]az.MemberOption, error) {
+	return nil, nil
+}
 
 type fixedRelations struct {
 	role                  string
@@ -64,7 +66,9 @@ func (r fixedRelations) IsAssigned(context.Context, string, string, string) (boo
 func (r fixedRelations) AssignedBy(context.Context, string, string) (string, error) {
 	return r.assigner, nil
 }
-func (fixedRelations) AgentsOf(context.Context, string, string) ([]string, error) { return nil, nil }
+func (fixedRelations) AgentsOf(context.Context, string, string) ([]az.MemberOption, error) {
+	return nil, nil
+}
 
 // Task writes run without a separate task.read check, so every principal
 // allowed a task write must also be allowed to read that task.
@@ -284,11 +288,14 @@ func (w agentWorld) IsAssigned(_ context.Context, _, _, subject string) (bool, e
 	return subject == "bot" && w.assigned, nil
 }
 func (agentWorld) AssignedBy(context.Context, string, string) (string, error) { return "", nil }
-func (w agentWorld) AgentsOf(_ context.Context, _, owner string) ([]string, error) {
+func (w agentWorld) AgentsOf(_ context.Context, _, owner string) ([]az.MemberOption, error) {
+	var out []az.MemberOption
 	if owner == "boss" {
-		return w.agents, nil
+		for _, a := range w.agents {
+			out = append(out, az.MemberOption{Subject: a, Kind: "agent", OwnerID: owner})
+		}
 	}
-	return nil, nil
+	return out, nil
 }
 
 type botProjects struct{}

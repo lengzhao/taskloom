@@ -318,8 +318,26 @@ func TestSkillsExampleOverlayBuilds(t *testing.T) {
 }
 
 // The Lark notification overlay adds its nodes to the real default graph.
+// The notify example is merged together with the OAuth login example: it
+// lists oauth-login among the HTTP modules, whose node that example defines.
 func TestNotifyExampleBuilds(t *testing.T) {
-	if _, _, err := cfg.BuildFiles(context.Background(), "../../base.yaml", "../../examples/notify/lark.config.yaml"); err != nil {
+	notify, err := os.ReadFile("../../examples/notify/lark.config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oauth, err := os.ReadFile("../../examples/login/oauth.config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := bytes.Index(oauth, []byte("\noauth-login:"))
+	if at < 0 {
+		t.Fatal("oauth example has no oauth-login node")
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err = os.WriteFile(path, append(append(notify, '\n'), oauth[at:]...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = cfg.BuildFiles(context.Background(), "../../base.yaml", path); err != nil {
 		t.Fatal(err)
 	}
 }

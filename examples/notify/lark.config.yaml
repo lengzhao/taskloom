@@ -59,5 +59,7 @@ server:
     components: [http, notify-lark]
 http:
   deps:
-    # Lists replace the base list whole: keep every base module.
-    modules: [health, workspace-api, task-api, work-api, file-api, mcp-api, audit-api, notify-lark]
+    # Lists replace the base list whole: keep every base module, the OAuth
+    # example's oauth-login (its node comes from that example) and the
+    # callback route.
+    modules: [health, workspace-api, task-api, work-api, file-api, mcp-api, audit-api, oauth-login, notify-lark]

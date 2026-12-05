@@ -104,8 +104,8 @@ type notifyFixture struct {
 	store notify.Store
 }
 
-// setupNotify builds the base graph merged with the example Lark overlay,
-// pointing the overlay at a fake Feishu server.
+// setupNotify builds the base graph merged with the example Lark overlay and
+// the OAuth login node, pointing the overlay at a fake Feishu server.
 func setupNotify(t *testing.T) *notifyFixture {
 	t.Helper()
 	raw, e := os.ReadFile("../../examples/notify/lark.config.yaml")
@@ -116,6 +116,16 @@ func setupNotify(t *testing.T) *notifyFixture {
 	if e = yaml.Unmarshal(raw, &override); e != nil {
 		t.Fatal(e)
 	}
+	// Merged with the OAuth login example, as the overlay says.
+	raw, e = os.ReadFile("../../examples/login/oauth.config.yaml")
+	if e != nil {
+		t.Fatal(e)
+	}
+	oauth := map[string]any{}
+	if e = yaml.Unmarshal(raw, &oauth); e != nil {
+		t.Fatal(e)
+	}
+	override["oauth-login"] = oauth["oauth-login"]
 	fake := &fakeLark{}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)

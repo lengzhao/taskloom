@@ -236,11 +236,14 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 // a missed card beats a duplicate one.
 func (n *Notifier) push(ctx context.Context, subject, taskID string, w wait) error {
 	rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: taskID, Role: string(w.role), Object: w.object}
-	own, err := n.ownAction(ctx, w.view, subject, w.role)
-	if err != nil {
-		return err
+	by := ""
+	if w.role == taskview.ActorAssignee {
+		var err error
+		if by, err = n.d.Tasks.AssignedBy(ctx, n.c.Tenant, taskID); err != nil {
+			return err
+		}
 	}
-	if own {
+	if ownAction(w.view, by) {
 		return n.d.Store.SaveDelivery(ctx, rec)
 	}
 	body := renderCard(n.cardFor(ctx, w.view, subject, w.role))
@@ -430,36 +433,44 @@ func (n *Notifier) isLark(subject string) bool {
 
 func (n *Notifier) link(taskID string) string { return n.c.AppURL + "#/task/" + taskID }
 
-// ownAction says the person's own write made the task wait on them, judged by
-// the fact behind each role: the question's asker, the result's author, who
-// made the assignment, or, for the owner, the last commit (creating or handing
-// over a task writes one). An assignment writes no commit, so a self-assignment
-// stays theirs until someone else writes after it (an answer, a rejection).
-func (n *Notifier) ownAction(ctx context.Context, v taskview.View, subject string, role taskview.Actor) (bool, error) {
+// ownAction says the viewer's own write made the task wait on them, judged by
+// the fact behind the role they wait in (v.NextActor):
+//   - addressee: they asked the question themself;
+//   - reviewer: they wrote the result under review;
+//   - owner: they wrote the last commit (creating or handing over a task
+//     writes one);
+//   - assignee: they made the assignment (assignedBy, read by the caller only
+//     for this role). An assignment writes no commit, so it stays their own
+//     until someone else writes after their last progress (an answer to their
+//     question, a rejection).
+func ownAction(v taskview.View, assignedBy string) bool {
+	me := v.Viewer
 	var last *commit.Commit
 	if len(v.Commits) > 0 {
 		last = &v.Commits[len(v.Commits)-1]
 	}
-	switch role {
+	switch v.NextActor {
 	case taskview.ActorAddressee:
-		q := questionFor(v, subject)
-		return q != nil && q.Asker == subject, nil
+		q := questionFor(v, me)
+		return q != nil && q.Asker == me
 	case taskview.ActorReviewer:
-		return v.ResultCommit != nil && v.ResultCommit.Author == subject, nil
+		return v.ResultCommit != nil && v.ResultCommit.Author == me
+	case taskview.ActorOwner:
+		return last != nil && last.Author == me
 	case taskview.ActorAssignee:
-		by, err := n.d.Tasks.AssignedBy(ctx, n.c.Tenant, v.Task.ID)
-		if err != nil || by != subject {
-			return false, err
+		if assignedBy != me {
+			return false
 		}
-		since := time.Time{}
+		if last == nil || last.Author == me {
+			return true
+		}
+		var since time.Time
 		if v.Execution != nil {
 			since = v.Execution.ProgressAt
 		}
-		return last == nil || last.Author == subject || !last.CreatedAt.After(since), nil
-	case taskview.ActorOwner:
-		return last != nil && last.Author == subject, nil
+		return !last.CreatedAt.After(since)
 	}
-	return false, nil
+	return false
 }
 
 func sorted(set map[string]bool) []string {

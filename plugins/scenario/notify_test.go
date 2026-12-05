@@ -32,6 +32,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	workspace "github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/plugins/notify/lark"
 	httptransport "github.com/lengzhao/taskloom/plugins/transport/http"
@@ -294,6 +295,62 @@ func TestNotifySkipsOwnActionsAndNonLarkPeople(t *testing.T) {
 	}
 	if _, e := f.store.Delivery(f.ctx, "t", "worker", other); !errors.Is(e, fault.ErrNotFound) {
 		t.Fatal("non-Feishu member recorded", e)
+	}
+}
+
+// An assignment writes no commit, so whose action it was comes from who made
+// the assignment, not from whoever wrote the last commit.
+func TestNotifyOwnActionIsWhoAssigned(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	u2 := f.larkUser(t, "lark:u2")
+	f.sync(t) // baseline
+	// u2 commented last, then u1 assigns the task to u2: u2 must be told.
+	given := f.newTask(t, u1, "given")
+	if e := f.tasks.SetParticipant(f.ctx, u1, "join-u2", workspace.Participation{TaskID: given, Subject: "lark:u2", Present: true}); e != nil {
+		t.Fatal(e)
+	}
+	if e := f.comment(u2, "u2-said", given); e != nil {
+		t.Fatal(e)
+	}
+	f.assign(t, u1, "to-u2", given, "lark:u2")
+	// u2 commented last on u1's task, then u1 takes it on themselves: no card.
+	taken := f.newTask(t, u1, "taken")
+	if e := f.tasks.SetParticipant(f.ctx, u1, "join-u2b", workspace.Participation{TaskID: taken, Subject: "lark:u2", Present: true}); e != nil {
+		t.Fatal(e)
+	}
+	if e := f.comment(u2, "u2-said-b", taken); e != nil {
+		t.Fatal(e)
+	}
+	f.assign(t, u1, "self", taken, "lark:u1")
+	f.sync(t)
+	sent := f.lark.sends()
+	if len(sent) != 1 || sent[0].User != "u2" {
+		t.Fatal("want exactly one card, to u2", sent)
+	}
+	if d, e := f.store.Delivery(f.ctx, "t", "lark:u1", taken); e != nil || d.MessageID != "" {
+		t.Fatal("self-assignment pushed or not recorded", d, e)
+	}
+	// u1 asks u2 on the task u1 took on; u2's answer hands the work back to
+	// u1, which is someone else's write after the self-assignment: u1 is told.
+	v, e := f.query.Read(f.ctx, u1, taken, taskview.TimelineFilter{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.questions().Ask(f.ctx, u1, "u1-asks", question.Ask{TaskID: taken, RoundID: v.Position.RoundID, Body: "哪个版本？", Addressee: "lark:u2"}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	if v, e = f.query.Read(f.ctx, u2, taken, taskview.TimelineFilter{}); e != nil || len(v.Questions) != 1 {
+		t.Fatal("question not open", e)
+	}
+	if _, e = f.questions().Answer(f.ctx, u2, "u2-answers", question.Answer{TaskID: taken, QuestionID: v.Questions[0].ID, Body: "v2"}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	sent = f.lark.sends()
+	if len(sent) != 3 || sent[1].User != "u2" || sent[2].User != "u1" || !strings.Contains(sent[2].Content, "分给你处理") {
+		t.Fatal("want u2's question card, then u1's card once the answer hands the work back", sent)
 	}
 }
 

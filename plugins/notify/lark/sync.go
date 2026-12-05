@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"time"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
@@ -239,7 +241,11 @@ func (n *Notifier) push(ctx context.Context, subject, taskID string, w wait) err
 		}
 		view = &v
 	}
-	if lastAuthoredBy(*view, subject) {
+	own, err := n.ownAction(ctx, *view, subject, w.role)
+	if err != nil {
+		return err
+	}
+	if own {
 		return n.d.Store.SaveDelivery(ctx, rec)
 	}
 	body := renderCard(n.cardFor(ctx, *view, subject, w.role))
@@ -455,8 +461,36 @@ func (n *Notifier) isLark(subject string) bool {
 
 func (n *Notifier) link(taskID string) string { return n.c.AppURL + "#/task/" + taskID }
 
-func lastAuthoredBy(v taskview.View, subject string) bool {
-	return len(v.Commits) > 0 && v.Commits[len(v.Commits)-1].Author == subject
+// ownAction says the person's own write made the task wait on them, judged by
+// the fact behind each role: the question's asker, the result's author, who
+// made the assignment, or, for the owner, the last commit (creating or handing
+// over a task writes one). An assignment writes no commit, so a self-assignment
+// stays theirs until someone else writes after it (an answer, a rejection).
+func (n *Notifier) ownAction(ctx context.Context, v taskview.View, subject string, role taskview.Actor) (bool, error) {
+	var last *commit.Commit
+	if len(v.Commits) > 0 {
+		last = &v.Commits[len(v.Commits)-1]
+	}
+	switch role {
+	case taskview.ActorAddressee:
+		q := questionFor(v, subject)
+		return q != nil && q.Asker == subject, nil
+	case taskview.ActorReviewer:
+		return v.ResultCommit != nil && v.ResultCommit.Author == subject, nil
+	case taskview.ActorAssignee:
+		by, err := n.d.Tasks.AssignedBy(ctx, n.c.Tenant, v.Task.ID)
+		if err != nil || by != subject {
+			return false, err
+		}
+		since := time.Time{}
+		if v.Execution != nil {
+			since = v.Execution.ProgressAt
+		}
+		return last == nil || last.Author == subject || !last.CreatedAt.After(since), nil
+	case taskview.ActorOwner:
+		return last != nil && last.Author == subject, nil
+	}
+	return false, nil
 }
 
 func sorted(set map[string]bool) []string {

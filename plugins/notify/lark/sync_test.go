@@ -73,6 +73,10 @@ func (stubTasks) GetTask(_ context.Context, tenant, id string) (task.Task, error
 	return task.Task{Tenant: tenant, ID: id, Title: "t", Owner: "lark:owner"}, nil
 }
 
+func (stubTasks) AssignedBy(context.Context, string, string) (string, error) {
+	return "lark:owner", nil
+}
+
 // stubQueries: lark:u1 waits on t1 as assignee unless listErr is set.
 type stubQueries struct {
 	taskview.Queries

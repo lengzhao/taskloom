@@ -30,12 +30,20 @@ type Deps struct {
 	Events     record.EventLog     `json:"events"`
 	Vouch      identity.Voucher    `json:"vouch"`
 	Members    az.MemberDirectory  `json:"members"`
-	Tasks      task.Reader         `json:"tasks"`
+	Tasks      TaskFacts           `json:"tasks"`
 	Queries    taskview.Queries    `json:"queries"`
 	Store      notify.Store        `json:"store"`
 	Executions execution.Commands  `json:"executions"`
 	Reviews    acceptance.Commands `json:"reviews"`
 	Questions  question.Commands   `json:"questions"`
+}
+
+// TaskFacts is what the notifier reads about a task before reading as anyone:
+// its owner and title, and who made its current assignment (an assignment
+// writes no commit, so this is how a self-assignment is told apart).
+type TaskFacts interface {
+	task.Reader
+	AssignedBy(ctx context.Context, tenant, taskID string) (string, error)
 }
 
 // Notifier follows one tenant's change events and pushes a Lark card to each

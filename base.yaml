@@ -124,6 +124,7 @@ task-query:
   use: query/task
   deps:
     participants: sql
+    agents: sql
     questions: sql
     commits: sql
     plan: sql

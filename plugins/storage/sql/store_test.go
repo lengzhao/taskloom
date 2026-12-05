@@ -207,3 +207,39 @@ func TestPrincipalNameMigrationSearchAndRename(t *testing.T) {
 		t.Fatalf("rename missing = %v", err)
 	}
 }
+
+func TestAgentsOfListsOnlyActiveOwnedAgents(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "t.db"))
+	if err := s.Do(ctx, func(tx context.Context) error {
+		for _, p := range []identity.Principal{
+			{Tenant: "t", ID: "zs", Kind: "human"},
+			{Tenant: "t", ID: "ls", Kind: "human"},
+			{Tenant: "t", ID: "b2", Kind: "agent", OwnerID: "zs"},
+			{Tenant: "t", ID: "b1", Kind: "agent", OwnerID: "zs"},
+			{Tenant: "t", ID: "off", Kind: "agent", OwnerID: "zs"},
+			{Tenant: "t", ID: "other", Kind: "agent", OwnerID: "ls"},
+			{Tenant: "u", ID: "far", Kind: "agent", OwnerID: "zs"},
+		} {
+			if err := s.CreatePrincipal(tx, p); err != nil {
+				return err
+			}
+			if err := s.SetMember(tx, az.Member{Tenant: p.Tenant, Subject: p.ID, Role: "member", Active: p.ID != "off"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.AgentsOf(ctx, "t", "zs")
+	if err != nil || len(got) != 2 || got[0] != "b1" || got[1] != "b2" {
+		t.Fatalf("agents of zs = %v, %v", got, err)
+	}
+	if got, err = s.AgentsOf(ctx, "t", "b1"); err != nil || len(got) != 0 {
+		t.Fatalf("agents of an agent = %v, %v", got, err)
+	}
+	if got, err = s.AgentsOf(ctx, "t", ""); err != nil || len(got) != 0 {
+		t.Fatalf("agents of nobody = %v, %v", got, err)
+	}
+}

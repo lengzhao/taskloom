@@ -57,6 +57,52 @@ function renderGoals(root) {
 }
 route('goals', async r => { plainPage(renderGoals); await list() });
 
+// ---------- My Agents ----------
+// #/agents: the tasks each of the viewer's own active Agents takes part in
+// (row.Agents, judged by the server). The viewer reads them, guides the Agent
+// in the task's comments and, while it handles one, hands the work on or takes
+// it over from the task page; managing and accepting stay with the owner.
+const myAgents = () => (people || []).filter(m => m.Kind === 'agent' && m.OwnerID === viewer.Subject);
+function syncAgentNav() { const n = $('nav-agents'); if (n) n.hidden = !viewer || !myAgents().length }
+const AGENT_RECENT = 10;
+let agentShowAll = new Set();
+function renderAgents(root) {
+  const agents = myAgents();
+  root.append(pageHead('我的 Agent'), el('p', '你名下 Agent 参与的任务。你可以在任务里留言指导它；它正在处理时，你也可以在任务页改派，或交给自己接手。管理和验收仍归任务负责人。', 'muted'));
+  if (!agents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent。'))); return }
+  const kids = childrenIndex();
+  for (const a of agents) {
+    const rows = taskCache.filter(d => (overview.get(d.Task.ID)?.Agents || []).includes(a.Subject));
+    const waiting = [], handling = [], past = [];
+    for (const d of rows) {
+      const o = overview.get(d.Task.ID) || {};
+      if (inboxMap.has(d.Task.ID)) waiting.push(d);
+      else if (d.Position.Status === 'active' && o.Assignee === a.Subject) handling.push(d);
+      else past.push(d);
+    }
+    const card = h('div', 'panel');
+    card.append(el('h3', '🤖 ' + (a.Name || a.Subject)));
+    if (!rows.length) card.append(el('p', '它还没有参与任何你能看到的任务。', 'muted small'));
+    const section = (label, list, hint) => {
+      if (!list.length) return;
+      card.append(h('div', 'agent-group', el('strong', label + ' ' + list.length), hint ? el('span', ' · ' + hint, 'muted small') : null), tableOf(list, kids));
+    };
+    section('等我处理', waiting, '等你验收、回答，或你已接手');
+    section('在处理', handling, '卡住时可以留言指导，或在任务页改派、接手');
+    if (past.length) {
+      const all = agentShowAll.has(a.Subject);
+      const shown = all ? past : byUpdated(past).slice(0, AGENT_RECENT);
+      section('参与过', shown, '已完成、已取消，或已转交给别人');
+      if (past.length > AGENT_RECENT) card.append(h('div', 'actions', button(all ? '只看最近 ' + AGENT_RECENT + ' 条' : '显示全部 ' + past.length + ' 条', () => {
+        if (all) agentShowAll.delete(a.Subject); else agentShowAll.add(a.Subject);
+        activeList.paint();
+      }, 'link')));
+    }
+    root.append(card);
+  }
+}
+route('agents', async r => { plainPage(renderAgents); await list() });
+
 // ---------- Projects ----------
 let showArchived = false;
 const memberText = p => '成员 ' + ((p.Members || []).map(who).join('、') || '无');

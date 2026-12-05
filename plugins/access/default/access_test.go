@@ -47,6 +47,9 @@ func (relations) AssignedBy(context.Context, string, string) (string, error)    
 func (relations) AgentsOf(context.Context, string, string) ([]az.MemberOption, error) {
 	return nil, nil
 }
+func (relations) AgentParticipants(context.Context, string, string, string) ([]string, error) {
+	return nil, nil
+}
 
 type fixedRelations struct {
 	role                  string
@@ -67,6 +70,9 @@ func (r fixedRelations) AssignedBy(context.Context, string, string) (string, err
 	return r.assigner, nil
 }
 func (fixedRelations) AgentsOf(context.Context, string, string) ([]az.MemberOption, error) {
+	return nil, nil
+}
+func (fixedRelations) AgentParticipants(context.Context, string, string, string) ([]string, error) {
 	return nil, nil
 }
 
@@ -293,6 +299,17 @@ func (w agentWorld) AgentsOf(_ context.Context, _, owner string) ([]az.MemberOpt
 	if owner == "boss" {
 		for _, a := range w.agents {
 			out = append(out, az.MemberOption{Subject: a, Kind: "agent", OwnerID: owner})
+		}
+	}
+	return out, nil
+}
+
+func (w agentWorld) AgentParticipants(ctx context.Context, tenant, _, owner string) ([]string, error) {
+	agents, _ := w.AgentsOf(ctx, tenant, owner)
+	var out []string
+	for _, a := range agents {
+		if a.Subject == "bot" && w.participant {
+			out = append(out, a.Subject)
 		}
 	}
 	return out, nil

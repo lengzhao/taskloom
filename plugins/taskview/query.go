@@ -43,7 +43,14 @@ type QueryDeps struct {
 	// Agents names the caller's own Agents, so a list row can say which of
 	// them take part in it; the thirteenth reader, kept because the row is
 	// derived per viewer on read and nothing about it is stored.
-	Agents az.AgentLister `json:"agents"`
+	Agents AgentReader `json:"agents"`
+}
+
+// AgentReader names the caller's own Agents (to skip the per-row read when
+// there are none) and which of them take part in a task.
+type AgentReader interface {
+	az.AgentLister
+	az.AgentParticipation
 }
 type Query struct{ d QueryDeps }
 
@@ -295,11 +302,13 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			}
 			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
 			if len(agents) > 0 {
-				in, e := s.d.Participants.ListParticipants(tx, t.Tenant, t.ID)
+				in, e := s.d.Agents.AgentParticipants(tx, t.Tenant, t.ID, p.ID)
 				if e != nil {
 					return e
 				}
-				row.Agents = takingPart(agents, in)
+				if len(in) > 0 {
+					row.Agents = in
+				}
 			}
 			l, e := s.d.Plan.Parent(tx, t.Tenant, t.ID)
 			if e == nil {
@@ -368,20 +377,6 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 		return nil
 	})
 	return out, next, e
-}
-
-// takingPart keeps the agents found among a task's participants, in order.
-func takingPart(agents []az.MemberOption, participants []string) []string {
-	var out []string
-	for _, a := range agents {
-		for _, q := range participants {
-			if a.Subject == q {
-				out = append(out, a.Subject)
-				break
-			}
-		}
-	}
-	return out
 }
 
 func waitsOn(p identity.Principal, t task.Task, v taskview.Snapshot) bool {

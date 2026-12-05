@@ -53,16 +53,35 @@ func (s *Store) SetParticipant(ctx context.Context, p az.Participant, present bo
 	})
 }
 
+// ownedAgents is the one definition of a person's own Agents: active members
+// (member or admin) whose principal is an Agent owned by owner.
+func ownedAgents(db *gorm.DB, tenant, owner string) *gorm.DB {
+	return db.Table("member_rows AS m").
+		Joins("JOIN principal_rows AS p ON p.tenant = m.tenant AND p.subject = m.subject").
+		Where("m.tenant = ? AND m.active = ? AND m.role IN ? AND p.kind = ? AND p.owner_id = ?", tenant, true, []string{"member", "admin"}, "agent", owner)
+}
+
 func (s *Store) AgentsOf(ctx context.Context, tenant, owner string) ([]az.MemberOption, error) {
 	out := []az.MemberOption{}
 	if owner == "" {
 		return out, nil
 	}
 	e := s.use(ctx, false, func(db *gorm.DB) error {
-		return db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id").
-			Joins("JOIN principal_rows AS p ON p.tenant = m.tenant AND p.subject = m.subject").
-			Where("m.tenant = ? AND m.active = ? AND m.role IN ? AND p.kind = ? AND p.owner_id = ?", tenant, true, []string{"member", "admin"}, "agent", owner).
+		return ownedAgents(db, tenant, owner).Select("m.subject, p.name, p.kind, p.owner_id").
 			Order("m.subject").Scan(&out).Error
+	})
+	return out, e
+}
+
+func (s *Store) AgentParticipants(ctx context.Context, tenant, taskID, owner string) ([]string, error) {
+	out := []string{}
+	if owner == "" {
+		return out, nil
+	}
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return ownedAgents(db, tenant, owner).
+			Joins("JOIN participant_rows AS r ON r.tenant = m.tenant AND r.subject = m.subject AND r.task_id = ?", taskID).
+			Order("m.subject").Pluck("m.subject", &out).Error
 	})
 	return out, e
 }

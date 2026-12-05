@@ -167,20 +167,24 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		if ok {
 			return nil
 		}
+		var project *catalog.Project
 		if t.ProjectID != "" {
-			project, e := s.d.Projects.GetProject(ctx, p.Tenant, t.ProjectID)
+			v, e := s.d.Projects.GetProject(ctx, p.Tenant, t.ProjectID)
 			if e != nil && !errors.Is(e, fault.ErrNotFound) {
 				return e
 			}
-			if e == nil && project.Includes(p.ID) {
-				return nil
+			if e == nil {
+				project = &v
 			}
+		}
+		if project != nil && project.Includes(p.ID) {
+			return nil
 		}
 		// A person acts for their own Agents: what a participant may do, on a
 		// task one of their active Agents may read. Execution stays with the
 		// handler, so a person takes the work over by reassigning it.
 		if op == "task.read" || op == "commit.append" || op == "file.upload" {
-			ok, e := s.viaAgent(ctx, p, t, false)
+			ok, e := s.agentReads(ctx, p, t, project)
 			if e != nil {
 				return e
 			}
@@ -224,49 +228,49 @@ func (s *Service) mayReassign(ctx context.Context, p identity.Principal, t task.
 		}
 	}
 	// The owner of the handling Agent may hand its work on, to themself too.
-	return s.viaAgent(ctx, p, t, true)
+	return s.agentHandles(ctx, p, t)
 }
 
-// viaAgent reports whether one of p's active Agents may read t (as a
-// participant or through the task's project) or, when handling is set, is its
-// current handler and still a participant. Only a person acts for Agents; an Agent gains
-// nothing from its owner, and a deactivated Agent grants nothing.
-func (s *Service) viaAgent(ctx context.Context, p identity.Principal, t task.Task, handling bool) (bool, error) {
+// agentReads reports whether one of p's active Agents may read t: as a
+// participant, or through the task's project (already read by the caller).
+// Only a person acts for Agents; an Agent gains nothing from its owner, and a
+// deactivated Agent grants nothing.
+func (s *Service) agentReads(ctx context.Context, p identity.Principal, t task.Task, project *catalog.Project) (bool, error) {
 	if p.Kind != "human" {
 		return false, nil
 	}
+	in, err := s.d.Store.AgentParticipants(ctx, p.Tenant, t.ID, p.ID)
+	if err != nil || len(in) > 0 {
+		return len(in) > 0, err
+	}
+	if project == nil {
+		return false, nil
+	}
 	agents, err := s.d.Store.AgentsOf(ctx, p.Tenant, p.ID)
-	if err != nil || len(agents) == 0 {
+	if err != nil {
 		return false, err
 	}
-	var project *catalog.Project
-	if t.ProjectID != "" {
-		v, err := s.d.Projects.GetProject(ctx, p.Tenant, t.ProjectID)
-		if err != nil && !errors.Is(err, fault.ErrNotFound) {
-			return false, err
-		}
-		if err == nil {
-			project = &v
+	for _, a := range agents {
+		if project.Includes(a.Subject) {
+			return true, nil
 		}
 	}
-	for _, a := range agents {
-		if handling {
-			assigned, err := s.d.Store.IsAssigned(ctx, p.Tenant, t.ID, a.Subject)
-			if err != nil {
-				return false, err
-			}
-			if !assigned {
-				continue
-			}
-		}
-		ok, err := s.d.Store.HasParticipant(ctx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: a.Subject})
-		if err != nil {
-			return false, err
-		}
-		// A handler hands work on only while still taking part, as for the
-		// Agent itself; reading also follows the task's project.
-		if ok || (!handling && project != nil && project.Includes(a.Subject)) {
-			return true, nil
+	return false, nil
+}
+
+// agentHandles reports whether one of p's active Agents is t's current
+// handler and still takes part in it, as the Agent itself must to hand on.
+func (s *Service) agentHandles(ctx context.Context, p identity.Principal, t task.Task) (bool, error) {
+	if p.Kind != "human" {
+		return false, nil
+	}
+	in, err := s.d.Store.AgentParticipants(ctx, p.Tenant, t.ID, p.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range in {
+		if assigned, err := s.d.Store.IsAssigned(ctx, p.Tenant, t.ID, a); err != nil || assigned {
+			return assigned, err
 		}
 	}
 	return false, nil

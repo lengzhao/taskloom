@@ -212,3 +212,44 @@ func TestStopLetsInFlightRequestsFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type externalModule struct{}
+
+func (externalModule) Routes() []httpapi.Route {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	return []httpapi.Route{
+		{Method: "POST", Path: "/integrations/lark/callback", Operation: "test.external", Handler: ok, External: true},
+		{Method: "POST", Path: "/internal", Operation: "test.internal", Handler: ok},
+	}
+}
+
+// An External route authenticates its caller itself, so only the browser
+// checks are skipped; the response envelope stays.
+func TestExternalRoutesSkipBrowserChecks(t *testing.T) {
+	h, err := transport.New(transport.Config{Listen: "127.0.0.1:0", Origin: "https://tasks.example.com"}, transport.Deps{Modules: []httpapi.Module{externalModule{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(path, origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, nil)
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	ext := post("/v1/integrations/lark/callback", "https://open.feishu.cn")
+	if ext.Code != 200 {
+		t.Errorf("external route got %d", ext.Code)
+	}
+	if got := post("/v1/internal", "https://open.feishu.cn"); got.Code != 403 || !strings.Contains(got.Body.String(), "origin_rejected") {
+		t.Errorf("internal foreign origin got %d %s", got.Code, got.Body.String())
+	}
+	if got := post("/v1/internal", "https://tasks.example.com"); got.Code != 403 || !strings.Contains(got.Body.String(), "request_header_required") {
+		t.Errorf("internal headerless write got %d %s", got.Code, got.Body.String())
+	}
+	for _, w := range []*httptest.ResponseRecorder{ext, post("/v1/internal", "")} {
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Error("envelope headers missing")
+		}
+	}
+}

@@ -169,11 +169,15 @@ func logged(operation string, next stdhttp.Handler) stdhttp.Handler {
 	})
 }
 
-func guard(origin string, next stdhttp.Handler) stdhttp.Handler {
+func guard(origin string, external bool, next stdhttp.Handler) stdhttp.Handler {
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+		if external {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if o := r.Header.Get("Origin"); o != "" && o != origin {
 			httpx.Reject(w, 403, "origin_rejected", "请求来源不被允许")
 			return
@@ -209,7 +213,7 @@ func mount(mux *stdhttp.ServeMux, prefix, origin string, modules []httpapi.Modul
 				return errors.New("invalid route method")
 			}
 			operations[route.Operation] = true
-			mux.Handle(route.Method+" "+prefix+route.Path, logged(route.Operation, guard(origin, route.Handler)))
+			mux.Handle(route.Method+" "+prefix+route.Path, logged(route.Operation, guard(origin, route.External, route.Handler)))
 		}
 	}
 	return nil

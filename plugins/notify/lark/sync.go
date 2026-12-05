@@ -50,7 +50,19 @@ func (n *Notifier) Sync(ctx context.Context) error {
 			case record.EventTaskChanged:
 				ids[e.Resource] = true
 			case record.EventAccessChanged:
-				access = true
+				// A change of one task's people (a question to a new
+				// participant, a participant added, leaving a project)
+				// touches that task only; any other resource (membership,
+				// project, a first login) may touch every task.
+				_, err := n.d.Tasks.GetTask(ctx, tenant, e.Resource)
+				switch {
+				case err == nil:
+					ids[e.Resource] = true
+				case errors.Is(err, fault.ErrNotFound):
+					access = true
+				default:
+					return err
+				}
 			}
 		}
 		if access {

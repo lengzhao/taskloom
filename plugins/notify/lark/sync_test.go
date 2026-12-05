@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,14 +24,22 @@ import (
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
-type stubEvents struct{ record.EventLog }
+// stubEvents serves one batch at sequence 5: kind on resource, by default a
+// change of task t1.
+type stubEvents struct {
+	record.EventLog
+	kind, resource string
+}
 
 func (stubEvents) EventFloor(context.Context) (int64, error) { return 0, nil }
-func (stubEvents) ReadEvents(_ context.Context, tenant string, after int64, _ int) ([]record.Event, error) {
+func (e stubEvents) ReadEvents(_ context.Context, tenant string, after int64, _ int) ([]record.Event, error) {
 	if after >= 5 {
 		return nil, nil
 	}
-	return []record.Event{{Sequence: 5, Tenant: tenant, Resource: "t1", Kind: record.EventTaskChanged}}, nil
+	if e.kind == "" {
+		e.kind, e.resource = record.EventTaskChanged, "t1"
+	}
+	return []record.Event{{Sequence: 5, Tenant: tenant, Resource: e.resource, Kind: e.kind}}, nil
 }
 
 type stubVouch struct{}
@@ -38,15 +48,28 @@ func (stubVouch) Vouch(_ context.Context, _, subject, _ string) (string, func(),
 	return "tok:" + subject, func() {}, nil
 }
 
-type stubMembers struct{ az.MemberDirectory }
-
-func (stubMembers) ListActiveMembers(context.Context, string, az.MemberQuery) ([]az.MemberOption, error) {
-	return nil, nil
+type stubMembers struct {
+	az.MemberDirectory
+	humans []string
 }
 
+func (m stubMembers) ListActiveMembers(_ context.Context, _ string, q az.MemberQuery) ([]az.MemberOption, error) {
+	var out []az.MemberOption
+	if q.Kind == "human" {
+		for _, h := range m.humans {
+			out = append(out, az.MemberOption{Subject: h})
+		}
+	}
+	return out, nil
+}
+
+// stubTasks knows every ID as a task except "lark:" subjects.
 type stubTasks struct{}
 
 func (stubTasks) GetTask(_ context.Context, tenant, id string) (task.Task, error) {
+	if strings.HasPrefix(id, "lark:") {
+		return task.Task{}, fault.ErrNotFound
+	}
 	return task.Task{Tenant: tenant, ID: id, Title: "t", Owner: "lark:owner"}, nil
 }
 
@@ -54,6 +77,7 @@ func (stubTasks) GetTask(_ context.Context, tenant, id string) (task.Task, error
 type stubQueries struct {
 	taskview.Queries
 	listErr error
+	mine    *atomic.Int32 // counts whole work-list reads
 }
 
 func (q stubQueries) Read(_ context.Context, _, id string, _ taskview.TimelineFilter) (taskview.View, error) {
@@ -62,9 +86,12 @@ func (q stubQueries) Read(_ context.Context, _, id string, _ taskview.TimelineFi
 	v.Commits = []commit.Commit{{Author: "lark:owner"}}
 	return v, nil
 }
-func (q stubQueries) List(_ context.Context, token string, _ taskview.ListFilter) ([]taskview.Summary, string, error) {
+func (q stubQueries) List(_ context.Context, token string, f taskview.ListFilter) ([]taskview.Summary, string, error) {
 	if q.listErr != nil {
 		return nil, "", q.listErr
+	}
+	if f.Mine && q.mine != nil {
+		q.mine.Add(1)
 	}
 	if token != "tok:lark:u1" {
 		return nil, "", nil
@@ -205,5 +232,40 @@ func TestSyncCancelledSendIsNotResent(t *testing.T) {
 	}
 	if st.cursor != 0 {
 		t.Fatal("cursor advanced past a cancelled batch", st.cursor)
+	}
+}
+
+// An access change on a task (a question to a new participant, a participant
+// added) reconciles that task only; an access change on anything else
+// (membership, project) still recomputes every Feishu member's work list.
+func TestSyncAccessChangeOnTaskReconcilesThatTask(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "tenant_access_token": "x", "expire": 7200,
+			"data": map[string]any{"message_id": "om_1"}})
+	}))
+	defer srv.Close()
+	for _, c := range []struct {
+		resource string
+		mine     int32
+	}{{"t1", 0}, {"lark:u9", 1}} {
+		var mine atomic.Int32
+		st := &memStore{rows: map[string]notify.Delivery{}}
+		n, err := New(Config{Tenant: "t", Provider: "lark", AppID: "a", AppSecret: "s", EncryptKey: "k",
+			APIBase: srv.URL, AppURL: "http://127.0.0.1:8080/"},
+			Deps{Events: stubEvents{kind: record.EventAccessChanged, resource: c.resource},
+				Vouch: stubVouch{}, Members: stubMembers{humans: []string{"lark:u1"}}, Tasks: stubTasks{},
+				Queries: stubQueries{mine: &mine}, Store: st, Executions: nopExec{}, Reviews: nopReview{}, Questions: nopQuestion{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = n.Sync(context.Background()); err != nil {
+			t.Fatal(c.resource, err)
+		}
+		if got := mine.Load(); got != c.mine {
+			t.Fatalf("%s: %d work-list reads, want %d", c.resource, got, c.mine)
+		}
+		if d, ok := st.rows["lark:u1/t1"]; !ok || d.MessageID != "om_1" || st.cursor != 5 {
+			t.Fatalf("%s: t1 not reconciled: %v cursor %d", c.resource, st.rows, st.cursor)
+		}
 	}
 }

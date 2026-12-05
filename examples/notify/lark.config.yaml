@@ -1,0 +1,63 @@
+# Feishu/Lark notifications: push a card to each Feishu member when a task
+# starts waiting on them (assignee, owner, reviewer, addressee), turn the card
+# static once it no longer does, and act on its buttons as that person.
+# Merge into the root config.yaml together with the OAuth login example
+# (examples/login/oauth.config.yaml): only members who signed in through
+# Feishu ("lark:<user_id>") receive cards.
+#
+# Feishu enterprise self-built app ("企业自建应用"):
+# - enable the bot capability;
+# - permissions: im:message:send_as_bot (send cards) and im:message (update
+#   the cards it sent); user_id needs contact:user.employee_id:readonly, the
+#   same permission the login uses;
+# - "消息卡片请求网址" (card callback URL):
+#   https://taskloom.example.com/v1/integrations/lark/callback
+# - set an Encrypt Key and copy it below.
+# Fill in real values: secrets come only from this file.
+
+# Authentication keeps the local credentials and adds in-memory tokens a
+# trusted integration vouches for (the person is still checked on every read
+# and command by the access layer).
+identity:
+  use: identity/vouched
+  deps:
+    inner: identity-local
+    principals: sql
+identity-local:
+  use: identity/local
+  deps:
+    store: sql
+
+notify-lark:
+  use: notify/lark
+  config:
+    # The single tenant whose Feishu members are notified.
+    tenant: replace-with-tenant-id
+    # Login provider id: subjects "lark:<user_id>" are Feishu members.
+    provider: lark
+    appID: cli_xxxxxxxxxxxxxxxx
+    appSecret: replace-with-app-secret
+    encryptKey: replace-with-encrypt-key
+    # apiBase: https://open.larksuite.com   # Lark (international); default Feishu
+    # Workbench address; a card links to <appURL>#/task/<id>.
+    appURL: https://taskloom.example.com/
+    pollSeconds: 3
+  deps:
+    events: sql
+    vouch: identity
+    members: sql
+    tasks: sql
+    queries: task-query
+    store: sql
+    executions: execution-commands
+    reviews: result-commands
+    questions: question-commands
+
+server:
+  deps:
+    # Lists replace the base list whole.
+    components: [http, notify-lark]
+http:
+  deps:
+    # Lists replace the base list whole: keep every base module.
+    modules: [health, workspace-api, task-api, work-api, file-api, mcp-api, audit-api, notify-lark]

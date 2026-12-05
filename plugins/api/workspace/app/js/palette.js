@@ -65,6 +65,12 @@ function closePalette() {
   palette.from = null;
 }
 
+// forgetPalette closes the palette and drops what it remembers, so nothing
+// read before a logout or an access change is offered again.
+function forgetPalette() {
+  closePalette(); opened.length = 0; palette?.list.replaceChildren();
+}
+
 // schedulePalette runs on every input: it invalidates answers still in flight
 // (seq) and, after a pause, searches for the text as it is then.
 function schedulePalette() {

@@ -93,17 +93,32 @@ setInterval(async () => {
   }
 }, 4000);
 
+// readEpoch changes at a logout and when access changes; a list read that
+// started before either never reaches the caches, the inbox mark or the
+// screen. accessDropped holds until the page reloads or someone logs in, so
+// a write still in flight cannot refill a row either.
+let readEpoch = 0, accessDropped = false;
+const readsStale = epoch => epoch !== readEpoch || accessDropped;
+
 // dropAccess empties everything read before access changed and shows only
-// the 访问权限已变更 panel; the address becomes the inbox without rendering it
-// (polling stays stopped until the page is reloaded).
+// the 访问权限已变更 panel (polling stays stopped until the page is reloaded).
 function dropAccess() {
   dispatchSeq++; // a page still loading must not paint over the panel
+  readEpoch++; accessDropped = true;
   detailKeep = null; current = null; dropInbox();
   taskCache = []; overview = new Map(); inboxMap = new Map(); projects = [];
   activeList = null; selected = ''; leavePage();
+  forgetPalette();
+  paintDropped();
+}
+// paintDropped shows the panel; the address becomes the inbox without
+// rendering it, and the sidebar marks the inbox to match.
+function paintDropped() {
+  document.querySelectorAll('dialog.modal[open]').forEach(d => d.close());
   $('content').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
   lastListHash = formatRoute('inbox');
   history.replaceState(history.state, '', location.pathname + location.search + lastListHash);
+  markNav('inbox');
   $('mine-count').hidden = true; $('bell').classList.remove('dot');
 }
 
@@ -117,7 +132,10 @@ function index(rows) {
  }
 }
 async function list() {
+ const epoch=readEpoch;
+ if(readsStale(epoch))return;
  const [tasks,ps,sp,tg]=await Promise.all([allTasks(),api('/projects'),api('/space'),api('/tags')]);
+ if(readsStale(epoch))return;
  const before=inboxMap;
  taskCache=tasks;projects=ps;spaceInfo=sp;tags=tg;overview=new Map();inboxMap=new Map();index(tasks);
  pendingIDs.clear();
@@ -127,8 +145,11 @@ async function list() {
 // refresh re-reads only the named tasks (at most 100) and merges them; a task
 // missing from the answer is no longer readable and leaves every list.
 async function refresh(ids) {
+ const epoch=readEpoch;
+ if(readsStale(epoch))return;
  const q=ids.map(id=>'id='+encodeURIComponent(id)).join('&');
  const tasks=await api('/tasks?'+q);
+ if(readsStale(epoch))return;
  const before=new Map(inboxMap);
  const gone=new Set(ids);
  taskCache=taskCache.filter(d=>!gone.has(d.Task.ID)).concat(tasks).sort((a,b)=>a.Task.ID<b.Task.ID?-1:a.Task.ID>b.Task.ID?1:0);

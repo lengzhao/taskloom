@@ -41,7 +41,8 @@ function showLogin() {
   freshIDs = new Set(); ownWrites = new Set(); inboxSeen = false; $('desktop-notify').hidden = true;
   detailKeep = null; earlier = { id: '', commits: [], more: false };
   // The next user's ⌘K must not list this user's recently opened tasks.
-  closePalette(); opened.length = 0; palette?.list.replaceChildren();
+  forgetPalette();
+  readEpoch++; accessDropped = false;
   $('notice').textContent = '';
   $('content').replaceChildren();
   $('work').hidden = true; $('login').hidden = false; $('logout').hidden = true;
@@ -51,6 +52,7 @@ function showLogin() {
 }
 async function start() {
   viewer = await api('/me');
+  accessDropped = false;
   showViewer();
   $('account-password').hidden=external(viewer.Subject);$('account-name').hidden=false;
   const p = await api('/changes');

@@ -60,6 +60,7 @@ async function settle(view, id) {
 // afterWrite touches the page only while task id's own page is still shown;
 // a write that finishes after the user moved on leaves that page alone.
 async function afterWrite(view, id) {
+  if (accessDropped) return;
   if (selected !== id || parseRoute(location.hash).id !== id) {
     notice(view ? '已保存' : '该任务已不在你的可见范围内');
     return;

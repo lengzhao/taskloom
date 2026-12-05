@@ -52,8 +52,19 @@ function leavePage() {
 // dispatch clears the page area, marks the sidebar entry and renders. A name
 // without a registered page falls back to the inbox. r.current() tells a slow
 // page whether a newer navigation has replaced it.
+// markNav highlights the sidebar entry for a page name.
+function markNav(entry) {
+  for (const a of document.querySelectorAll('#sidebar a[data-route]')) {
+    const on = a.dataset.route === entry;
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+}
 async function dispatch() {
   if (!viewer) return;
+  // After access changed nothing may be read or shown again until a reload
+  // or a new login: every address shows the same panel.
+  if (accessDropped) { paintDropped(); return }
   let r = parseRoute(location.hash);
   if (!routes.has(r.name)) r = { name: 'inbox', query: new URLSearchParams() };
   if (history.state?.depth === undefined) history.replaceState({ depth: shownDepth + 1 }, '', location.href);
@@ -64,12 +75,7 @@ async function dispatch() {
   leavePage();
   if (r.name !== 'task') lastListHash = formatRoute(r.name, r.id, r.query);
   $('content').replaceChildren();
-  const entry = r.name === 'project' ? 'projects' : r.name;
-  for (const a of document.querySelectorAll('#sidebar a[data-route]')) {
-    const on = a.dataset.route === entry;
-    a.classList.toggle('on', on);
-    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-  }
+  markNav(r.name === 'project' ? 'projects' : r.name);
   document.body.classList.remove('nav-open');
   dispatching++;
   try { await routes.get(r.name)(r) } catch (e) { notice(e.message) } finally { dispatching-- }

@@ -1,0 +1,116 @@
+/* Element basics, controls, pills, dialogs and the existing page contents.
+   CSP forbids external fonts or libraries, so everything stays inline.
+   Colours come from tokens.css; the names below are older aliases the
+   existing pages still use. */
+:root {
+  --panel: var(--surface);
+  --warn: var(--st-blocked); --warn-soft: var(--st-blocked-soft);
+  --ok: var(--st-done); --ok-soft: var(--st-done-soft);
+  --radius: var(--r-lg); --shadow: none;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif }
+h1, h2, h3, h4 { margin: 0; line-height: 1.3 }
+p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
+a { color: var(--accent) }
+button, input, textarea, select { font: inherit; color: inherit }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere }
+
+/* Controls */
+button { border: 1px solid var(--line2); background: var(--surface); padding: 6px 12px; border-radius: var(--r); cursor: pointer }
+button:hover { border-color: var(--muted2) }
+button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent) }
+button.danger { color: var(--danger); border-color: var(--danger) }
+button.link { border: 0; background: none; padding: 0; color: var(--accent) }
+button:disabled { opacity: .45; cursor: default }
+input, textarea, select { width: 100%; background: var(--surface); border: 1px solid var(--line2); border-radius: var(--r); padding: 7px 10px }
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+textarea { min-height: 84px; resize: vertical }
+label { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 13px }
+form { margin: 0 }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px }
+
+/* Surfaces */
+aside { min-width: 0 }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px }
+.panel + .panel { margin-top: 14px }
+.panel h3 { font-size: 14px; margin-bottom: 10px }
+.muted { color: var(--muted) }
+.small { font-size: 12px }
+
+dialog { width: min(900px, 95vw); max-height: 90vh; overflow: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--radius); padding: 22px; box-shadow: var(--shadow-pop) }
+dialog.modal { width: min(440px, 95vw) }
+dialog.modal .head { margin-bottom: 12px }
+dialog.modal .head h2 { font-size: 16px }
+dialog::backdrop { background: var(--backdrop) }
+.member-row { border-bottom: 1px solid var(--line); padding: 12px 0; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+/* Task list */
+.tabs { display: flex; gap: 4px; padding: 3px; background: var(--bg); border-radius: var(--r-lg); margin-bottom: 10px }
+.tabs button { flex: 1; border: 0; background: none; padding: 6px }
+.tabs button.on { background: var(--surface); font-weight: 600 }
+.count { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: 11px; line-height: 18px; text-align: center }
+
+/* Pills */
+.pill { display: inline-block; padding: 1px 8px; border-radius: var(--r-pill); font-size: 12px; background: var(--bg); color: var(--muted); border: 1px solid var(--line) }
+.pill.active { background: var(--st-handling-soft); color: var(--st-handling); border-color: transparent }
+.pill.review { background: var(--st-accepting-soft); color: var(--st-accepting); border-color: transparent }
+.pill.done { background: var(--st-done-soft); color: var(--st-done); border-color: transparent }
+.pill.stopped { background: var(--st-cancelled-soft); color: var(--st-cancelled); border-color: transparent }
+.pill.mine { background: var(--st-blocked-soft); color: var(--st-blocked); border-color: transparent }
+.pill.blocked { background: var(--bg); color: var(--st-blocked); border-color: var(--st-blocked) }
+.pill.tag { background: var(--surface); color: var(--ink); border-color: var(--line) }
+.pill.goal { background: var(--accent-fill); color: var(--on-accent); border-color: transparent }
+.tag-picker { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px }
+.tag-picker label { display: inline-flex; gap: 4px; align-items: center; font-weight: normal }
+.progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 8px 0 }
+.progress > span { display: block; height: 100%; background: var(--st-done) }
+.goal-card { display: block; width: 100%; text-align: left; margin-bottom: 10px }
+.tag-admin { display: grid; gap: 8px; margin: 8px 0 14px }
+.tag-admin form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.tag-admin { margin-top: 18px }
+.tag-admin form { flex-wrap: nowrap }
+.tag-admin input { width: auto; min-width: 0; flex: 1 1 0 }
+.tag-admin input[name=Name] { flex: 0 1 140px }
+.tag-admin button { flex: none }
+
+/* Detail */
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
+.head h2 { font-size: 22px }
+.head .meta { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap }
+.reasons { margin: 8px 0 0; padding-left: 18px; color: var(--muted) }
+.result { padding: 12px; border-radius: var(--r-lg); background: var(--bg); border: 1px solid var(--line); margin-top: 8px }
+.kv { display: grid; grid-template-columns: 76px 1fr; gap: 4px 10px }
+.kv dt { color: var(--muted) }
+.kv dd { margin: 0; overflow-wrap: anywhere }
+details > summary { cursor: pointer; color: var(--accent); margin-top: 10px }
+details[open] > summary { margin-bottom: 4px }
+
+/* Timeline */
+.timeline { list-style: none; margin: 0; padding: 0 }
+.timeline li { position: relative; padding: 0 0 14px 18px; border-left: 2px solid var(--line); margin-left: 4px }
+.timeline li::before { content: ""; position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted) }
+.timeline li.result::before { border-color: var(--st-done) }
+.timeline .who { font-size: 12px; color: var(--muted) }
+.timeline p { margin-top: 2px }
+ul.attachments { list-style: none; margin: 4px 0 0; padding: 0 }
+.timeline ul.attachments li { padding: 0; border: 0; margin: 2px 0 }
+.timeline ul.attachments li::before { display: none }
+ul.attachments a { word-break: break-all }
+details.attach { margin: 6px 0 }
+details.attach summary { cursor: pointer; color: var(--muted); font-size: 13px }
+ul.attachments.chosen { margin: 4px 0 6px }
+.attach-label { margin: 10px 0 4px; color: var(--muted); font-size: 13px }
+ul.attachments.chosen li { margin: 2px 0 }
+
+#login { max-width: 420px; margin: 80px auto }
+.empty { padding: 40px 10px; text-align: center; color: var(--muted) }
+
+.page-head {display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px}
+.toolbar {display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.skill-card {margin-bottom:10px}.skill-card .meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.toolbar input {flex:1;min-width:150px}.toolbar select{width:auto;max-width:220px}
+.project-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.project-card {text-align:left;min-height:120px}.project-card strong{display:block;margin-bottom:8px}
+@media(max-width:759.98px){.toolbar select{max-width:100%}.tag-admin form{flex-wrap:wrap}.tag-admin input,.tag-admin input[name=Name]{flex:1 1 140px}}

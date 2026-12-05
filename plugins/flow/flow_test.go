@@ -57,7 +57,7 @@ func TestStepIsDerivedFromFacts(t *testing.T) {
 			return e
 		}
 		p, e := c.Initialize(ctx, tk, "")
-		expect(t, p, e, capflow.PhaseActive, capflow.StepReady, "请补充任务目标")
+		expect(t, p, e, capflow.PhaseActive, capflow.StepReady, "请补充期望结果")
 		if _, e = c.CheckOpen(ctx, tk); !errors.Is(e, fault.ErrConflict) {
 			t.Fatal("claim allowed without a basis", e)
 		}

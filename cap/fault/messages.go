@@ -22,7 +22,7 @@ var messages = map[string]string{
 	"business_credential_required": "需要 Agent 接入凭据",
 	"not_assigned":                 "任务未分配给你",
 	"execution_in_progress":        "你已在处理，直接继续即可",
-	"step_not_open":                "还不能开始：先补充任务目标",
+	"step_not_open":                "还不能开始：先补充期望结果",
 	"not_your_execution":           "这不是你正在进行的处理",
 	"execution_fenced":             "你的处理已被取消或转交，不能再提交",
 	"not_reviewer":                 "只有负责人可以验收",
@@ -57,6 +57,7 @@ var messages = map[string]string{
 	// Tags.
 	"tag_name_taken":     "已有同名标签（不区分大小写）",
 	"too_many_tags":      "空间的标签数量已达上限",
+	"tag_builtin":        "内置标签不能修改",
 	"tag_unknown":        "标签不存在",
 	"tag_archived":       "标签已归档，不能再加到任务上",
 	"too_many_task_tags": "一个任务的标签数量超过上限",

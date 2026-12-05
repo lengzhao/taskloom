@@ -159,7 +159,7 @@ func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position
 // result derives the step from the basis, the current result and its review.
 func (c *Controller) result(ctx context.Context, t task.Task, p capflow.Position) (capflow.Step, string, error) {
 	if strings.TrimSpace(t.Goal) == "" {
-		return capflow.StepReady, "请补充任务目标", nil
+		return capflow.StepReady, "请补充期望结果", nil
 	}
 	v, e := c.d.Results.CurrentResult(ctx, t.Tenant, t.ID, p.RoundID)
 	if errors.Is(e, fault.ErrNotFound) {

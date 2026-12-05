@@ -180,8 +180,8 @@ func toolList() []tool {
 	task, basis := str(descTask), str(descBasis)
 	return []tool{
 		{"inbox", "列出当前等你处理的任务（下一步在等你），含当前步骤和等待原因（如验收未通过等待重新提交）。任务较多时分页：返回 next_cursor 时，把它作为 cursor 取下一页。", schema(nil, map[string]any{"cursor": str("可选：上一页返回的 next_cursor")})},
-		{"find_tasks", "按关键词在你可读的任务中查找：空格分隔的每个词都要出现在标题或目标中（不区分大小写）；包括已完成和已取消的任务。只返回摘要，用 read_task 读详情。返回 next_cursor 时，把它作为 cursor 取下一页。", schema([]string{"query"}, map[string]any{"query": str("必填：空格分隔的关键词"), "cursor": str("可选：上一页返回的 next_cursor")})},
-		{"read_task", "读取任务：目标、验收标准、状态、下一步等谁、你能做哪些操作及不能做的原因、待回答问题、当前结果和最近时间线，并返回写操作所需的 basis。时间线只含最近 " + strconv.Itoa(timelineLimit) + " 条；返回 earlier_before 时，把它作为 before 读更早的记录；用 after 传入已读 sequence 增量读取，有 next_after 时继续读取。before 与 after 互斥。", schema([]string{"task_id"}, map[string]any{"task_id": task, "before": str("可选：上次返回的 earlier_before，读取更早的时间线"), "after": str("可选：已读的 sequence（0 从头开始）；返回 next_after 时继续传入，读取后续时间线")})},
+		{"find_tasks", "按关键词在你可读的任务中查找：空格分隔的每个词都要出现在标题或期望结果中（不区分大小写）；包括已完成和已取消的任务。只返回摘要，用 read_task 读详情。返回 next_cursor 时，把它作为 cursor 取下一页。", schema([]string{"query"}, map[string]any{"query": str("必填：空格分隔的关键词"), "cursor": str("可选：上一页返回的 next_cursor")})},
+		{"read_task", "读取任务：期望结果、验收标准、状态、下一步等谁、你能做哪些操作及不能做的原因、待回答问题、当前结果和最近时间线，并返回写操作所需的 basis。时间线只含最近 " + strconv.Itoa(timelineLimit) + " 条；返回 earlier_before 时，把它作为 before 读更早的记录；用 after 传入已读 sequence 增量读取，有 next_after 时继续读取。before 与 after 互斥。", schema([]string{"task_id"}, map[string]any{"task_id": task, "before": str("可选：上次返回的 earlier_before，读取更早的时间线"), "after": str("可选：已读的 sequence（0 从头开始）；返回 next_after 时继续传入，读取后续时间线")})},
 		{"read_result", "按结果编号完整读取正式结果。read_task 的 current_result 只提供预览；引用时使用 result_id。返回 next_cursor 时原样传入 cursor 续读，直到不再返回。", schema([]string{"task_id", "result_id"}, map[string]any{"task_id": task, "result_id": str("正式结果编号"), "cursor": str("可选：上页返回的 next_cursor")})},
 		{"list_people", "查找空间内的有效成员（用户与 Agent），用于 ask 的 to 或 create_task 的 owner/assignee。按 ID 或昵称片段搜索（name 为昵称，未设置时为空），按 subject 排序分页：返回 next 时，把它作为 after 取下一页。", schema(nil, map[string]any{"query": str("可选：ID 或昵称中包含的文字"), "kind": map[string]any{"type": "string", "enum": []string{"human", "agent"}, "description": "可选：只列用户或只列 Agent"}, "after": str("可选：上一页返回的 next")})},
 		{"start_work", "认领并开始执行任务。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis})},
@@ -190,8 +190,8 @@ func toolList() []tool {
 		{"answer_question", "回答别人向你提的问题（read_task 的 open_questions 中 for_you 为 true 的那条）。", schema([]string{"task_id", "question_id", "text"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "text": str("回答内容")})},
 		{"close_question", "撤回你提的、已不再需要回答的问题（open_questions 中 asked_by 为你的那条），须写明理由；撤回后它不再阻止任务完成。", schema([]string{"task_id", "question_id", "reason"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "reason": str("为什么不再需要回答")})},
 		{"submit_result", "明确提交本轮的正式结果（交付物），可带文件和链接。需要已认领执行；再次提交会替换当前结果。result、files、links 至少一项。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis, "result": str("结果正文"), "files": filesProp, "links": linksProp})},
-		{"create_task", "新建任务。不带 parent_task_id 时是顶层任务：负责人默认是你的所属人，也可以用 owner 指定空间内任一有效用户（list_people 且 kind 为 human）。带 parent_task_id 时，把你正在执行的那个任务拆出子任务交给别人并行处理：需要你持有它当前有效的执行（已 start_work），负责人默认是该任务的负责人；required 为 true 时，父任务要等这个子任务完成才能提交结果，你的执行仍然有效，可以继续做自己的部分。新任务默认不需要负责人验收（提交有效结果即完成），需要验收时 acceptance 填 manual。可以用 assignee 同时指定处理人（可以是你自己），能指定谁由部署配置决定：指定 Agent 后它仍须 start_work 认领，指定人则对方立即开始；不指定就由负责人安排。指定处理人时 goal 必填。可以用 tags 从空间标签中选分类（见 list_tags）。你不是负责人时会成为参与者，可以用 read_task 查看进度。", schema([]string{"title"}, map[string]any{"title": str("任务标题"), "parent_task_id": str("可选：你正在执行的任务 ID，填了就建为它的子任务；留空则建顶层任务"), "goal": str("任务目标"), "criteria": str("可选：验收标准"), "required": prop("boolean", "可选，仅子任务：true 表示父任务必须等它完成才能提交；默认 false"), "owner": str("可选：负责人 ID（必须是用户，不能是 Agent）；留空时顶层任务为你的所属人，子任务为父任务负责人"), "acceptance": map[string]any{"type": "string", "enum": []string{"manual", "none"}, "description": "可选：manual 表示结果须负责人验收；默认 none"}, "assignee": str("可选：处理人 ID（用户或 Agent，可以是你自己）"), "tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选：标签名称列表（list_tags 列出的 name），最多 10 个；只能在创建时选"}})},
-		{"list_tags", "列出空间的标签（名称和说明），用于 create_task 的 tags。标签由管理员维护，只用于分类和筛选，不影响流程。", schema(nil, map[string]any{})},
+		{"create_task", "新建任务。不带 parent_task_id 时是顶层任务：负责人默认是你的所属人，也可以用 owner 指定空间内任一有效用户（list_people 且 kind 为 human）。带 parent_task_id 时，把你正在执行的那个任务拆出子任务交给别人并行处理：需要你持有它当前有效的执行（已 start_work），负责人默认是该任务的负责人；required 为 true 时，父任务要等这个子任务完成才能提交结果，你的执行仍然有效，可以继续做自己的部分。新任务默认不需要负责人验收（提交有效结果即完成），需要验收时 acceptance 填 manual。可以用 assignee 同时指定处理人（可以是你自己），能指定谁由部署配置决定：指定 Agent 后它仍须 start_work 认领，指定人则对方立即开始；不指定就由负责人安排。指定处理人时 goal 必填。可以用 tags 从空间标签中选分类（见 list_tags）。你不是负责人时会成为参与者，可以用 read_task 查看进度。", schema([]string{"title"}, map[string]any{"title": str("任务标题"), "parent_task_id": str("可选：你正在执行的任务 ID，填了就建为它的子任务；留空则建顶层任务"), "goal": str("期望结果：要达成什么"), "criteria": str("可选：验收标准"), "required": prop("boolean", "可选，仅子任务：true 表示父任务必须等它完成才能提交；默认 false"), "owner": str("可选：负责人 ID（必须是用户，不能是 Agent）；留空时顶层任务为你的所属人，子任务为父任务负责人"), "acceptance": map[string]any{"type": "string", "enum": []string{"manual", "none"}, "description": "可选：manual 表示结果须负责人验收；默认 none"}, "assignee": str("可选：处理人 ID（用户或 Agent，可以是你自己）"), "tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选：标签名称列表（list_tags 列出的 name），最多 10 个；只能在创建时选"}})},
+		{"list_tags", "列出空间的标签（名称和说明），用于 create_task 的 tags。标签由管理员维护，只用于分类和筛选，不影响流程。标签「目标」是内置的：带上它表示这个任务是一个目标。", schema(nil, map[string]any{})},
 		{"reassign", "把任务改派给别人（用户或 Agent），例如任务不适合你或需要别人接手。你是当前处理人，或当前这次分配是你做的时可用；改派后原执行立即失效，接手的 Agent 须 start_work 认领，接手的人立即开始。", schema([]string{"task_id", "to"}, map[string]any{"task_id": task, "to": str("新处理人的 ID（list_people 返回的 subject）")})},
 		{"upload_file", "把一个文件上传到任务，返回 file_id，供 submit_result 或 post_message 的 files 引用；只上传不会出现在时间线中。text 与 content_base64 二选一。经本工具上传的内容上限约 700KB，更大的文件用 HTTP POST /v1/tasks/{id}/files 上传（同一凭据）。", schema([]string{"task_id", "name"}, map[string]any{"task_id": task, "name": str("文件名，如 report.md"), "text": str("文本文件的内容（UTF-8）"), "content_base64": str("二进制文件内容的 base64"), "media_type": str("可选：如 text/markdown、image/png；留空按文件名推断")})},
 		{"read_file", "读取任务中的一个文件（read_task 的 files 中列出）。UTF-8 文本直接返回内容，其他文件返回 base64；超过 512KB 时只返回元数据和 HTTP 下载路径。", schema([]string{"task_id", "file_id"}, map[string]any{"task_id": task, "file_id": str("文件 ID")})},
@@ -292,7 +292,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return pretty(map[string]any{"tasks": items, "next_cursor": next}), nil
 		}
 		if len(items) == 0 {
-			return "没有找到标题或目标包含这些词的任务。", nil
+			return "没有找到标题或期望结果包含这些词的任务。", nil
 		}
 		return pretty(items), nil
 	case "list_people":
@@ -421,13 +421,17 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return "", err
 		}
 		out := []map[string]string{}
+		ordinary := 0
 		for _, t := range tags {
 			if !t.Archived {
 				out = append(out, map[string]string{"name": t.Name, "description": t.Description})
+				if !t.BuiltIn {
+					ordinary++
+				}
 			}
 		}
-		if len(out) == 0 {
-			return "空间还没有标签：可以用 ask 请管理员在空间设置中导入推荐标签。", nil
+		if ordinary == 0 {
+			return pretty(out) + "\n空间还没有其他标签：可以用 ask 请管理员在空间设置中导入推荐标签。", nil
 		}
 		return pretty(out), nil
 	case "reassign":
@@ -775,7 +779,8 @@ func (m *Module) tagIDs(ctx context.Context, c call, args arguments) ([]string, 
 		}
 		found := ""
 		for _, t := range vocabulary {
-			if strings.EqualFold(t.Name, strings.TrimSpace(name)) {
+			// The built-in tag wins over an older stored tag of the same name.
+			if strings.EqualFold(t.Name, strings.TrimSpace(name)) && (found == "" || t.BuiltIn) {
 				found = t.ID
 			}
 		}

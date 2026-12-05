@@ -1,0 +1,62 @@
+/* Task detail page: main column, properties column, next-step bar, result card,
+   subtasks, questions, timeline and composer. The next bar and result card
+   also appear in the inbox preview. */
+.dt { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 28px; align-items: start }
+.dt-main { min-width: 0 }
+.dt-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) }
+.dt-crumb a { color: var(--muted); text-decoration: none; overflow-wrap: anywhere }
+.dt-crumb a:hover { color: var(--accent) }
+.dt-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace }
+.dt-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px }
+.dt-title h2 { font-size: 20px; font-weight: 600; overflow-wrap: anywhere }
+.dt-sec { font-size: 12px; font-weight: 600; color: var(--muted); margin: 22px 0 8px; letter-spacing: .02em }
+.dt-sec .muted { font-weight: 400 }
+
+/* Next step: neutral by default, accent when the next move is the viewer's. */
+.next { margin: 14px 0 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface) }
+.next.mine { border-color: var(--accent); background: var(--accent-soft) }
+.next-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px }
+.next-head .actions { margin-top: 0 }
+.next > p { margin-top: 4px }
+.next .next-review label { margin-top: 8px }
+.next.mine input, .next.mine textarea, .next.mine select { background: var(--surface) }
+
+/* Result, requirements, subtasks, questions */
+.dt-result { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface) }
+.dt-result .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px }
+.dt-result > p { margin-top: 4px }
+.dt-reason { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted) }
+.dt-basis > p + p { margin-top: 4px }
+.dt-kids { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface) }
+.dt-kids li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 7px 12px; border-bottom: 1px solid var(--line) }
+.dt-kids li:last-child { border-bottom: 0 }
+.dt-kids .dt-kid-action { margin-left: auto; font-size: 12px }
+.dt-plan > p { margin-bottom: 8px }
+.dt-plan .actions { align-items: center }
+.dt-questions .result { background: var(--surface) }
+.dt-questions.mine .result { border-color: var(--accent) }
+
+/* Timeline and composer */
+.dt-older { margin: 0 0 10px }
+.timeline li > .link { font-size: 12px; margin-top: 2px }
+.dt-composer { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface) }
+.dt-composer > .seg { margin-bottom: 2px }
+.dt-composer form > label:first-child { margin-top: 6px }
+.dt-fixing { margin-top: 4px }
+
+/* Properties column */
+.dt-side { position: sticky; top: 68px; padding-left: 20px; border-left: 1px solid var(--line); font-size: 13px }
+.dt-prop { padding: 10px 0; border-bottom: 1px solid var(--line) }
+.dt-prop:first-child { padding-top: 0 }
+.dt-prop:last-child { border-bottom: 0 }
+.dt-prop-label { font-size: 12px; color: var(--muted) }
+.dt-prop-value { font-weight: 500; overflow-wrap: anywhere }
+.dt-prop details > summary { font-size: 12px; margin-top: 4px }
+.dt-prop .meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px }
+.dt-people { list-style: none; margin: 0; padding: 0 }
+.dt-control .actions { margin-top: 6px }
+
+@media (max-width: 1099.98px) {
+  .dt { grid-template-columns: minmax(0, 1fr); gap: 20px }
+  .dt-side { position: static; padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--line) }
+}

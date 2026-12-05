@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taskloom · 任务工作台</title>
+<!--STYLES-->
+</head>
+<body>
+<header id="topbar">
+  <button id="nav-toggle" type="button" aria-label="展开或收起导航" hidden>☰</button>
+  <a class="logo" href="#/inbox"><span class="mark" aria-hidden="true"></span><span class="logo-name">Taskloom</span></a>
+  <button id="search-trigger" type="button" aria-label="搜索任务、项目" hidden><span>搜索任务、项目…</span><kbd>⌘K</kbd></button>
+  <div class="tools">
+    <button id="bell" type="button" aria-label="通知：打开收件箱" title="收件箱" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></button>
+    <div id="account-wrap">
+      <button id="account" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="账号菜单" hidden></button>
+      <div id="account-menu" role="menu" aria-label="账号" hidden>
+        <p id="viewer-name" class="who muted small"></p>
+        <button id="account-name" type="button" role="menuitem" hidden>修改昵称</button>
+        <button id="account-password" type="button" role="menuitem" hidden>修改密码</button>
+        <button id="desktop-notify" type="button" role="menuitem" hidden>开启桌面通知</button>
+        <button id="logout" type="button" role="menuitem" hidden>退出</button>
+      </div>
+    </div>
+  </div>
+</header>
+<div id="notice" role="status" aria-live="polite"></div>
+
+<section id="login" class="panel">
+  <h2>登录 Taskloom</h2>
+  <form id="password-login">
+    <label>用户名<input id="username" autocomplete="username" required maxlength="128"></label>
+    <label>密码<input id="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+    <div class="actions"><button class="primary">登录</button></div>
+  </form>
+  <div id="providers" class="actions" hidden></div>
+</section>
+
+<main id="work" hidden>
+ <nav id="sidebar" aria-label="工作台导航">
+  <p id="space-name" class="space">当前空间</p>
+  <a href="#/inbox" data-route="inbox">收件箱<span id="mine-count" class="count" hidden></span></a>
+  <a href="#/owned" data-route="owned">我负责的</a>
+  <a href="#/assigned" data-route="assigned">我处理的</a>
+  <p class="group">浏览</p>
+  <a href="#/goals" data-route="goals">目标</a>
+  <a href="#/projects" data-route="projects">项目</a>
+  <a href="#/tasks" data-route="tasks">全部任务</a>
+  <a href="#/skills" data-route="skills" id="nav-skills" hidden>Skill</a>
+  <p class="group">管理</p>
+  <a href="#/members" data-route="members" id="nav-members" hidden>成员与 Agent</a>
+  <a href="#/settings" data-route="settings">空间设置</a>
+ </nav>
+ <section id="content"></section>
+</main>
+<dialog id="project-dialog" aria-labelledby="project-title">
+ <div class="page-head"><h2 id="project-title">新建项目</h2><button id="project-close" type="button">关闭</button></div>
+ <p id="project-notice" role="status"></p>
+ <form id="project-form">
+  <label>项目名称<input id="project-name" required maxlength="200"></label>
+  <label>项目说明<textarea id="project-description" maxlength="20000"></textarea></label>
+  <label>项目负责人<select id="project-owner" required></select></label>
+  <fieldset id="project-members-box" style="border:1px solid var(--line);border-radius:var(--radius);padding:8px 12px"><legend class="small">项目成员（可读项目内全部任务并留言、提问；可以是用户或 Agent）</legend><div id="project-members"></div></fieldset>
+  <div class="actions"><button class="primary">保存项目</button></div>
+ </form>
+</dialog>
+<dialog id="password-dialog" aria-labelledby="password-title">
+ <div class="head"><h2 id="password-title">修改密码</h2><button id="password-close" type="button">关闭</button></div>
+ <p id="password-notice" role="status" style="color:var(--warn)"></p>
+ <form id="change-password">
+  <label id="current-password-field">当前密码<input id="current-password" type="password" autocomplete="current-password" maxlength="128"></label>
+  <label>新密码<input id="new-password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="8–128 位"></label>
+  <label>确认新密码<input id="confirm-password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+  <p class="muted small">保存后，该用户已登录的会话全部失效，需要用新密码重新登录；已签发的凭据继续有效，怀疑泄露请撤销对应凭据。</p>
+  <div class="actions"><button class="primary">保存密码</button></div>
+ </form>
+</dialog>
+<!--SCRIPTS-->
+</body>
+</html>

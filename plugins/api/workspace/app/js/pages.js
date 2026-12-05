@@ -1,0 +1,212 @@
+// ---------- Goals, projects, skills and space settings ----------
+// Goals, project cards and the settings forms repaint from loaded data when
+// render() runs (activeList); the Skill page loads its own list.
+function pageHead(title, ...actions) {
+  const a = h('div', 'actions', ...actions); a.style.marginTop = '0';
+  return h('div', 'page-head', el('h2', title), actions.length ? a : null);
+}
+// plainPage puts a page's box in the content area and lets render() repaint it.
+function plainPage(paint) {
+  selected = '';
+  const box = h('div', 'page');
+  $('content').append(box);
+  activeList = { root: box, paint: () => { box.replaceChildren(); paint(box) } };
+  activeList.paint();
+}
+
+// ---------- Goals ----------
+// renderGoals rolls each goal up over its whole readable subtree. Only the
+// caller's goals by default; everything shown is derived from the loaded list.
+let goalsMine = true;
+function renderGoals(root) {
+  const kids = childrenIndex();
+  const mine = el('input'); mine.type = 'checkbox'; mine.style.width = 'auto'; mine.checked = goalsMine;
+  mine.onchange = () => { goalsMine = mine.checked; activeList.paint() };
+  const toggle = field(' 只看我负责的目标', mine); toggle.className = 'check';
+  const create = () => button('+ 新建目标', () => openCreateTask({ goal: true }), 'primary');
+  root.append(pageHead('目标', create()), el('p', '把想达成的结果立为目标，再自己拆分或交给 Buddy 拆分。这里汇总每个目标的子任务进度，并列出需要你处理的事。', 'muted'), toggle);
+  const rank = d => d.Position.Status === 'active' ? 0 : d.Position.Status === 'completed' ? 1 : 2;
+  const goals = taskCache.filter(d => isGoal(d) && (!goalsMine || d.Task.Owner === viewer.Subject))
+    .sort((a, b) => rank(a) - rank(b) || (overview.get(b.Task.ID)?.UpdatedAt || '').localeCompare(overview.get(a.Task.ID)?.UpdatedAt || ''));
+  if (!goals.length) { root.append(h('div', 'empty', el('p', goalsMine ? '你还没有负责的目标。' : '还没有目标。'), h('div', 'actions', create()))); return }
+  const open = id => () => openTask(id);
+  for (const g of goals) {
+    const all = subtree(g.Task.ID, kids), live = all.filter(d => d.Position.Status !== 'cancelled');
+    const done = live.filter(d => d.Position.Status === 'completed'), auto = done.filter(d => d.Position.Acceptance === 'none');
+    const unassigned = live.filter(d => d.Position.Status === 'active' && !overview.get(d.Task.ID)?.Assignee);
+    const forMe = [g, ...all].filter(d => inboxMap.has(d.Task.ID));
+    const pct = live.length ? Math.round(done.length * 100 / live.length) : 0;
+    const card = h('div', 'panel goal-card');
+    const link = button(g.Task.Title, open(g.Task.ID), 'link'); link.title = g.Task.ID;
+    const head = h('div', 'head', h('div', null, link, h('div', 'meta muted small', el('span', '负责人 ' + who(g.Task.Owner)), el('span', projects.find(p => p.ID === g.Task.ProjectID)?.Name || '未归属项目'), ...tagPills(g.Task.Tags))), pill(stateOf(g.Position, overview.get(g.Task.ID)?.Assignee)));
+    const bar = h('div', 'progress'); const fill = el('span'); fill.style.width = pct + '%'; bar.append(fill);
+    const facts = [`子任务完成 ${done.length}/${live.length}`, auto.length ? `其中免验收自动完成 ${auto.length}` : null, unassigned.length ? `待分配 ${unassigned.length}` : null, all.length - live.length ? `已取消 ${all.length - live.length}` : null].filter(Boolean).join(' · ');
+    // A goal not split yet has no progress to show; while it is active its
+    // owner can start splitting here. A finished one shows only its status.
+    if (all.length) card.append(head, bar, el('p', facts, 'small'));
+    else if (g.Position.Status !== 'active') card.append(head);
+    else card.append(head, h('div', 'actions', el('span', '尚未拆分', 'muted small'),
+      g.Task.Owner === viewer.Subject || viewer.CanAdmin ? button('添加子任务', () => openCreateTask({ parentID: g.Task.ID, projectID: g.Task.ProjectID || '' }), 'link') : null));
+    if (forMe.length) {
+      const ul = el('ul', undefined, 'timeline');
+      for (const d of forMe) ul.append(h('li', null, el('span', ARRIVAL_LABEL[inboxMap.get(d.Task.ID)] || '等你处理', 'pill mine'), ' ', button(d.Task.Title, open(d.Task.ID), 'link')));
+      card.append(ul);
+    }
+    root.append(card);
+  }
+}
+route('goals', async r => { plainPage(renderGoals); await list() });
+
+// ---------- Projects ----------
+let showArchived = false;
+const memberText = p => '成员 ' + ((p.Members || []).map(who).join('、') || '无');
+function counts(id) {
+  const ts = taskCache.filter(d => d.Task.ProjectID === id);
+  const done = ts.filter(d => d.Position.Status === 'completed').length, cancelled = ts.filter(d => d.Position.Status === 'cancelled').length;
+  return `可见任务 ${ts.length} · 完成 ${done} · 未完成 ${ts.length - done - cancelled} · 取消 ${cancelled}`;
+}
+function renderProjects(root) {
+  const archived = el('input'); archived.type = 'checkbox'; archived.style.width = 'auto'; archived.checked = showArchived;
+  archived.onchange = () => { showArchived = archived.checked; activeList.paint() };
+  const toggle = field('显示已归档项目', archived); toggle.className = 'check';
+  root.append(pageHead('项目', button('+ 新建项目', () => openProject(), 'primary')), toggle);
+  const grid = h('div', 'project-grid'); root.append(grid);
+  for (const p of projects.filter(p => showArchived || !p.Archived)) {
+    const card = button('', () => navigate(formatRoute('project', p.ID)), 'project-card');
+    card.append(el('strong', p.Name + (p.Archived ? ' · 已归档' : '')), el('p', p.Description || '尚未填写项目说明', 'muted small'), el('p', '负责人 ' + who(p.Owner) + ' · ' + memberText(p), 'small'), el('p', counts(p.ID), 'small'));
+    grid.append(card);
+  }
+  if (!grid.children.length) grid.append(el('p', '还没有项目。你也可以直接在“全部任务”中创建任务。', 'empty'));
+}
+route('projects', async r => { plainPage(renderProjects); await list() });
+
+async function openProject(p = null) {
+  editingProject = p; const members = await directory(); $('project-form').reset(); $('project-notice').textContent = ''; $('project-title').textContent = p ? '编辑项目' : '新建项目'; $('project-name').value = p?.Name || ''; $('project-description').value = p?.Description || '';
+  const owner = $('project-owner'); owner.replaceChildren(); for (const m of members.filter(m => m.Kind === 'human')) { const o = el('option', memberLabel(m)); o.value = m.Subject; owner.append(o) } owner.value = p?.Owner || viewer.Subject;
+  const box = $('project-members'); box.replaceChildren(); const current = new Set(p?.Members || []);
+  for (const m of members) { const c = el('input'); c.type = 'checkbox'; c.value = m.Subject; c.checked = current.has(m.Subject); c.style.width = 'auto'; const l = el('label', '', null); l.style.display = 'inline-flex'; l.style.gap = '4px'; l.style.marginRight = '14px'; l.append(c, document.createTextNode(memberLabel(m) + (m.Kind === 'agent' ? ' · Agent' : ''))); box.append(l) }
+  // The owner already belongs to the project, so their own box is hidden (and
+  // left out on save); a tick survives switching the owner back and forth.
+  const sync = () => { for (const c of box.querySelectorAll('input')) c.parentElement.hidden = c.value === owner.value };
+  owner.onchange = sync; sync();
+  $('project-dialog').showModal();
+}
+$('project-close').onclick = () => $('project-dialog').close();
+$('project-form').onsubmit = handle(async () => {
+  const p = editingProject;
+  const result = await api(p ? '/projects/' + p.ID : '/projects', p ? 'PATCH' : 'POST', { Name: $('project-name').value, Description: $('project-description').value, Owner: $('project-owner').value, Members: [...$('project-members').querySelectorAll('input:checked')].map(c => c.value).filter(v => v !== $('project-owner').value), Archived: p?.Archived || false, ExpectedVersion: p?.Version || 0 });
+  $('project-dialog').close(); await list(); await navigate(formatRoute('project', result.ID)); notice('项目已保存');
+});
+
+// ---------- Space settings ----------
+// Administrators edit the space profile and the tag vocabulary; everyone else
+// reads them.
+function renderSettings(root) {
+  const name = el('input'); name.name = 'Name'; name.required = true; name.value = spaceInfo.Name; name.maxLength = 200;
+  const description = textarea('Description'); description.value = spaceInfo.Description; description.maxLength = 20000;
+  name.disabled = description.disabled = !viewer.CanAdmin;
+  const form = h('form', 'panel', el('h3', '空间资料'), field('空间名称', name), field('空间说明', description));
+  if (viewer.CanAdmin) {
+    form.append(h('div', 'actions', el('button', '保存空间设置', 'primary')));
+    form.onsubmit = handle(async () => { await api('/space', 'PATCH', { Name: name.value, Description: description.value, ExpectedVersion: spaceInfo.Version }); await list(); notice('空间设置已保存') });
+  } else form.append(el('p', '空间资料由管理员维护。', 'muted'));
+  root.append(pageHead('空间设置'), form, renderTagAdmin());
+}
+route('settings', async r => { plainPage(renderSettings); await list() });
+
+// renderTagAdmin shows the vocabulary; administrators add, rename and archive.
+function renderTagAdmin() {
+  const box = h('div', 'panel', el('h3', '标签'), el('p', '标签只用于分类和筛选，不影响流程和权限。归档后不能再加到任务上，已打上的保留。', 'muted small'));
+  const rows = h('div', 'tag-admin'); box.append(rows);
+  rows.append(h('div', 'meta', el('span', '目标', 'pill goal'), el('span', '内置：标为目标的任务出现在「目标」页，不能改名或归档。', 'muted small')));
+  if (!viewer.CanAdmin) { rows.append(...(plainTags().length ? tagPills(plainTags().filter(t => !t.Archived).map(t => t.ID)) : [el('span', '还没有其他标签。', 'muted small')])); return box }
+  // Recommended tags come from the deployment; the administrator previews
+  // the missing ones and imports them explicitly.
+  const recommend = h('div'); rows.append(recommend);
+  api('/tags/recommended').then(missing => {
+    if (!missing.length || !recommend.isConnected) return;
+    const names = missing.map(r => r.Name).join('、');
+    recommend.append(h('div', 'actions', button('导入推荐标签（' + missing.length + ' 个）', () => confirmThen('将添加：' + names + '。导入后可以像其他标签一样改名或归档。继续？', async () => { await api('/tags/recommended', 'POST'); await list(); notice('已导入推荐标签') }), 'primary'), el('span', names, 'muted small')));
+  }).catch(e => notice(e.message));
+  const save = (t, v) => api(t ? '/tags/' + t.ID : '/tags', t ? 'PATCH' : 'POST', { Name: v.Name, Description: v.Description || '', Archived: v.Archived || false, ExpectedVersion: t?.Version || 0 });
+  for (const t of plainTags().sort((a, b) => a.Archived - b.Archived)) {
+    const name = el('input'); name.name = 'Name'; name.value = t.Name; name.maxLength = 40; name.required = true;
+    const desc = el('input'); desc.name = 'Description'; desc.value = t.Description || ''; desc.placeholder = '说明（可选）';
+    const f = h('form', null, name, desc, el('button', '保存'), button(t.Archived ? '恢复' : '归档', async () => { await save(t, { Name: t.Name, Description: t.Description, Archived: !t.Archived }); await list() }), t.Archived ? el('span', '已归档', 'pill stopped') : null);
+    f.onsubmit = handle(async () => { await save(t, { Name: name.value, Description: desc.value, Archived: t.Archived }); await list(); notice('标签已保存') });
+    rows.append(f);
+  }
+  const name = el('input'); name.name = 'Name'; name.placeholder = '新标签名称'; name.maxLength = 40; name.required = true;
+  const desc = el('input'); desc.name = 'Description'; desc.placeholder = '说明（可选）';
+  const add = h('form', null, name, desc, el('button', '添加标签', 'primary'));
+  add.onsubmit = handle(async () => { await save(null, { Name: name.value, Description: desc.value }); await list(); notice('标签已添加') });
+  rows.append(add);
+  return box;
+}
+
+// ---------- Skills ----------
+// The entry appears only when the deployment mounts the skill module group.
+// Everyone browses what they may see; human administrators also review the
+// current release (they cannot review a release they published).
+const TRUST_LABEL = { approved: '已通过审核', rejected: '已拒绝', unreviewed: '待审核' };
+let skillTrust = '', skillSearch = '';
+async function probeSkills() {
+  try { await api('/skills/capabilities?size=1'); $('nav-skills').hidden = false } catch { $('nav-skills').hidden = true }
+}
+async function renderSkills(root, r) {
+  const q = el('input'); q.placeholder = '按名字或描述筛选'; q.value = skillSearch; q.setAttribute('aria-label', '筛选 Skill');
+  const trust = el('select'); trust.setAttribute('aria-label', '筛选审核状态');
+  for (const [v, t] of [['', '全部审核状态'], ['unreviewed', '待审核'], ['approved', '已通过审核'], ['rejected', '已拒绝']]) { const o = el('option', t); o.value = v; trust.append(o) }
+  trust.value = skillTrust;
+  const box = h('div', null);
+  root.append(pageHead('Skill'), h('div', 'toolbar', q, trust), box);
+  q.oninput = () => { skillSearch = q.value; paintSkills() };
+  trust.onchange = handle(async () => { skillTrust = trust.value; await loadSkills() });
+  let items = [];
+  const paintSkills = () => {
+    box.replaceChildren();
+    const term = skillSearch.trim().toLowerCase();
+    const shown = items.filter(c => !term || [c.Name, c.Release.Description].some(x => (x || '').toLowerCase().includes(term)));
+    if (!shown.length) { box.append(el('p', skillTrust === 'unreviewed' ? '没有待审核的 Skill' : '没有符合条件的 Skill', 'empty')); return }
+    for (const c of shown) {
+      const card = h('div', 'panel skill-card');
+      card.append(h('div', 'meta', el('strong', c.Name + ' · v' + c.Release.Version), el('span', TRUST_LABEL[c.Trust] || c.Trust, 'pill ' + (c.Trust === 'approved' ? 'done' : c.Trust === 'rejected' ? 'stopped' : 'mine'))),
+        el('p', c.Release.Description || '（无描述）', 'muted small'),
+        el('p', '拥有者 ' + who(c.Owner) + ' · 发布者 ' + who(c.Release.Publisher) + ' · ' + (c.Visibility === 'tenant' ? '空间内可见' : '仅拥有者与协作者可见') + ' · ' + time(c.Release.CreatedAt), 'small'));
+      const actions = h('div', 'actions');
+      const dl = el('a', '下载 zip'); dl.href = prefix + '/skills/releases/' + encodeURIComponent(c.Release.Ref) + '/artifact'; actions.append(dl);
+      if (viewer.CanAdmin && viewer.Kind !== 'agent' && c.Release.Publisher !== viewer.Subject) {
+        const verdict = v => async () => {
+          const reason = await promptDialog({ title: v === 'approved' ? '通过审核' : '拒绝审核', label: v === 'approved' ? '审核意见（可选）' : '拒绝理由（必填）', required: v === 'rejected' });
+          if (reason === null) return;
+          if (v === 'rejected' && !reason.trim()) throw Error('拒绝时请写明理由');
+          await api('/skills/admin/releases/' + encodeURIComponent(c.Release.Ref) + '/reviews', 'POST', { Verdict: v, Reason: reason });
+          notice(c.Name + ' v' + c.Release.Version + (v === 'approved' ? ' 已通过审核' : ' 已拒绝'));
+          await loadSkills();
+        };
+        actions.append(button('通过审核', verdict('approved'), 'primary'), button('拒绝', verdict('rejected'), 'danger'));
+      }
+      card.append(actions);
+      box.append(card);
+    }
+  };
+  // Pages of 100 until the list is complete; capability counts stay small.
+  const loadSkills = async () => {
+    const all = [];
+    for (let page = 1; ; page++) {
+      const p = await api('/skills/capabilities?size=100&page=' + page + (skillTrust ? '&trust=' + skillTrust : ''));
+      all.push(...p.Items);
+      if (all.length >= p.Total || !p.Items.length) break;
+    }
+    if (r && !r.current()) return;
+    items = all;
+    paintSkills();
+  };
+  await loadSkills();
+}
+route('skills', async r => {
+  selected = '';
+  const box = h('div', 'page');
+  $('content').append(box);
+  await renderSkills(box, r);
+});

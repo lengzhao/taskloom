@@ -1,0 +1,355 @@
+// ---------- Task list component and its pages ----------
+// One component serves 全部任务, 我负责的, 我处理的 and a project's tasks.
+// Filters live in the address (#/tasks?project=…&status=…), so a reload or a
+// shared link shows the same list; a preset (owner, assignee, project) is a
+// fixed part of the page and never appears in the address.
+const LIST_STATUSES = [['', '全部'], ['unassigned', '待分配'], ['handling', '处理中'], ['blocked', '已阻塞'], ['accepting', '验收中'], ['completed', '已完成'], ['cancelled', '已取消']];
+const LIST_LEVELS = [['', '全部层级'], ['top', '顶层任务'], ['sub', '子任务']];
+const LIST_KEYS = ['q', 'project', 'status', 'tag', 'owner', 'assignee', 'level', 'layout'];
+// The list on screen, repainted by render() when data changes.
+let activeList = null;
+function repaintTaskList() {
+  if (!activeList) return;
+  if (activeList.root.isConnected) activeList.paint(); else activeList = null;
+}
+
+const isAgent = s => !!s && (people || []).some(m => m.Subject === s && m.Kind === 'agent');
+const personText = s => s ? (isAgent(s) ? '🤖 ' : '') + who(s) : '—';
+// "blocked" is a mark on active work waiting for required subtasks, not a state of its own.
+const statusMatches = (d, status) => !status || (status === 'blocked'
+  ? !!d.Position.WaitingOnSubtasks
+  : stateOf(d.Position, overview.get(d.Task.ID)?.Assignee).key === status);
+
+function readListFilters() {
+  const q = parseRoute(location.hash).query, f = {};
+  for (const k of LIST_KEYS) f[k] = q.get(k) || '';
+  if (!LIST_STATUSES.some(([v]) => v === f.status)) f.status = '';
+  // Goals used to be a level; an old link asking for it now filters by the goal tag.
+  if (f.level === 'goal') { f.level = ''; f.tag = f.tag || GOAL_TAG }
+  if (!LIST_LEVELS.some(([v]) => v === f.level)) f.level = '';
+  f.layout = f.layout === 'board' ? 'board' : 'list';
+  return f;
+}
+// The address is rewritten in place: the page is already showing this state,
+// so no navigation (and no re-render that would drop the typing focus).
+function writeListFilters(f) {
+  const cur = parseRoute(location.hash), q = new URLSearchParams();
+  for (const k of LIST_KEYS) if (f[k] && !(k === 'layout' && f[k] === 'list')) q.set(k, f[k]);
+  const hash = formatRoute(cur.name, cur.id, q);
+  history.replaceState(history.state, '', location.pathname + location.search + hash);
+  lastListHash = hash;
+}
+
+function listMatches(d, f, preset, kids, search) {
+  const o = overview.get(d.Task.ID) || {}, me = v => v === 'me' ? viewer.Subject : v;
+  if (preset.owner && d.Task.Owner !== preset.owner) return false;
+  if (preset.assignee && (o.Assignee || '') !== preset.assignee) return false;
+  if (preset.project && d.Task.ProjectID !== preset.project) return false;
+  if (f.project && !preset.project && (f.project === 'none' ? d.Task.ProjectID : d.Task.ProjectID !== f.project)) return false;
+  if (f.owner && d.Task.Owner !== me(f.owner)) return false;
+  if (f.assignee && (f.assignee === 'none' ? o.Assignee : (o.Assignee || '') !== me(f.assignee))) return false;
+  if (f.tag && !(d.Task.Tags || []).includes(f.tag)) return false;
+  if (f.level && levelOf(d) !== f.level) return false;
+  return !search || [d.Task.Title, d.Task.Goal, d.Task.ID].some(x => (x || '').toLowerCase().includes(search));
+}
+
+function renderTaskList(container, { preset = {}, hideProject = false, head = null, signal = undefined } = {}) {
+  const f = readListFilters();
+  // A preset fixes its key: a stray URL value for it is ignored, not shown as a chip.
+  if (preset.owner) f.owner = '';
+  if (preset.assignee) f.assignee = '';
+  if (parseRoute(location.hash).query.get('level') === 'goal') writeListFilters(f);
+  const root = h('div', 'tl');
+  const headSlot = h('div', 'tl-head');
+  const search = el('input'); search.type = 'search'; search.value = f.q;
+  search.setAttribute('aria-label', '搜索任务'); search.placeholder = '搜索标题、期望结果或任务编号';
+  const project = el('select'); project.setAttribute('aria-label', '筛选项目'); project.hidden = hideProject;
+  const moreWrap = h('div', 'tl-more'), more = el('button', '更多筛选'); more.type = 'button';
+  more.setAttribute('aria-haspopup', 'dialog'); more.setAttribute('aria-expanded', 'false');
+  moreWrap.append(more);
+  const layoutBtns = [['list', '列表'], ['board', '看板']].map(([v, t]) => {
+    const b = el('button', t); b.type = 'button';
+    b.onclick = () => { f.layout = v; writeListFilters(f); paint() };
+    return [v, b];
+  });
+  const layout = h('div', 'seg'); layout.setAttribute('role', 'group'); layout.setAttribute('aria-label', '任务视图');
+  layout.append(...layoutBtns.map(x => x[1]));
+  const create = el('button', '+ 新建任务', 'primary'); create.type = 'button';
+  create.onclick = handle(() => openCreateTask({ projectID: preset.project || '' }));
+  const bar = h('div', 'tl-bar', search, project, moreWrap, layout, create);
+  const statusBar = h('div', 'seg tl-status'); statusBar.setAttribute('role', 'group'); statusBar.setAttribute('aria-label', '按状态筛选');
+  const statusBtns = LIST_STATUSES.map(([v, t]) => {
+    const b = el('button'); b.type = 'button'; b.dataset.status = v; b.dataset.text = t;
+    b.onclick = () => { f.status = v; writeListFilters(f); paint() };
+    return b;
+  });
+  statusBar.append(...statusBtns);
+  const chips = h('div', 'tl-chips'), results = h('div', 'tl-results');
+  root.append(headSlot, bar, statusBar, chips, results);
+  container.append(root);
+
+  search.oninput = () => { f.q = search.value.trim(); writeListFilters(f); paint() };
+  project.onchange = () => { f.project = project.value; writeListFilters(f); paint() };
+  const set = (k, v) => { f[k] = v; writeListFilters(f); paint() };
+
+  // The extra filters live in a popover, filled from the loaded tasks when it opens.
+  let pop = null;
+  const closePop = () => { pop?.remove(); pop = null; more.setAttribute('aria-expanded', 'false') };
+  const peopleOptions = (all, mine, subjects, extra = []) => [['', all], ['me', mine], ...extra, ...[...subjects].filter(n => n && n !== viewer.Subject).sort().map(n => [n, who(n)])];
+  function popField(label, ariaLabel, key, options) {
+    const sel = el('select'); sel.setAttribute('aria-label', ariaLabel);
+    if (f[key] && !options.some(([v]) => v === f[key])) options = [...options, [f[key], who(f[key]) || f[key]]];
+    for (const [v, t] of options) { const o = el('option', t); o.value = v; sel.append(o) }
+    sel.value = f[key];
+    sel.onchange = () => set(key, sel.value);
+    return field(label, sel);
+  }
+  function openPop() {
+    pop = h('div', 'tl-pop');
+    pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '更多筛选');
+    if (tags.length) pop.append(popField('标签', '筛选标签', 'tag', [['', '全部标签'], ...tags.map(t => [t.ID, tagLabel(t) + (t.Archived ? '（已归档）' : '')])]));
+    if (!preset.owner) pop.append(popField('负责人', '筛选负责人', 'owner', peopleOptions('全部负责人', '我负责的', new Set(taskCache.map(d => d.Task.Owner)))));
+    if (!preset.assignee) pop.append(popField('处理人', '筛选处理人', 'assignee', peopleOptions('全部处理人', '我处理的', new Set([...overview.values()].map(o => o.Assignee)), [['none', '未分配']])));
+    pop.append(popField('层级', '筛选层级', 'level', LIST_LEVELS));
+    moreWrap.append(pop); more.setAttribute('aria-expanded', 'true');
+    // Keep the popover on screen when the button sits near the right edge.
+    if (pop.getBoundingClientRect().right > document.documentElement.clientWidth - 8) { pop.style.left = 'auto'; pop.style.right = '0' }
+  }
+  more.onclick = () => pop ? closePop() : openPop();
+  // The document-level listeners end with the page (signal, aborted on route leave).
+  document.addEventListener('click', e => { if (pop && !moreWrap.contains(e.target)) closePop() }, { signal });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) { closePop(); more.focus() } }, { signal });
+
+  function chipOf(key, text) {
+    const b = el('button', text + ' ✕', 'tl-chip'); b.type = 'button'; b.setAttribute('aria-label', '清除筛选：' + text);
+    b.onclick = () => set(key, '');
+    return b;
+  }
+  const levelText = Object.fromEntries(LIST_LEVELS);
+
+  function paint() {
+    if (preset.project && !projects.some(p => p.ID === preset.project)) {
+      notice('该项目不存在或你已无权查看');
+      navigate(formatRoute('projects'), { replace: true });
+      return;
+    }
+    headSlot.replaceChildren(...(head ? [].concat(head() || []) : []));
+    if (document.activeElement !== project) { projectOptions(project, true); project.value = f.project }
+    create.hidden = !!projects.find(p => p.ID === preset.project)?.Archived;
+    for (const [v, b] of layoutBtns) { b.classList.toggle('on', f.layout === v); b.setAttribute('aria-pressed', String(f.layout === v)) }
+    const kids = childrenIndex(), term = f.q.toLowerCase();
+    // Status counts follow every other active filter, but not the status itself.
+    const base = taskCache.filter(d => listMatches(d, f, preset, kids, term));
+    for (const b of statusBtns) {
+      const v = b.dataset.status;
+      b.textContent = b.dataset.text + ' ' + base.filter(d => statusMatches(d, v)).length;
+      b.classList.toggle('on', f.status === v); b.setAttribute('aria-pressed', String(f.status === v));
+    }
+    const shown = base.filter(d => statusMatches(d, f.status));
+    const tag = tagByID(f.tag);
+    chips.replaceChildren(...[
+      f.tag ? chipOf('tag', '标签：' + (tag ? tagLabel(tag) : f.tag)) : null,
+      f.owner ? chipOf('owner', '负责人：' + (f.owner === 'me' ? '我' : who(f.owner))) : null,
+      f.assignee ? chipOf('assignee', '处理人：' + (f.assignee === 'me' ? '我' : f.assignee === 'none' ? '未分配' : who(f.assignee))) : null,
+      f.level ? chipOf('level', '层级：' + levelText[f.level]) : null,
+    ].filter(Boolean));
+    results.replaceChildren(shown.length ? (f.layout === 'board' ? boardOf(shown, kids) : tableOf(shown, kids))
+      : el('p', taskCache.some(d => listMatches(d, {}, preset, kids, '')) ? '没有符合条件的任务' : '还没有任务', 'empty'));
+  }
+  activeList = { root, paint };
+  paint();
+}
+
+const updatedOf = d => overview.get(d.Task.ID)?.UpdatedAt || '';
+const byUpdated = rows => [...rows].sort((a, b) => updatedOf(b).localeCompare(updatedOf(a)));
+// A row or card opens the task; the title is a real link, so a modifier click
+// still opens a new tab.
+function openRow(node, id) {
+  node.onclick = e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    navigate(formatRoute('task', id));
+  };
+}
+// titleCell is the task's name, number and marks (目标, 等你：role,
+// 新), shared by the table and the board.
+// idTag shows the first 8 characters of a task number; the full one is the tooltip.
+function idTag(id) { const s = el('span', id.slice(0, 8), 'tl-id'); s.title = id; return s }
+function titleCell(d, titles, kids) {
+  const id = d.Task.ID, o = overview.get(id) || {};
+  const a = el('a', d.Task.Title, 'title'); a.href = formatRoute('task', id);
+  const sub = h('div', 'tl-sub', idTag(id),
+    isGoal(d) ? el('span', '目标', 'pill goal') : null,
+    inboxMap.has(id) ? el('span', '等你：' + ACTOR_LABEL[inboxMap.get(id)], 'pill mine') : null,
+    freshIDs.has(id) ? el('span', '新', 'pill mine') : null,
+    titles.has(o.ParentID) ? el('span', '属于「' + titles.get(o.ParentID) + '」', 'small muted') : null,
+    ...tagPills(d.Task.Tags));
+  return [a, sub];
+}
+function tableOf(rows, kids) {
+  const titles = new Map(taskCache.map(x => [x.Task.ID, x.Task.Title]));
+  const tbody = el('tbody');
+  for (const d of byUpdated(rows)) {
+    const o = overview.get(d.Task.ID) || {}, tr = el('tr');
+    const first = el('td'); first.append(...titleCell(d, titles, kids));
+    const state = el('td'); state.append(pill(stateOf(d.Position, o.Assignee)), ...(d.Position.WaitingOnSubtasks ? [' ', el('span', '阻塞：等待子任务', 'pill blocked')] : []));
+    tr.append(first, state, el('td', personText(o.Assignee)), el('td', personText(d.Task.Owner)), el('td', o.UpdatedAt ? ago(o.UpdatedAt) : '', 'muted'));
+    openRow(tr, d.Task.ID);
+    tbody.append(tr);
+  }
+  const thead = el('thead'), hr = el('tr');
+  for (const t of ['任务', '状态', '处理人', '负责人', '更新']) hr.append(el('th', t));
+  thead.append(hr);
+  const table = el('table', undefined, 'tl-table'); table.append(thead, tbody);
+  return h('div', 'tl-scroll', table);
+}
+function boardOf(rows, kids) {
+  const titles = new Map(taskCache.map(x => [x.Task.ID, x.Task.Title]));
+  const lanes = new Map(STATES.map(([key, text]) => [key, h('section', 'tl-lane', el('h3', text))]));
+  for (const d of byUpdated(rows)) {
+    const o = overview.get(d.Task.ID) || {}, card = h('div', 'tl-card');
+    card.append(...titleCell(d, titles, kids), h('div', 'tl-sub', d.Position.WaitingOnSubtasks ? el('span', '阻塞：等待子任务', 'pill blocked') : null, el('span', personText(o.Assignee), 'small'), o.UpdatedAt ? el('span', ago(o.UpdatedAt), 'small muted') : null));
+    openRow(card, d.Task.ID);
+    lanes.get(stateOf(d.Position, o.Assignee).key).append(card);
+  }
+  const board = h('div', 'tl-board');
+  for (const lane of lanes.values()) if (lane.children.length > 1) board.append(lane);
+  return board;
+}
+
+// ---------- New task ----------
+// A dialog shared by the list pages, the palette and the subtask entry.
+// Assigning at creation needs a goal; a task saved with only a title opens
+// its requirements editor so it gets one before assignment.
+async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = false } = {}) {
+  const members = await directory();
+  const title = el('input'); title.name = 'Title'; title.required = true; title.maxLength = 200;
+  const project = el('select'); project.name = 'ProjectID'; projectOptions(project, false);
+  project.value = projectID; if (project.value !== projectID) project.value = '';
+  project.disabled = !!parentID;
+  const goal = textarea('Goal', false, '要达成什么');
+  const criteria = textarea('Criteria', false, '怎样算完成；不填则由负责人验收时判断');
+  const acceptance = el('select'); acceptance.name = 'Acceptance'; acceptanceOptions(acceptance);
+  const assignee = el('select'); assignee.name = 'Assignee'; assigneeOptions(assignee, members);
+  const picker = tagPicker();
+  const required = el('input'); required.type = 'checkbox'; required.checked = true; required.style.width = 'auto';
+  const requiredLabel = el('label', ' 必需：完成后本任务才能提交结果'); requiredLabel.prepend(required);
+  const status = el('p', '', 'form-error'); status.setAttribute('role', 'alert');
+  const form = h('form', null, field('标题', title), field('所属项目', project), field('期望结果（分配前必填）', goal),
+    field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance), field('处理人（可选）', assignee),
+    h('div', null, el('span', '标签（可选）', 'small'), picker.node),
+    el('p', '可以先只写标题记下来，分配处理人前再补全期望结果；创建时就选处理人则期望结果必填。', 'muted small'),
+    status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
+  const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
+  dlg.node.classList.add('wide');
+  form.onsubmit = handle(async () => {
+    status.textContent = '';
+    try {
+      const v = formdata(form);
+      checkCreate(v, goal);
+      const body = { ...v, Tags: asGoal ? [...picker.value(), GOAL_TAG] : picker.value() };
+      if (parentID) Object.assign(body, { ProjectID: projectID, ParentID: parentID, Required: required.checked });
+      const d = await api('/tasks', 'POST', body);
+      dlg.close();
+      // A subtask placed under the open task changes that task too. With a
+      // goal it is listed there and the parent stays on screen; a task without
+      // a goal opens at once so it gets one.
+      await refresh(parentID ? [d.Task.ID, parentID] : [d.Task.ID]);
+      if (parentID && d.Task.Goal.trim()) { if (selected === parentID) await show(); else repaintTaskList(); return }
+      // A goal with its requirements written stays on the goals page, where it now shows.
+      if (asGoal && d.Task.Goal.trim() && parseRoute(location.hash).name === 'goals') { repaintTaskList(); return }
+      if (!d.Task.Goal.trim()) expandBasis = d.Task.ID;
+      await navigate(formatRoute('task', d.Task.ID));
+      openBasisIfIncomplete(d.Task);
+    } catch (x) {
+      if (!dlg.node.open) throw x;
+      status.textContent = x.message;
+    }
+  });
+  title.focus();
+}
+
+// ---------- Pages ----------
+// The list paints from what is loaded at once; list() then brings it up to
+// date and render() repaints, so a slow read never blocks the page.
+function listPage(name, options) {
+  route(name, async r => {
+    selected = '';
+    const box = h('div'), stop = new AbortController();
+    r.onLeave(() => stop.abort());
+    $('content').append(box);
+    renderTaskList(box, { ...options(r), signal: stop.signal });
+    await list();
+  });
+}
+const heading = text => () => h('div', 'page-head', el('h2', text));
+listPage('tasks', () => ({ head: heading('全部任务') }));
+listPage('owned', () => ({ preset: { owner: viewer.Subject }, head: heading('我负责的') }));
+listPage('assigned', () => ({ preset: { assignee: viewer.Subject }, head: heading('我处理的') }));
+listPage('project', r => ({ preset: { project: r.id }, hideProject: true, head: () => projectHead(r.id) }));
+
+function projectHead(id) {
+  const p = projects.find(p => p.ID === id);
+  if (!p) return null;
+  const actions = h('div', 'actions');
+  actions.style.marginTop = '0';
+  if (viewer.CanAdmin || p.Owner === viewer.Subject) {
+    actions.append(button('编辑项目', () => openProject(p)),
+      button(p.Archived ? '恢复项目' : '归档项目', () => confirmThen(p.Archived ? '恢复后可以向项目添加任务。继续？' : '归档后不能新增或移入任务，已有任务及历史保留。继续？',
+        async () => { await api('/projects/' + p.ID, 'PATCH', { Name: p.Name, Description: p.Description, Owner: p.Owner, Members: p.Members || [], Archived: !p.Archived, ExpectedVersion: p.Version }); await list() })));
+  }
+  return h('div', null,
+    h('div', null, button('← 所有项目', () => navigate(formatRoute('projects')), 'link')),
+    h('div', 'page-head', el('h2', p.Name + (p.Archived ? ' · 已归档' : '')), actions),
+    el('p', p.Description || '尚未填写项目说明', 'muted'),
+    el('p', '负责人 ' + who(p.Owner) + ' · ' + memberText(p) + ' · ' + counts(p.ID), 'small'),
+    p.Archived ? el('p', '项目已归档，已有任务仍可处理。', 'muted') : null);
+}
+
+// ---------- Shared helpers: selectors, hierarchy, tags, creation choices ----------
+function projectOptions(select,filter=false,current=''){
+ select.replaceChildren();
+ if(filter){const o=el('option','全部项目');o.value='';select.append(o)}
+ const none=el('option','未归属项目');none.value=filter?'none':'';select.append(none);
+ for(const p of projects.filter(p=>filter||!p.Archived||p.ID===current)){const o=el('option',p.Name+(p.Archived?'（已归档）':''));o.value=p.ID;select.append(o)}
+}
+// ---------- Hierarchy and tags ----------
+// Levels are derived from parent links, never stored: a subtask has a parent
+// (readable or not). A goal is not a level: it is a task carrying the
+// built-in goal tag, which its owner sets.
+const parentOf=id=>overview.get(id)?.ParentID||'';
+function childrenIndex(){const m=new Map();for(const d of taskCache){const p=parentOf(d.Task.ID);if(p){if(!m.has(p))m.set(p,[]);m.get(p).push(d)}}return m}
+function levelOf(d){return parentOf(d.Task.ID)?'sub':'top'}
+const GOAL_TAG='goal';
+const isGoal=d=>(d.Task.Tags||[]).includes(GOAL_TAG);
+// plainTags is the vocabulary people pick from; the built-in goal tag has its own controls.
+const plainTags=()=>tags.filter(t=>!t.BuiltIn);
+const tagLabel=t=>(t.BuiltIn?'':'#')+t.Name;
+function subtree(id,kids){const out=[],stack=[...(kids.get(id)||[])];while(stack.length){const d=stack.pop();out.push(d);stack.push(...(kids.get(d.Task.ID)||[]))}return out}
+const tagByID=id=>tags.find(t=>t.ID===id);
+function tagPills(ids){return (ids||[]).map(id=>{const t=tagByID(id);return t&&!t.BuiltIn?el('span','#'+t.Name,'pill tag'):null})}
+// tagPicker offers active tags, plus archived ones already chosen so they can be kept or removed.
+function tagPicker(chosen=[]){
+ const set=new Set(chosen),box=h('div','tag-picker');
+ for(const t of plainTags().filter(t=>!t.Archived||set.has(t.ID))){const c=el('input');c.type='checkbox';c.value=t.ID;c.checked=set.has(t.ID);c.style.width='auto';const l=el('label');l.title=t.Description||'';l.append(c,document.createTextNode('#'+t.Name+(t.Archived?'（已归档）':'')));box.append(l)}
+ if(!box.children.length)box.append(el('span','空间还没有标签，'+(viewer.CanAdmin?'可在「空间设置」中导入推荐标签或自行添加。':'请联系管理员在「空间设置」中导入推荐标签。'),'muted small'));
+ return {node:box,value:()=>[...box.querySelectorAll('input:checked')].map(c=>c.value)};
+}
+// Creation choices shared by the task and subtask forms. Empty acceptance
+// keeps the deployment default; an empty assignee leaves the task to assign later.
+function acceptanceOptions(select) {
+  select.replaceChildren();
+  for (const [value, text] of [['', '按部署默认'], ['manual', '完成前需要负责人验收'], ['none', '免验收：提交结果即完成']]) { const o = el('option', text); o.value = value; select.append(o) }
+}
+function assigneeOptions(select, members) {
+  const prev = select.value;
+  select.replaceChildren();
+  const none = el('option', '暂不分配'); none.value = ''; select.append(none);
+  for (const m of members) { const o = el('option', memberLabel(m) + (m.Kind === 'agent' ? ' · Agent' : ' · 用户')); o.value = m.Subject; select.append(o) }
+  select.value = members.some(m => m.Subject === prev) ? prev : '';
+}
+// The server rejects assigning work without a goal; say so before sending.
+function checkCreate(v, goal) {
+  if (v.Assignee && !(v.Goal || '').trim()) { goal?.focus(); throw Error('创建时就分配处理人，需要先填写期望结果') }
+}
+

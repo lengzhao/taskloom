@@ -100,7 +100,7 @@ const serverVersion = "0.4.0"
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
 
 const instructions = `Taskloom 任务协作。你是执行者，人是负责人。推荐流程：
-1. inbox 查看等你处理的任务；不知道任务 ID 时用 find_tasks 按标题或目标中的关键词查找；read_task 读取目标、验收标准、下一步等谁、不能操作的原因和最近时间线。
+1. inbox 查看等你处理的任务；不知道任务 ID 时用 find_tasks 按标题或期望结果中的关键词查找；read_task 读取期望结果、验收标准、下一步等谁、不能操作的原因和最近时间线。
 2. start_work 认领执行。执行不会超时，但负责人看“最近进展时间”判断你是否卡住：长时间工作请每 10～15 分钟用 post_message 汇报一次进度。
 3. inbox 里也可能是别人向你提的问题（next_actor 为 addressee）：read_task 查看 open_questions 中 for_you 为 true 的，用 answer_question 回答。
    任务不适合你或需要别人接手时，用 reassign 改派（你是当前处理人或这次分配是你做的）。

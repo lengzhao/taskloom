@@ -1,0 +1,35 @@
+/* Pages beyond the task views: the command palette now, goals, projects,
+   skills, settings and members as they are restyled. */
+#palette { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 12px 0; background: var(--backdrop) }
+#palette[hidden] { display: none }
+.pal-box { width: min(620px, 100%); max-height: 70vh; display: flex; flex-direction: column; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); overflow: hidden }
+.pal-box input { width: 100%; height: 46px; padding: 0 16px; font-size: 15px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink); outline: none }
+.pal-list { overflow: auto; padding: 6px }
+.pal-group { padding: 8px 10px 4px; font-size: 12px; color: var(--muted) }
+.pal-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r); cursor: pointer }
+.pal-item[aria-selected="true"] { background: var(--accent-soft) }
+.pal-id { flex: none; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted) }
+.pal-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pal-tag { flex: none; font-size: 12px; color: var(--muted) }
+.pal-item.action { color: var(--accent) }
+.pal-box mark { background: transparent; color: var(--accent); font-weight: 600; text-decoration: underline }
+.pal-empty { padding: 12px 10px; color: var(--muted); font-size: 13px }
+
+/* Goals, projects, skills, settings, members */
+.page > .page-head { margin-bottom: 14px }
+.page-head h2 { font-size: 20px }
+.page > .panel + .panel, .page > form.panel + .panel { margin-top: 14px }
+label.check { display: flex; align-items: center; gap: 6px; margin: 4px 0 14px; color: var(--ink) }
+label.check input { width: auto }
+.goal-card { margin-bottom: 12px }
+.goal-card .head .link { font-size: 15px; font-weight: 600; text-align: left }
+.project-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px }
+.project-card { display: block; width: 100%; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg) }
+.project-card:hover { border-color: var(--accent) }
+.project-card strong { font-size: 15px }
+.skill-card .meta { justify-content: space-between }
+.page .panel { max-width: 860px }
+.page .project-grid, .page .toolbar { max-width: 860px }
+.member-row:last-child { border-bottom: 0 }
+.page .member-row .actions { margin-top: 0 }
+#issued-credential textarea { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 96px }

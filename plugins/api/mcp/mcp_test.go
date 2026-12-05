@@ -438,11 +438,21 @@ func TestAgentSplitsATaskThroughMCP(t *testing.T) {
 	f.ok("start_work", map[string]string{"task_id": mine, "basis": f.ok("read_task", map[string]string{"task_id": mine})["basis"].(string)})
 }
 
+// An Agent states a goal by creating a task with the built-in tag.
+func TestAgentCreatesGoalThroughMCP(t *testing.T) {
+	f := setup(t)
+	out := f.ok("create_task", map[string]any{"title": "季度目标", "tags": []string{"目标"}})
+	id, _ := out["task_id"].(string)
+	if got := fmt.Sprint(f.ok("read_task", map[string]string{"task_id": id})["tags"]); got != "[目标]" {
+		t.Fatal("the goal tag was not carried", got)
+	}
+}
+
 // An Agent reads the tag vocabulary and tags the subtasks it splits by name.
 func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 	f := setup(t)
-	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "还没有标签") {
-		t.Fatal("empty vocabulary", text)
+	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "目标") || !strings.Contains(text, "还没有其他标签") {
+		t.Fatal("a new space lists the built-in goal tag", text)
 	}
 	var tag struct{ ID, Name, Description string }
 	f.ownerCall("POST", "/tags", map[string]string{"Name": "Security", "Description": "安全风险"}, &tag)
@@ -452,7 +462,7 @@ func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 	}
 	f.ownerCall("POST", "/tags", map[string]string{"Name": "旧分类"}, &old)
 	f.ownerCall("PATCH", "/tags/"+old.ID, map[string]any{"Name": old.Name, "Archived": true, "ExpectedVersion": old.Version}, nil)
-	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "Security") || strings.Contains(text, "旧分类") {
+	if text, isErr := f.tool("list_tags", nil); isErr || !strings.Contains(text, "Security") || strings.Contains(text, "旧分类") || strings.Contains(text, "还没有其他标签") {
 		t.Fatal("list_tags lists active tags only", text)
 	}
 	var created struct{ Task struct{ ID string } }
@@ -695,7 +705,7 @@ func TestAgentFindsTasksThroughMCP(t *testing.T) {
 	if isErr || !strings.Contains(text, id) || !strings.Contains(text, `"step"`) || strings.Contains(text, "私有") {
 		t.Fatal("find", text)
 	}
-	if text, _ = f.tool("find_tasks", map[string]any{"query": "不存在"}); text != "没有找到标题或目标包含这些词的任务。" {
+	if text, _ = f.tool("find_tasks", map[string]any{"query": "不存在"}); text != "没有找到标题或期望结果包含这些词的任务。" {
 		t.Fatal("miss", text)
 	}
 }

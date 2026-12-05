@@ -56,5 +56,9 @@ type EventLog interface {
 	// EventFloor is the highest pruned sequence: a reader positioned below it
 	// may have missed events and must resync.
 	EventFloor(ctx context.Context) (int64, error)
+	// LastEventSequence is the tenant's highest retained event sequence, 0
+	// when none is left: where a reader starts without replaying history
+	// (raised to EventFloor by the caller).
+	LastEventSequence(ctx context.Context, tenant string) (int64, error)
 	EventWriter
 }

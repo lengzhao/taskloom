@@ -89,18 +89,12 @@ func (n *Notifier) Sync(ctx context.Context) error {
 
 // baseline moves the cursor to the newest event and records every task each
 // Feishu member already waits on as known but not pushed: no backlog is sent.
-func (n *Notifier) baseline(ctx context.Context, from int64) error {
-	latest := from
-	for {
-		events, err := n.d.Events.ReadEvents(ctx, n.c.Tenant, latest, eventBatch)
-		if err != nil {
-			return err
-		}
-		if len(events) == 0 {
-			break
-		}
-		latest = events[len(events)-1].Sequence
+func (n *Notifier) baseline(ctx context.Context, floor int64) error {
+	latest, err := n.d.Events.LastEventSequence(ctx, n.c.Tenant)
+	if err != nil {
+		return err
 	}
+	latest = max(latest, floor)
 	people, err := n.larkMembers(ctx)
 	if err != nil {
 		return err

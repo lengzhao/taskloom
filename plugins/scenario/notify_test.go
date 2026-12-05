@@ -598,14 +598,14 @@ func TestCallbackConflictAfterTaskChanged(t *testing.T) {
 	f.larkAgent(t, "u1bot", "lark:u1")
 	f.sync(t)
 
-	// Reassigned in the workbench, the former assignee may no longer hand the
-	// task on: access refuses them before the command looks at the task.
+	// Reassigned in the workbench, the former assignee no longer waits on the
+	// task, so the card's assign button is refused before any command runs.
 	handed := f.newTask(t, f.owner, "hand")
 	f.assign(t, f.owner, "hand-u1", handed, "lark:u1")
 	f.sync(t)
 	card := f.lastCard(t, "u1")
 	f.assign(t, f.owner, "hand-agent", handed, "agent")
-	if got := f.click(t, "ev-assign", "u1", card.ID, buttons(t, card.Content)["assign_0"], nil); got.Type != "error" || got.Content != "你不能做这个操作" {
+	if got := f.click(t, "ev-assign", "u1", card.ID, buttons(t, card.Content)["assign_0"], nil); got.Type != "warning" || got.Content != "任务已变化，请打开查看" {
 		t.Fatal("hand over after reassignment", got)
 	}
 	if v := f.read(t, handed); v.Assignee != "agent" {
@@ -785,5 +785,33 @@ func TestNotifyRefreshesCardWhenObjectChanges(t *testing.T) {
 	}
 	if up := f.lark.updates(q1.ID); len(up) != 1 || !strings.Contains(up[0], "已变化") {
 		t.Fatal("first question card not static", up)
+	}
+}
+
+// A double click (or a re-click after a timeout toast) carries a new event_id,
+// so idempotency cannot catch it; the button acts only while the task still
+// waits on the person in the card's role.
+func TestCallbackAssignOnlyWhileStillWaiting(t *testing.T) {
+	f := setupNotify(t)
+	f.larkUser(t, "lark:u1")
+	f.larkAgent(t, "u1bot", "lark:u1")
+	f.sync(t)
+	handed := f.newTask(t, f.owner, "double")
+	f.assign(t, f.owner, "double-u1", handed, "lark:u1")
+	f.sync(t)
+	card := f.lastCard(t, "u1")
+	button := buttons(t, card.Content)["assign_0"]
+	if got := f.click(t, "ev-assign-1", "u1", card.ID, button, nil); got.Type != "success" {
+		t.Fatal("first click", got)
+	}
+	count := f.commitCount(t, handed)
+	if got := f.click(t, "ev-assign-2", "u1", card.ID, button, nil); got.Type != "warning" || got.Content != "任务已变化，请打开查看" {
+		t.Fatal("second click", got)
+	}
+	if f.commitCount(t, handed) != count {
+		t.Fatal("second click assigned again")
+	}
+	if v := f.read(t, handed); v.Assignee != "u1bot" {
+		t.Fatal("assignee", v.Assignee)
 	}
 }

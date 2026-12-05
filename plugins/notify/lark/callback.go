@@ -150,6 +150,18 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 	if (v.A == "answer" || v.A == "reject") && strings.TrimSpace(body) == "" {
 		return "error", toastEmpty
 	}
+	// Assign pins no object and re-assigning fences the running execution,
+	// so a second click (new event_id, new idempotency key) must not run it:
+	// it acts only while the task still waits on the person as the card says.
+	if v.A == "assign" {
+		w, err := n.waitingFor(ctx, subject, v.T)
+		if err != nil {
+			return n.failed(v, err)
+		}
+		if !w.waiting || !w.same(d) {
+			return "warning", toastChanged
+		}
+	}
 	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
 	if errors.Is(err, fault.ErrNotFound) || errors.Is(err, az.ErrForbidden) {
 		return "error", toastForbidden

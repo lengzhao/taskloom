@@ -60,5 +60,5 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 - `pollSeconds`：事件轮询间隔，默认 3，范围 1 到 60；任务不再等某人后，其卡片最迟在一个间隔内改为静态。
 - 收件人身份：飞书 user_id 就是 Subject 去掉 `<provider>:` 前缀，没有绑定表。因此外部登录来源的 `subject` 路径必须是 `data.user_id`（企业内唯一），不能是 `open_id`（每个应用不同）；登录与通知可以使用不同的飞书应用，仅因为两者都用 user_id。密码账号和其他来源的账号不推送，仍可在工作台看到。
 - 飞书应用：开启机器人能力；权限 `im:message:send_as_bot`、`im:message`（更新自己发的卡片）、`contact:user.employee_id:readonly`（用 user_id 发消息、回调里拿到 `operator.user_id` 都需要它）；可用范围覆盖要通知的人；「消息卡片请求网址」填 `<origin>/v1/integrations/lark/callback`，并设置 Encrypt Key。该地址须能被飞书访问，内网部署收不到回调。
-- 点击时命令只有 2.5 秒预算，以便在飞书的 3 秒内应答；工作台改派后再点旧卡片会提示「你不能做这个操作」。
+- 点击时命令只有 2.5 秒预算，以便在飞书的 3 秒内应答；按钮何时被拒见[设计](superpowers/specs/2026-12-05-human-notify-design.md#4-卡片与处理)。
 - 去重表与事件游标由 SQL 迁移 `notify/001` 创建；首次启动只建基线，不推积压。发送失败不重试，宁可漏推；工作台收件箱仍是权威来源。

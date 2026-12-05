@@ -9,6 +9,7 @@ import (
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/taskview"
@@ -91,7 +92,11 @@ func (n *Notifier) baseline(ctx context.Context, from int64) error {
 		return err
 	}
 	for _, subject := range people {
-		for id, role := range n.waitingOn(ctx, subject) {
+		waiting, err := n.waitingOn(ctx, subject)
+		if err != nil {
+			return err
+		}
+		for id, role := range waiting {
 			_, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, id)
 			if err == nil {
 				continue // a card from before keeps its message
@@ -122,7 +127,11 @@ func (n *Notifier) addAccessTasks(ctx context.Context, ids map[string]bool) erro
 		return err
 	}
 	for _, subject := range people {
-		for id := range n.waitingOn(ctx, subject) {
+		waiting, err := n.waitingOn(ctx, subject)
+		if err != nil {
+			return err
+		}
+		for id := range waiting {
 			ids[id] = true
 		}
 	}
@@ -146,12 +155,16 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 	switch {
 	case err == nil:
 		title = t.Title
-		if view, err := n.read(ctx, t.Owner, taskID); err == nil {
+		view, err := n.read(ctx, t.Owner, taskID)
+		switch {
+		case err == nil:
 			candidates[view.Task.Owner] = true
 			for _, p := range view.Participants {
 				candidates[p] = true
 			}
-		} else {
+		case !refused(err):
+			return err
+		default:
 			slog.Default().Warn("lark notify: task unreadable as its owner; expiring known cards only",
 				slog.String("task", taskID), slog.String("error", err.Error()))
 		}
@@ -163,7 +176,10 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		if !n.isLark(subject) {
 			continue
 		}
-		role, waiting := n.waitingRole(ctx, subject, taskID)
+		role, waiting, err := n.waitingRole(ctx, subject, taskID)
+		if err != nil {
+			return err
+		}
 		d, has := had[subject]
 		switch {
 		case waiting && has && d.Role == string(role):
@@ -188,24 +204,32 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 
 // push sends the card for the role the person now waits in and records it.
 // Their own action, an unrenderable role or a failed send is recorded as
-// known but not pushed, and never retried.
+// known but not pushed, and never retried. Once a send was attempted the
+// record is saved even if ctx was cancelled: delivery is then uncertain, and
+// a missed card beats a duplicate one.
 func (n *Notifier) push(ctx context.Context, subject, taskID string, role taskview.Actor) error {
 	rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: taskID, Role: string(role)}
 	view, err := n.read(ctx, subject, taskID)
-	if err == nil && !lastAuthoredBy(view, subject) {
-		if body := renderCard(n.cardFor(ctx, view, subject, role)); body != nil {
-			id, err := n.api.send(ctx, strings.TrimPrefix(subject, n.c.Provider+":"), body)
-			if err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				slog.Default().Warn("lark notify: send failed; not retried", slog.String("task", taskID),
-					slog.String("subject", subject), slog.String("error", err.Error()))
-			}
-			rec.MessageID = id
-		}
+	if err != nil && !refused(err) {
+		return err
 	}
-	return n.d.Store.SaveDelivery(ctx, rec)
+	if err != nil || lastAuthoredBy(view, subject) {
+		return n.d.Store.SaveDelivery(ctx, rec)
+	}
+	body := renderCard(n.cardFor(ctx, view, subject, role))
+	if body == nil {
+		return n.d.Store.SaveDelivery(ctx, rec)
+	}
+	id, err := n.api.send(ctx, strings.TrimPrefix(subject, n.c.Provider+":"), body)
+	if err != nil {
+		slog.Default().Warn("lark notify: send failed; not retried", slog.String("task", taskID),
+			slog.String("subject", subject), slog.String("error", err.Error()))
+	}
+	rec.MessageID = id
+	if err = n.d.Store.SaveDelivery(context.WithoutCancel(ctx), rec); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 // expire turns a sent card static; a failure only leaves its buttons, which
@@ -272,45 +296,59 @@ func (n *Notifier) read(ctx context.Context, subject, taskID string) (taskview.V
 	return n.d.Queries.Read(ctx, token, taskID, taskview.TimelineFilter{Limit: 1})
 }
 
+// refused says the person may not read the task (unknown, not a human,
+// inactive, or no access): they are not waiting. Any other error is a fault
+// that must stop the batch.
+func refused(err error) bool {
+	return errors.Is(err, az.ErrForbidden) || errors.Is(err, identity.ErrUnauthenticated) || errors.Is(err, fault.ErrNotFound)
+}
+
 // waitingRole is the role the task waits on the person in, judged by their own
-// list row; an unreadable row means not waiting.
-func (n *Notifier) waitingRole(ctx context.Context, subject, taskID string) (taskview.Actor, bool) {
+// list row; a refused read means not waiting.
+func (n *Notifier) waitingRole(ctx context.Context, subject, taskID string) (taskview.Actor, bool, error) {
 	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
 	if err != nil {
-		return "", false
+		return "", false, notRefused(err)
 	}
 	defer release()
 	rows, _, err := n.d.Queries.List(ctx, token, taskview.ListFilter{IDs: []string{taskID}})
 	if err != nil {
-		return "", false
+		return "", false, notRefused(err)
 	}
 	for _, r := range rows {
 		if r.Task.ID == taskID && r.ForMe {
-			return r.NextActor, true
+			return r.NextActor, true, nil
 		}
 	}
-	return "", false
+	return "", false, nil
 }
 
 // waitingOn is every task waiting on the person, from their own work list.
-func (n *Notifier) waitingOn(ctx context.Context, subject string) map[string]taskview.Actor {
+func (n *Notifier) waitingOn(ctx context.Context, subject string) (map[string]taskview.Actor, error) {
 	out := map[string]taskview.Actor{}
 	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
 	if err != nil {
-		return out
+		return out, notRefused(err)
 	}
 	defer release()
 	rows, _, err := n.d.Queries.List(ctx, token, taskview.ListFilter{Mine: true})
 	if err != nil {
-		slog.Default().Warn("lark notify: work list unreadable", slog.String("subject", subject), slog.String("error", err.Error()))
-		return out
+		return out, notRefused(err)
 	}
 	for _, r := range rows {
 		if r.ForMe {
 			out[r.Task.ID] = r.NextActor
 		}
 	}
-	return out
+	return out, nil
+}
+
+// notRefused drops a refusal, which only means not waiting.
+func notRefused(err error) error {
+	if refused(err) {
+		return nil
+	}
+	return err
 }
 
 // larkMembers lists the active people who signed in through Feishu.

@@ -55,14 +55,18 @@ func (s *Store) DeliveryTasks(ctx context.Context, tenant string) ([]string, err
 	return out, e
 }
 func (s *Store) SaveDelivery(ctx context.Context, d notify.Delivery) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
-		return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyDeliveryRow{
-			Key: key(d.Tenant, d.Subject, d.TaskID), Tenant: d.Tenant, Subject: d.Subject, TaskID: d.TaskID, Role: d.Role, MessageID: d.MessageID}).Error
+	return s.Do(ctx, func(tx context.Context) error {
+		return s.use(tx, true, func(db *gorm.DB) error {
+			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyDeliveryRow{
+				Key: key(d.Tenant, d.Subject, d.TaskID), Tenant: d.Tenant, Subject: d.Subject, TaskID: d.TaskID, Role: d.Role, MessageID: d.MessageID}).Error
+		})
 	})
 }
 func (s *Store) DeleteDelivery(ctx context.Context, tenant, subject, taskID string) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
-		return db.Delete(&notifyDeliveryRow{}, "row_key = ?", key(tenant, subject, taskID)).Error
+	return s.Do(ctx, func(tx context.Context) error {
+		return s.use(tx, true, func(db *gorm.DB) error {
+			return db.Delete(&notifyDeliveryRow{}, "row_key = ?", key(tenant, subject, taskID)).Error
+		})
 	})
 }
 func (s *Store) NotifyCursor(ctx context.Context, tenant string) (int64, bool, error) {
@@ -77,8 +81,10 @@ func (s *Store) NotifyCursor(ctx context.Context, tenant string) (int64, bool, e
 	return row.Sequence, true, nil
 }
 func (s *Store) SetNotifyCursor(ctx context.Context, tenant string, seq int64) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
-		return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyCursorRow{Tenant: tenant, Sequence: seq}).Error
+	return s.Do(ctx, func(tx context.Context) error {
+		return s.use(tx, true, func(db *gorm.DB) error {
+			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyCursorRow{Tenant: tenant, Sequence: seq}).Error
+		})
 	})
 }
 

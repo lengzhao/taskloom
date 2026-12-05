@@ -248,14 +248,13 @@ func TestAgentsOfListsOnlyActiveOwnedAgents(t *testing.T) {
 func TestNotifyDeliveriesAndCursor(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "store.db"))
 	ctx := context.Background()
-	do := func(fn func(context.Context) error) error { return s.Do(ctx, fn) }
 	for _, d := range []notify.Delivery{
 		{Tenant: "t", Subject: "u2", TaskID: "a", Role: "owner", MessageID: "m1"},
 		{Tenant: "t", Subject: "u1", TaskID: "a", Role: "assignee"},
 		{Tenant: "t", Subject: "u1", TaskID: "b", Role: "owner"},
 		{Tenant: "x", Subject: "u1", TaskID: "z", Role: "owner"},
 	} {
-		if err := do(func(tx context.Context) error { return s.SaveDelivery(tx, d) }); err != nil {
+		if err := s.SaveDelivery(ctx, d); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -263,7 +262,7 @@ func TestNotifyDeliveriesAndCursor(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].Subject != "u1" || got[1].Subject != "u2" {
 		t.Fatalf("TaskDeliveries = %v, %v", got, err)
 	}
-	if err = do(func(tx context.Context) error {
+	if err = s.Do(ctx, func(tx context.Context) error {
 		return s.SaveDelivery(tx, notify.Delivery{Tenant: "t", Subject: "u1", TaskID: "a", Role: "owner", MessageID: "m2"})
 	}); err != nil {
 		t.Fatal(err)
@@ -275,7 +274,7 @@ func TestNotifyDeliveriesAndCursor(t *testing.T) {
 	if tasks, err := s.DeliveryTasks(ctx, "t"); err != nil || len(tasks) != 2 || tasks[0] != "a" || tasks[1] != "b" {
 		t.Fatalf("DeliveryTasks = %v, %v", tasks, err)
 	}
-	if err = do(func(tx context.Context) error { return s.DeleteDelivery(tx, "t", "u1", "a") }); err != nil {
+	if err = s.DeleteDelivery(ctx, "t", "u1", "a"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.Delivery(ctx, "t", "u1", "a"); !errors.Is(err, fault.ErrNotFound) {
@@ -287,10 +286,10 @@ func TestNotifyDeliveriesAndCursor(t *testing.T) {
 	if seq, ok, err := s.NotifyCursor(ctx, "t"); err != nil || ok || seq != 0 {
 		t.Fatalf("fresh cursor = %d %v %v", seq, ok, err)
 	}
-	if err = do(func(tx context.Context) error { return s.SetNotifyCursor(tx, "t", 41) }); err != nil {
+	if err = s.SetNotifyCursor(ctx, "t", 41); err != nil {
 		t.Fatal(err)
 	}
-	if err = do(func(tx context.Context) error { return s.SetNotifyCursor(tx, "t", 42) }); err != nil {
+	if err = s.SetNotifyCursor(ctx, "t", 42); err != nil {
 		t.Fatal(err)
 	}
 	if seq, ok, err := s.NotifyCursor(ctx, "t"); err != nil || !ok || seq != 42 {

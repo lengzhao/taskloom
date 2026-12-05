@@ -32,13 +32,22 @@ type Relations interface {
 	AssignedBy(ctx context.Context, tenant, taskID string) (string, error)
 	HasParticipant(ctx context.Context, value Participant) (bool, error)
 	AgentLister
+	AgentParticipation
 }
 
-// AgentLister lists the active Agents a person owns, in subject order. An
+// AgentLister lists the active Agents a person owns, in subject order, with
+// their display names: the one definition of "a person's own Agents". An
 // owner acts for their own Agents on tasks those Agents take part in (see the
 // access rules); the Agent still gains nothing from its owner.
 type AgentLister interface {
-	AgentsOf(ctx context.Context, tenant, owner string) ([]string, error)
+	AgentsOf(ctx context.Context, tenant, owner string) ([]MemberOption, error)
+}
+
+// AgentParticipation names which of a person's own active Agents (as
+// AgentsOf) take part in a task, in subject order: one read where AgentsOf and
+// a participation check per Agent would otherwise be needed.
+type AgentParticipation interface {
+	AgentParticipants(ctx context.Context, tenant, taskID, owner string) ([]string, error)
 }
 
 // ParticipantLister lists a task's current participants, the people a

@@ -431,24 +431,24 @@ func (s *Service) Changes(ctx context.Context, token, raw string) (api.Page, err
 		// A start position is never below the floor, even when no retained
 		// event is left to move it there; otherwise its next read would resync.
 		if start {
-			after = floor
-		}
-		for {
-			es, e := s.d.Events.ReadEvents(tx, p.Tenant, after, 100)
+			last, e := s.d.Events.LastEventSequence(tx, p.Tenant)
 			if e != nil {
 				return e
 			}
-			for _, event := range es {
-				after = event.Sequence
-				if !start && event.Kind == record.EventTaskChanged && s.allowed(tx, p, "task.read", event.Resource) {
-					out.Changes = append(out.Changes, api.Change{TaskID: event.Resource, Kind: event.Kind})
-				}
-				if !start && event.Kind == record.EventAccessChanged {
-					out.Changes = append(out.Changes, api.Change{Kind: event.Kind})
-				}
+			out.Cursor = strconv.FormatInt(max(floor, last), 10)
+			return nil
+		}
+		es, e := s.d.Events.ReadEvents(tx, p.Tenant, after, 100)
+		if e != nil {
+			return e
+		}
+		for _, event := range es {
+			after = event.Sequence
+			if event.Kind == record.EventTaskChanged && s.allowed(tx, p, "task.read", event.Resource) {
+				out.Changes = append(out.Changes, api.Change{TaskID: event.Resource, Kind: event.Kind})
 			}
-			if !start || len(es) < 100 {
-				break
+			if event.Kind == record.EventAccessChanged {
+				out.Changes = append(out.Changes, api.Change{Kind: event.Kind})
 			}
 		}
 		out.Cursor = strconv.FormatInt(after, 10)

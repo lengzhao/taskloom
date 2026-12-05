@@ -137,6 +137,13 @@ func (s *Store) AppendEvent(ctx context.Context, e record.Event) error {
 		return db.Create(&eventRow{Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}).Error
 	})
 }
+func (s *Store) LastEventSequence(ctx context.Context, tenant string) (int64, error) {
+	var seq int64
+	err := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.Model(&eventRow{}).Select("COALESCE(MAX(sequence), 0)").Where("tenant = ?", tenant).Row().Scan(&seq)
+	})
+	return seq, err
+}
 func (s *Store) ReadEvents(ctx context.Context, tenant string, after int64, limit int) ([]record.Event, error) {
 	if limit < 1 || limit > 1000 {
 		limit = 100

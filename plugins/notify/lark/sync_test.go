@@ -63,6 +63,10 @@ func (m stubMembers) ListActiveMembers(_ context.Context, _ string, q az.MemberQ
 	return out, nil
 }
 
+func (stubMembers) AgentsOf(context.Context, string, string) ([]az.MemberOption, error) {
+	return nil, nil
+}
+
 // stubTasks knows every ID as a task except "lark:" subjects.
 type stubTasks struct{}
 
@@ -77,22 +81,29 @@ func (stubTasks) AssignedBy(context.Context, string, string) (string, error) {
 	return "lark:owner", nil
 }
 
-// stubQueries: lark:u1 waits on t1 as assignee unless listErr is set.
+// stubQueries: lark:u1 waits on t1 as assignee unless err is set, which
+// fails every read.
 type stubQueries struct {
 	taskview.Queries
-	listErr error
-	mine    *atomic.Int32 // counts whole work-list reads
+	err  error
+	mine *atomic.Int32 // counts whole work-list reads
 }
 
-func (q stubQueries) Read(_ context.Context, _, id string, _ taskview.TimelineFilter) (taskview.View, error) {
+func (q stubQueries) Read(_ context.Context, token, id string, _ taskview.TimelineFilter) (taskview.View, error) {
+	if q.err != nil {
+		return taskview.View{}, q.err
+	}
 	v := taskview.View{Task: task.Task{ID: id, Title: "t", Owner: "lark:owner"}}
+	v.Viewer = strings.TrimPrefix(token, "tok:")
 	v.Participants = []string{"lark:u1"}
 	v.Commits = []commit.Commit{{Author: "lark:owner"}}
+	v.NextActor, v.Assignee = taskview.ActorAssignee, "lark:u1"
+	v.ForMe = v.Viewer == "lark:u1" && id == "t1"
 	return v, nil
 }
 func (q stubQueries) List(_ context.Context, token string, f taskview.ListFilter) ([]taskview.Summary, string, error) {
-	if q.listErr != nil {
-		return nil, "", q.listErr
+	if q.err != nil {
+		return nil, "", q.err
 	}
 	if f.Mine && q.mine != nil {
 		q.mine.Add(1)
@@ -183,7 +194,7 @@ func TestSyncStorageErrorKeepsCursorAndCards(t *testing.T) {
 	defer srv.Close()
 	live := notify.Delivery{Tenant: "t", Subject: "lark:u1", TaskID: "t1", Role: "assignee", MessageID: "om_1"}
 	st := &memStore{rows: map[string]notify.Delivery{"lark:u1/t1": live}}
-	n := newTestNotifier(t, srv.URL, stubQueries{listErr: fault.ErrUnavailable}, st)
+	n := newTestNotifier(t, srv.URL, stubQueries{err: fault.ErrUnavailable}, st)
 	if err := n.Sync(context.Background()); !errors.Is(err, fault.ErrUnavailable) {
 		t.Fatal("storage error swallowed", err)
 	}
@@ -191,7 +202,7 @@ func TestSyncStorageErrorKeepsCursorAndCards(t *testing.T) {
 		t.Fatal("state changed on a storage error", st.cursor, st.rows, calls)
 	}
 	// A refused read is a plain "not waiting": the card expires.
-	n = newTestNotifier(t, srv.URL, stubQueries{listErr: az.ErrForbidden}, st)
+	n = newTestNotifier(t, srv.URL, stubQueries{err: az.ErrForbidden}, st)
 	if err := n.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}

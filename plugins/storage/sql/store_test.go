@@ -234,13 +234,69 @@ func TestAgentsOfListsOnlyActiveOwnedAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.AgentsOf(ctx, "t", "zs")
-	if err != nil || len(got) != 2 || got[0] != "b1" || got[1] != "b2" {
+	if err != nil || len(got) != 2 || got[0].Subject != "b1" || got[1].Subject != "b2" || got[0].Kind != "agent" || got[0].OwnerID != "zs" {
 		t.Fatalf("agents of zs = %v, %v", got, err)
 	}
 	if got, err = s.AgentsOf(ctx, "t", "b1"); err != nil || len(got) != 0 {
 		t.Fatalf("agents of an agent = %v, %v", got, err)
 	}
 	if got, err = s.AgentsOf(ctx, "t", ""); err != nil || len(got) != 0 {
+		t.Fatalf("agents of nobody = %v, %v", got, err)
+	}
+}
+
+// AgentParticipants keeps AgentsOf's definition and adds taking part in the
+// task: an inactive Agent, someone else's, another task's or another tenant's
+// participant is left out.
+func TestAgentParticipantsJoinsOwnedAgentsWithTheTask(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "t.db"))
+	if err := s.Do(ctx, func(tx context.Context) error {
+		for _, p := range []identity.Principal{
+			{Tenant: "t", ID: "zs", Kind: "human"},
+			{Tenant: "t", ID: "ls", Kind: "human"},
+			{Tenant: "t", ID: "b2", Kind: "agent", OwnerID: "zs"},
+			{Tenant: "t", ID: "b1", Kind: "agent", OwnerID: "zs"},
+			{Tenant: "t", ID: "b3", Kind: "agent", OwnerID: "zs"},
+			{Tenant: "t", ID: "off", Kind: "agent", OwnerID: "zs"},
+			{Tenant: "t", ID: "other", Kind: "agent", OwnerID: "ls"},
+			{Tenant: "u", ID: "b1", Kind: "agent", OwnerID: "zs"},
+		} {
+			if err := s.CreatePrincipal(tx, p); err != nil {
+				return err
+			}
+			if err := s.SetMember(tx, az.Member{Tenant: p.Tenant, Subject: p.ID, Role: "member", Active: p.ID != "off"}); err != nil {
+				return err
+			}
+		}
+		for _, r := range []az.Participant{
+			{Tenant: "t", TaskID: "k", Subject: "b2"},
+			{Tenant: "t", TaskID: "k", Subject: "b1"},
+			{Tenant: "t", TaskID: "k", Subject: "off"},
+			{Tenant: "t", TaskID: "k", Subject: "other"},
+			{Tenant: "t", TaskID: "k", Subject: "ls"},
+			{Tenant: "t", TaskID: "j", Subject: "b3"},
+			{Tenant: "u", TaskID: "k", Subject: "b1"},
+		} {
+			if err := s.SetParticipant(tx, r, true); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.AgentParticipants(ctx, "t", "k", "zs")
+	if err != nil || len(got) != 2 || got[0] != "b1" || got[1] != "b2" {
+		t.Fatalf("zs's agents on k = %v, %v", got, err)
+	}
+	if got, err = s.AgentParticipants(ctx, "t", "k", "ls"); err != nil || len(got) != 1 || got[0] != "other" {
+		t.Fatalf("ls's agents on k = %v, %v", got, err)
+	}
+	if got, err = s.AgentParticipants(ctx, "t", "none", "zs"); err != nil || len(got) != 0 {
+		t.Fatalf("agents on an empty task = %v, %v", got, err)
+	}
+	if got, err = s.AgentParticipants(ctx, "t", "k", ""); err != nil || len(got) != 0 {
 		t.Fatalf("agents of nobody = %v, %v", got, err)
 	}
 }

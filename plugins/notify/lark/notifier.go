@@ -29,13 +29,20 @@ const maxBackoff = 60 * time.Second
 type Deps struct {
 	Events     record.EventLog     `json:"events"`
 	Vouch      identity.Voucher    `json:"vouch"`
-	Members    az.MemberDirectory  `json:"members"`
+	Members    Directory           `json:"members"`
 	Tasks      TaskFacts           `json:"tasks"`
 	Queries    taskview.Queries    `json:"queries"`
 	Store      notify.Store        `json:"store"`
 	Executions execution.Commands  `json:"executions"`
 	Reviews    acceptance.Commands `json:"reviews"`
 	Questions  question.Commands   `json:"questions"`
+}
+
+// Directory finds the Feishu members and, for the card's buttons, each
+// person's own active Agents.
+type Directory interface {
+	ListActiveMembers(ctx context.Context, tenant string, q az.MemberQuery) ([]az.MemberOption, error)
+	az.AgentLister
 }
 
 // TaskFacts is what the notifier reads about a task before reading as anyone:

@@ -197,3 +197,42 @@ func TestPruneDrainsBacklogInBatches(t *testing.T) {
 		t.Fatal("floor not raised")
 	}
 }
+
+// LastEventSequence is the tenant's own highest retained sequence: 0 before
+// any event, unaffected by another tenant's later events, and 0 again once
+// pruning leaves none (the caller raises it to the floor).
+func TestLastEventSequence(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	last := func(tenant string) int64 {
+		t.Helper()
+		seq, err := s.LastEventSequence(ctx, tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq
+	}
+	if got := last("t"); got != 0 {
+		t.Fatal("empty log", got)
+	}
+	for _, tenant := range []string{"t", "t", "u"} {
+		if err := s.Do(ctx, func(tx context.Context) error {
+			return s.AppendEvent(tx, record.Event{Tenant: tenant, Resource: "x", Kind: record.EventTaskChanged})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	es, _ := s.ReadEvents(ctx, "t", 0, 10)
+	if got := last("t"); len(es) != 2 || got != es[1].Sequence {
+		t.Fatal("last of t", got, es)
+	}
+	if got, other := last("u"), last("t"); got <= other {
+		t.Fatal("last of u", got, other)
+	}
+	if err := s.prune(ctx, time.Now().Add(2*time.Hour), time.Hour, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if got := last("t"); got != 0 {
+		t.Fatal("after pruning", got)
+	}
+}

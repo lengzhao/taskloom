@@ -18,7 +18,7 @@ type ControlDeps struct {
 	Commands   command.Handler    `json:"commands"`
 	Tasks      task.Reader        `json:"tasks"`
 	Flow       flow.Controller    `json:"flow"`
-	Executions execution.Store    `json:"executions"`
+	Executions execution.Fencer   `json:"executions"`
 	Events     record.EventWriter `json:"events"`
 }
 type ControlModule struct{ d ControlDeps }
@@ -38,7 +38,7 @@ func (m *ControlModule) Cancel(ctx context.Context, token, key string, in flow.C
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		if e = taskcmd.Fence(tx, m.d.Executions, t); e != nil {
+		if e = m.d.Executions.Fence(tx, t.Tenant, t.ID); e != nil {
 			return flow.Ref{}, e
 		}
 		if _, e = m.d.Flow.Cancel(tx, t); e != nil {

@@ -142,7 +142,7 @@ func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Posit
 	if e != nil || !member.Active {
 		return execution.Execution{}, fault.Coded(az.ErrForbidden, "member_inactive", "Subject")
 	}
-	if e = taskcmd.Fence(tx, m.d.Executions, t); e != nil {
+	if e = m.Fence(tx, t.Tenant, t.ID); e != nil {
 		return execution.Execution{}, e
 	}
 	// The owner already holds every task right; a participation row would add nothing.
@@ -165,6 +165,50 @@ func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Posit
 func (m *ExecutionModule) start(ctx context.Context, t task.Task, pos flow.Position, subject, credential string) (execution.Execution, error) {
 	v := execution.Execution{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), RoundID: pos.RoundID, Subject: subject, CredentialID: credential, BasisVersion: t.BasisVersion, Writable: true, ProgressAt: time.Now()}
 	return m.d.Executions.OpenExecution(ctx, v)
+}
+
+// Fence implements execution.Fencer.
+func (m *ExecutionModule) Fence(ctx context.Context, tenant, taskID string) error {
+	v, e := m.d.Executions.Current(ctx, tenant, taskID)
+	if errors.Is(e, fault.ErrNotFound) {
+		return nil
+	}
+	if e != nil || !v.Writable {
+		return e
+	}
+	v.Writable = false
+	return m.d.Executions.SaveExecution(ctx, v)
+}
+
+// Pin implements execution.Pinner.
+func (m *ExecutionModule) Pin(ctx context.Context, p identity.Principal, tenant, taskID, executionID string) (execution.Execution, error) {
+	v, e := m.d.Executions.GetExecution(ctx, tenant, executionID)
+	if e != nil {
+		return v, e
+	}
+	if v.TaskID != taskID || !claim.Owns(p, v) {
+		return v, fault.Coded(az.ErrForbidden, fault.CodeNotYourExecution)
+	}
+	latest, e := m.d.Executions.Current(ctx, tenant, taskID)
+	if e != nil {
+		return v, e
+	}
+	if latest.ID != v.ID {
+		return v, fault.Conflict(fault.CodeExecutionFenced)
+	}
+	t, e := m.d.Tasks.GetTask(ctx, tenant, taskID)
+	if e != nil {
+		return v, e
+	}
+	pos, e := m.d.Flow.Read(ctx, t)
+	if e != nil {
+		return v, e
+	}
+	if code := claim.SubmitBlock(p, t, pos, v); code != "" {
+		return v, fault.Conflict(code)
+	}
+	v.ProgressAt = time.Now()
+	return v, m.d.Executions.SaveExecution(ctx, v)
 }
 
 // Hold implements execution.Executor.

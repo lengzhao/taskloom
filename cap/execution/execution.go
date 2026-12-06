@@ -40,10 +40,23 @@ type Store interface {
 	CredentialBound(ctx context.Context, tenant, taskID, credentialID string) (bool, error)
 }
 
-// ResultAccess lets result submission record progress on its execution in the same transaction.
-type ResultAccess interface {
-	Reader
-	SaveExecution(ctx context.Context, value Execution) error
+// The execution module is the only writer of execution records; other
+// commands change them through the narrow interfaces below, inside their own
+// transaction, so the rules of who holds an execution live in one place.
+
+// Fencer revokes the write access of the task's current execution, as
+// cancelling the task does; nothing else about it changes, and nothing waits
+// for the executor to acknowledge.
+type Fencer interface {
+	Fence(ctx context.Context, tenant, taskID string) error
+}
+
+// Pinner is what result submission needs: the execution the caller named,
+// required to be p's own and the task's current one, still writable on the
+// task's current round and basis while the task is active. It stamps the
+// caller's progress on it (a result is progress) and returns it.
+type Pinner interface {
+	Pin(ctx context.Context, p identity.Principal, tenant, taskID, executionID string) (Execution, error)
 }
 
 // Progress is called inside the transaction of a comment or question on the

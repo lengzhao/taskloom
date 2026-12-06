@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/acceptance"
@@ -19,21 +18,21 @@ import (
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/domain/attachment"
-	"github.com/lengzhao/taskloom/domain/claim"
 	"github.com/lengzhao/taskloom/runtime/taskcmd"
 )
 
 // ResultDeps has seven fields: a result is a commit (commits) registered as
-// the round's result (results) by a live execution (executions), besides
+// the round's result (results) by a live execution the execution module
+// pins (executions), besides
 // the command lifecycle, the task, its flow position and the change event.
 type ResultDeps struct {
-	Commands   command.Handler        `json:"commands"`
-	Tasks      task.Reader            `json:"tasks"`
-	Flow       flow.Controller        `json:"flow"`
-	Executions execution.ResultAccess `json:"executions"`
-	Results    delivery.Store         `json:"results"`
-	Commits    commit.Log             `json:"commits"`
-	Events     record.EventWriter     `json:"events"`
+	Commands   command.Handler    `json:"commands"`
+	Tasks      task.Reader        `json:"tasks"`
+	Flow       flow.Controller    `json:"flow"`
+	Executions execution.Pinner   `json:"executions"`
+	Results    delivery.Store     `json:"results"`
+	Commits    commit.Log         `json:"commits"`
+	Events     record.EventWriter `json:"events"`
 }
 type ResultModule struct{ d ResultDeps }
 
@@ -55,11 +54,8 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		v, e := m.owned(tx, p, t, in.ExecutionID)
+		v, e := m.d.Executions.Pin(tx, p, t.Tenant, t.ID, in.ExecutionID)
 		if e != nil {
-			return flow.Ref{}, e
-		}
-		if e = m.active(tx, p, t, pos, v); e != nil {
 			return flow.Ref{}, e
 		}
 		// Nothing to deliver is invalid input, not a state conflict.
@@ -68,10 +64,6 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 		}
 		// The parent delivers only once its required subtasks are completed.
 		if e = m.d.Flow.CheckSubmit(tx, t); e != nil {
-			return flow.Ref{}, e
-		}
-		v.ProgressAt = time.Now() // a result is progress
-		if e = m.d.Executions.SaveExecution(tx, v); e != nil {
 			return flow.Ref{}, e
 		}
 		current, currentErr := m.d.Results.CurrentResult(tx, t.Tenant, t.ID, v.RoundID)
@@ -145,32 +137,4 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 		}
 		return taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
 	})
-}
-
-// owned loads the execution and requires it to belong to this task and caller.
-func (m *ResultModule) owned(ctx context.Context, p identity.Principal, t task.Task, executionID string) (execution.Execution, error) {
-	v, e := m.d.Executions.GetExecution(ctx, p.Tenant, executionID)
-	if e != nil {
-		return v, e
-	}
-	if v.TaskID != t.ID || !claim.Owns(p, v) {
-		return v, fault.Coded(az.ErrForbidden, fault.CodeNotYourExecution)
-	}
-	return v, nil
-}
-
-// active requires the execution to be the task's latest, still writable, on
-// the current active round and basis.
-func (m *ResultModule) active(ctx context.Context, p identity.Principal, t task.Task, pos flow.Position, v execution.Execution) error {
-	latest, e := m.d.Executions.Current(ctx, t.Tenant, t.ID)
-	if e != nil {
-		return e
-	}
-	if latest.ID != v.ID {
-		return fault.Conflict(fault.CodeExecutionFenced)
-	}
-	if code := claim.SubmitBlock(p, t, pos, v); code != "" {
-		return fault.Conflict(code)
-	}
-	return nil
 }

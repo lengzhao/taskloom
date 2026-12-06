@@ -167,7 +167,7 @@ result-commands:
     commands: command-runtime
     tasks: sql
     flow: flow
-    executions: sql
+    executions: execution-commands
     results: sql
     commits: sql
     events: sql
@@ -189,7 +189,7 @@ flow-commands:
     commands: command-runtime
     tasks: sql
     flow: flow
-    executions: sql
+    executions: execution-commands
     events: sql
 plan-commands:
   use: commands/plan

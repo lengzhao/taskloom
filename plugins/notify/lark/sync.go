@@ -116,7 +116,7 @@ func (n *Notifier) baseline(ctx context.Context, floor int64) error {
 			if err != nil {
 				return err
 			}
-			if !w.waiting {
+			if !w.waiting() {
 				continue
 			}
 			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: string(w.role), Object: w.object}); err != nil {
@@ -203,8 +203,8 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		}
 		d, has := had[subject]
 		switch {
-		case w.waiting && has && w.same(d):
-		case w.waiting:
+		case w.waiting() && has && w.same(d):
+		case w.waiting():
 			if has && d.MessageID != "" {
 				n.expire(ctx, d.MessageID, title, link, noteMoved)
 			}
@@ -324,11 +324,14 @@ func refused(err error) bool {
 // role acts on (see notify.Delivery), with the person's own view it was judged
 // from, for the card and the own-action check to reuse.
 type wait struct {
-	waiting bool
-	role    taskview.Actor
-	object  string
-	view    taskview.View
+	role   taskview.Actor
+	object string
+	view   taskview.View
 }
+
+// waiting says the task waits on the person: a role was found (an empty wait
+// has none).
+func (w wait) waiting() bool { return w.role != "" }
 
 // same says the record already covers this waiting: same role, same object.
 func (w wait) same(d notify.Delivery) bool { return d.Role == string(w.role) && d.Object == w.object }
@@ -348,7 +351,7 @@ func waitOf(v taskview.View) wait {
 	if !v.ForMe {
 		return wait{}
 	}
-	w := wait{waiting: true, role: v.NextActor, view: v}
+	w := wait{role: v.NextActor, view: v}
 	switch v.NextActor {
 	case taskview.ActorAddressee:
 		if q := questionFor(v, v.Viewer); q != nil {

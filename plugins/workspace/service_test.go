@@ -22,6 +22,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/taskview"
 	api "github.com/lengzhao/taskloom/cap/workspace"
 	access "github.com/lengzhao/taskloom/plugins/access/default"
+	changes "github.com/lengzhao/taskloom/plugins/changes"
+	directory "github.com/lengzhao/taskloom/plugins/directory"
 	flow "github.com/lengzhao/taskloom/plugins/flow"
 	local "github.com/lengzhao/taskloom/plugins/identity/local"
 	"github.com/lengzhao/taskloom/plugins/security"
@@ -60,10 +62,19 @@ func (noPlacer) Apply(context.Context, identity.Principal, plan.Placement) error
 // readBack answers Create and Edit with current facts, as the HTTP API does:
 // commands return only a Ref, the same Ref their receipt stores. Reads go
 // through the task view, the one read path the API serves.
+// It also carries the directory and the change feed, which these tests
+// read back alongside the task commands.
 type readBack struct {
 	*workspace.Service
+	*directoryModule
+	*changesModule
 	q *viewplugin.Query
 }
+
+type (
+	directoryModule = directory.Module
+	changesModule   = changes.Module
+)
 
 func (r readBack) Get(ctx context.Context, token, id string, before int64) (taskview.View, error) {
 	return r.q.Read(ctx, token, id, taskview.TimelineFilter{Before: before})
@@ -117,7 +128,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	inner, e := workspace.New(workspace.Deps{Catalog: s, Transactions: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: r, Events: s, Members: s, Participants: s, Executor: noExecutor{}, Placer: noPlacer{}, Assigner: noAssigner{}})
+	inner, e := workspace.New(workspace.Deps{Catalog: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: r, Events: s, Members: s, Participants: s, Executor: noExecutor{}, Placer: noPlacer{}, Assigner: noAssigner{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -125,7 +136,15 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	return readBack{inner, q}, sec, issued.Secret, s
+	dir, e := directory.New(struct{}{}, directory.Deps{Transactions: s, Identity: id, Authorization: az, Members: s})
+	if e != nil {
+		t.Fatal(e)
+	}
+	feed, e := changes.New(struct{}{}, changes.Deps{Transactions: s, Identity: id, Authorization: az, Events: s})
+	if e != nil {
+		t.Fatal(e)
+	}
+	return readBack{inner, dir, feed, q}, sec, issued.Secret, s
 }
 
 func TestCreateReadCommitEditAndRevoke(t *testing.T) {
@@ -549,7 +568,7 @@ func TestReplayReturnsSameRefAndReceiptStoresNoFacts(t *testing.T) {
 
 // flooredEvents pretends events up to floor were pruned.
 type flooredEvents struct {
-	record.EventLog
+	record.EventReader
 	floor int64
 }
 
@@ -563,9 +582,7 @@ func TestChangesBelowFloorRequireResync(t *testing.T) {
 	_ = sec
 	id, _ := local.New(local.Deps{Store: s})
 	az, _ := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Skills: s})
-	r, _ := command.New(command.Deps{Transactions: s, Identity: id, Authorization: az, Requests: s, Audit: s})
-	f, _ := flow.New(flow.Config{}, flow.Deps{Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
-	svc, e := workspace.New(workspace.Deps{Catalog: s, Transactions: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: r, Events: flooredEvents{s, 1}, Members: s, Participants: s, Executor: noExecutor{}, Placer: noPlacer{}, Assigner: noAssigner{}})
+	svc, e := changes.New(struct{}{}, changes.Deps{Transactions: s, Identity: id, Authorization: az, Events: flooredEvents{s, 1}})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -11,10 +11,11 @@ import (
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/changes"
+	"github.com/lengzhao/taskloom/cap/directory"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/security"
-	api "github.com/lengzhao/taskloom/cap/workspace"
 )
 
 // Origin and CSRF checks belong to the HTTP transport; this module only needs
@@ -28,8 +29,8 @@ type Config struct {
 // feed and administration.
 type Deps struct {
 	Catalog  catalog.Service         `json:"catalog"`
-	Queries  api.Queries             `json:"queries"`
-	Changes  api.ChangeFeed          `json:"changes"`
+	Queries  directory.Queries       `json:"queries"`
+	Changes  changes.Feed            `json:"changes"`
 	Identity identity.Authenticator  `json:"identity"`
 	Security security.Administration `json:"security"`
 }
@@ -155,7 +156,7 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 		if !httpx.Decode(w, r, &in) {
 			return
 		}
-		var viewer api.Viewer
+		var viewer directory.Viewer
 		if viewer, err = m.d.Queries.Viewer(ctx, token); err == nil {
 			err = m.d.Security.SetMember(ctx, token, key, authorization.Member{Tenant: viewer.Tenant, Subject: in.Subject, Role: in.Role, Active: in.Active})
 		}

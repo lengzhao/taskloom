@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"github.com/lengzhao/taskloom/cap/authorization"
 
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/flow"
@@ -78,11 +77,6 @@ type Ref struct {
 	TaskID   string
 	CommitID string `json:",omitempty"`
 }
-type Change struct{ TaskID, Kind string }
-type Page struct {
-	Changes []Change
-	Cursor  string
-}
 type Participation struct {
 	TaskID, Subject string
 	Present         bool
@@ -95,32 +89,4 @@ type Commands interface {
 	Comment(ctx context.Context, credential, idempotencyKey string, value Comment) (Ref, error)
 	// SetTags is for the task's owner or an administrator.
 	SetTags(ctx context.Context, credential, idempotencyKey string, value TagChange) error
-}
-type Viewer struct {
-	Tenant, Subject, Name, Kind string
-	CanAdmin                    bool
-}
-
-// PeoplePage is one page of the member directory; Next, when set, is the
-// After of the following page.
-type PeoplePage struct {
-	Items []authorization.MemberOption
-	Next  string `json:",omitempty"`
-}
-
-// Directory page sizes: Limit 0 means PeopleDefault, larger values are capped.
-const (
-	PeopleDefault = 50
-	PeopleMax     = 200
-)
-
-type Queries interface {
-	Viewer(ctx context.Context, credential string) (Viewer, error)
-	Members(ctx context.Context, credential string) ([]authorization.DirectoryMember, error)
-	// People pages the active member directory, readable by any active member,
-	// Agents included: it is where an addressee or assignee is picked.
-	People(ctx context.Context, credential string, q authorization.MemberQuery) (PeoplePage, error)
-}
-type ChangeFeed interface {
-	Changes(ctx context.Context, credential, cursor string) (Page, error)
 }

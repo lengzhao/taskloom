@@ -20,6 +20,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/delivery"
+	capdirectory "github.com/lengzhao/taskloom/cap/directory"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	capfile "github.com/lengzhao/taskloom/cap/file"
@@ -46,7 +47,7 @@ type submitter interface {
 	Submit(ctx context.Context, token, key string, in delivery.Submit) (flow.Ref, error)
 }
 type directory interface {
-	People(ctx context.Context, credential string, q authorization.MemberQuery) (workspace.PeoplePage, error)
+	People(ctx context.Context, credential string, q authorization.MemberQuery) (capdirectory.PeoplePage, error)
 }
 type asker interface {
 	Ask(ctx context.Context, token, key string, in question.Ask) (flow.Ref, error)

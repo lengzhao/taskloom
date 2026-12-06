@@ -8,6 +8,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/directory"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
@@ -36,7 +37,7 @@ type fixture struct {
 	results      resultCommands
 	controls     controlCommands
 	query        taskview.Queries
-	taskQueries  workspace.Queries
+	people       directory.Queries
 	security     *security.Service
 	owner, agent string
 	tx           unitofwork.Manager
@@ -70,7 +71,7 @@ func setup(t *testing.T, override map[string]any) *fixture {
 	t.Cleanup(func() { resource.Close(ctx) })
 	f := &fixture{ctx: ctx, graph: graph}
 	commands, _ := build.GetByID[workspace.Commands](graph, "workspace")
-	f.taskQueries, _ = build.GetByID[workspace.Queries](graph, "workspace")
+	f.people, _ = build.GetByID[directory.Queries](graph, "directory")
 	f.query, _ = build.GetByID[taskview.Queries](graph, "task-query")
 	f.tasks = taskCommands{commands, f.query}
 	ex, _ := build.GetByID[execution.Commands](graph, "execution-commands")

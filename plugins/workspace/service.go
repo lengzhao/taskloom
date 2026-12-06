@@ -10,7 +10,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/catalog"
 	capcommand "github.com/lengzhao/taskloom/cap/command"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/lengzhao/pluginkit"
@@ -23,7 +22,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
-	"github.com/lengzhao/taskloom/cap/unitofwork"
 	api "github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/domain/attachment"
 	"github.com/lengzhao/taskloom/runtime/command"
@@ -32,7 +30,6 @@ import (
 type Deps struct {
 	// Catalog says where a task may be filed and which tags it may carry.
 	Catalog       catalog.Reader         `json:"catalog"`
-	Transactions  unitofwork.Viewer      `json:"transactions"`
 	Tasks         task.Store             `json:"tasks"`
 	Commits       commit.Log             `json:"commits"`
 	Flow          flow.Controller        `json:"flow"`
@@ -41,7 +38,7 @@ type Deps struct {
 	Commands      capcommand.Handler     `json:"commands"`
 	Members       az.MemberDirectory     `json:"members"`
 	Participants  az.ParticipantWriter   `json:"participants"`
-	Events        record.EventLog        `json:"events"`
+	Events        record.EventWriter     `json:"events"`
 	// Executor is the caller's own execution of a task: an Agent's comment
 	// counts as progress on it, and an Agent splitting the task it executes
 	// keeps it across the basis change it made.
@@ -49,9 +46,10 @@ type Deps struct {
 	// Placer places a task created under a parent in the same transaction.
 	Placer plan.Placer `json:"placer"`
 	// Assigner assigns a task created in the same transaction.
-	// Fourteen fields, reviewed: placement and assignment rules stay in the
-	// plan and execution modules; these two fields only let creation, placing
-	// and assigning be one atomic command.
+	// Thirteen fields, reviewed: every one is a capability a task command
+	// writes or checks in its own transaction. Placement and assignment rules
+	// stay in the plan and execution modules; Placer and Assigner only let
+	// creation, placing and assigning be one atomic command.
 	Assigner execution.Assigner `json:"assigner"`
 }
 
@@ -97,7 +95,7 @@ func NewWithConfig(c Config, d Deps) (*Service, error) {
 	if e := c.Validate(); e != nil {
 		return nil, e
 	}
-	if d.Catalog == nil || d.Transactions == nil || d.Tasks == nil || d.Commits == nil || d.Flow == nil || d.Members == nil || d.Participants == nil || d.Identity == nil || d.Authorization == nil || d.Events == nil || d.Executor == nil || d.Placer == nil || d.Assigner == nil {
+	if d.Catalog == nil || d.Tasks == nil || d.Commits == nil || d.Flow == nil || d.Members == nil || d.Participants == nil || d.Identity == nil || d.Authorization == nil || d.Events == nil || d.Executor == nil || d.Placer == nil || d.Assigner == nil {
 		return nil, errors.New("task capabilities required")
 	}
 	if d.Commands == nil {
@@ -401,61 +399,6 @@ func (s *Service) Comment(ctx context.Context, token, key string, in api.Comment
 	return out, e
 }
 
-// Changes reads the change feed after a cursor. The cursor is the plain event
-// sequence: every event is re-authorized for the caller when read, so a cursor
-// grants nothing and needs no signature or expiry. An empty cursor returns the
-// current position without replaying history.
-func (s *Service) Changes(ctx context.Context, token, raw string) (api.Page, error) {
-	out := api.Page{Changes: []api.Change{}}
-	start := raw == ""
-	var after int64
-	if !start {
-		n, e := strconv.ParseInt(raw, 10, 64)
-		if e != nil || n < 0 {
-			return out, fault.Input(fault.CodeInvalid, "cursor")
-		}
-		after = n
-	}
-	e := s.d.Transactions.View(ctx, func(tx context.Context) error {
-		p, e := s.actor(tx, token)
-		if e != nil {
-			return e
-		}
-		floor, e := s.d.Events.EventFloor(tx)
-		if e != nil {
-			return e
-		}
-		if !start && after < floor {
-			return fault.Conflict(fault.CodeResyncRequired)
-		}
-		// A start position is never below the floor, even when no retained
-		// event is left to move it there; otherwise its next read would resync.
-		if start {
-			last, e := s.d.Events.LastEventSequence(tx, p.Tenant)
-			if e != nil {
-				return e
-			}
-			out.Cursor = strconv.FormatInt(max(floor, last), 10)
-			return nil
-		}
-		es, e := s.d.Events.ReadEvents(tx, p.Tenant, after, 100)
-		if e != nil {
-			return e
-		}
-		for _, event := range es {
-			after = event.Sequence
-			if event.Kind == record.EventTaskChanged && s.allowed(tx, p, "task.read", event.Resource) {
-				out.Changes = append(out.Changes, api.Change{TaskID: event.Resource, Kind: event.Kind})
-			}
-			if event.Kind == record.EventAccessChanged {
-				out.Changes = append(out.Changes, api.Change{Kind: event.Kind})
-			}
-		}
-		out.Cursor = strconv.FormatInt(after, 10)
-		return nil
-	})
-	return out, e
-}
 func (s *Service) actor(ctx context.Context, token string) (identity.Principal, error) {
 	p, e := s.d.Identity.Authenticate(ctx, token)
 	if e != nil {
@@ -486,80 +429,6 @@ func (s *Service) SetParticipant(ctx context.Context, token, key string, in api.
 		return nil, s.d.Events.AppendEvent(tx, record.Event{Tenant: t.Tenant, Resource: t.ID, Kind: record.EventAccessChanged})
 	})
 	return e
-}
-
-// People pages the tenant's active members (subject, kind, owner) for any
-// active member, Agents included: it is the one selector for addressees,
-// assignees, participants and project owners. It exposes no credentials.
-func (s *Service) People(ctx context.Context, token string, q az.MemberQuery) (api.PeoplePage, error) {
-	out := api.PeoplePage{Items: []az.MemberOption{}}
-	if q.Kind != "" && q.Kind != "human" && q.Kind != "agent" {
-		return out, fault.Input(fault.CodeInvalid, "kind")
-	}
-	switch {
-	case q.Limit <= 0:
-		q.Limit = api.PeopleDefault
-	case q.Limit > api.PeopleMax:
-		q.Limit = api.PeopleMax
-	}
-	size := q.Limit
-	q.Limit++ // one extra row tells whether another page follows
-	e := s.d.Transactions.View(ctx, func(tx context.Context) error {
-		p, e := s.actor(tx, token)
-		if e != nil {
-			return e
-		}
-		items, e := s.d.Members.ListActiveMembers(tx, p.Tenant, q)
-		if e != nil {
-			return e
-		}
-		if len(items) > size {
-			items = items[:size]
-			out.Next = items[size-1].Subject
-		}
-		out.Items = items
-		return nil
-	})
-	return out, e
-}
-
-func (s *Service) Viewer(ctx context.Context, token string) (api.Viewer, error) {
-	var out api.Viewer
-	e := s.d.Transactions.View(ctx, func(tx context.Context) error {
-		p, e := s.d.Identity.Authenticate(tx, token)
-		if e != nil {
-			return e
-		}
-		member, e := s.d.Members.GetMember(tx, p.Tenant, p.ID)
-		if e != nil || !member.Active {
-			return az.ErrForbidden
-		}
-		self, e := s.d.Members.ListActiveMembers(tx, p.Tenant, az.MemberQuery{Subject: p.ID})
-		if e != nil {
-			return e
-		}
-		if len(self) != 1 {
-			return az.ErrForbidden
-		}
-		out = api.Viewer{Tenant: p.Tenant, Subject: p.ID, Name: self[0].Name, Kind: p.Kind, CanAdmin: s.d.Authorization.Check(tx, p, "member.set", p.Tenant) == nil}
-		return nil
-	})
-	return out, e
-}
-func (s *Service) Members(ctx context.Context, token string) ([]az.DirectoryMember, error) {
-	out := []az.DirectoryMember{}
-	e := s.d.Transactions.View(ctx, func(tx context.Context) error {
-		p, e := s.d.Identity.Authenticate(tx, token)
-		if e != nil {
-			return e
-		}
-		if e = s.d.Authorization.Check(tx, p, "member.set", p.Tenant); e != nil {
-			return e
-		}
-		out, e = s.d.Members.ListMembers(tx, p.Tenant)
-		return e
-	})
-	return out, e
 }
 
 // projectOpen checks that p may file a task under project id: the project is

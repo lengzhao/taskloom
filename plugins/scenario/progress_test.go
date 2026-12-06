@@ -6,7 +6,7 @@ import (
 
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/question"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 )
 
 // Progress is a timestamp the owner reads; nothing expires on it.
@@ -23,13 +23,13 @@ func TestExecutorProgressIsRecordedWithoutChangingTheFlow(t *testing.T) {
 	position := f.read(t, d.Task.ID).Position
 
 	time.Sleep(5 * time.Millisecond)
-	if _, e := f.tasks.Comment(f.ctx, f.owner, "owner-note", workspace.Comment{TaskID: d.Task.ID, Body: "加油"}); e != nil {
+	if _, e := f.tasks.Comment(f.ctx, f.owner, "owner-note", taskcommand.Comment{TaskID: d.Task.ID, Body: "加油"}); e != nil {
 		t.Fatal(e)
 	}
 	if !at().Equal(opened) {
 		t.Fatal("owner comment counted as executor progress")
 	}
-	if _, e := f.tasks.Comment(f.ctx, f.agent, "progress", workspace.Comment{TaskID: d.Task.ID, Body: "完成一半"}); e != nil {
+	if _, e := f.tasks.Comment(f.ctx, f.agent, "progress", taskcommand.Comment{TaskID: d.Task.ID, Body: "完成一半"}); e != nil {
 		t.Fatal(e)
 	}
 	commented := at()

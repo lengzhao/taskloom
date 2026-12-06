@@ -8,8 +8,8 @@ import (
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
 // A person follows and takes over the work of their own Agents: on a task an
@@ -23,7 +23,7 @@ func TestOwnerFollowsAndTakesOverOwnAgentsWork(t *testing.T) {
 		t.Fatal(e)
 	}
 	create := func(key string) string {
-		v, e := f.tasks.Create(f.ctx, lead, key, workspace.Create{Title: key, Goal: "g", Assignee: "bot"})
+		v, e := f.tasks.Create(f.ctx, lead, key, taskcommand.Create{Title: key, Goal: "g", Assignee: "bot"})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -48,7 +48,7 @@ func TestOwnerFollowsAndTakesOverOwnAgentsWork(t *testing.T) {
 	if !v.CanAssign || v.CanManage || v.CanEdit {
 		t.Fatal("owner hands on the work but does not manage the task", v.CanAssign, v.CanManage, v.CanEdit)
 	}
-	if _, e = f.tasks.Edit(f.ctx, boss, "boss-edit", workspace.Edit{TaskID: id, Title: "x", BasisVersion: v.Task.BasisVersion}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.tasks.Edit(f.ctx, boss, "boss-edit", taskcommand.Edit{TaskID: id, Title: "x", BasisVersion: v.Task.BasisVersion}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("owner of the Agent edited the task", e)
 	}
 

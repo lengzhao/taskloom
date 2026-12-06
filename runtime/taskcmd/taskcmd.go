@@ -1,6 +1,6 @@
 // Package taskcmd holds the steps every task command shares: its command
-// lifecycle, reading the task with its position, deriving completion and
-// announcing the change, and fencing the current execution. Each takes only
+// lifecycle, reading the task with its position, and deriving completion and
+// announcing the change. Each takes only
 // the narrow capabilities it uses, so no module carries another module's fields.
 package taskcmd
 
@@ -8,12 +8,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	capcommand "github.com/lengzhao/taskloom/cap/command"
-	"github.com/lengzhao/taskloom/cap/execution"
-	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
@@ -78,24 +75,4 @@ func Finish(ctx context.Context, fl flow.Controller, events record.EventWriter, 
 		}
 	}
 	return flow.Ref{TaskID: t.ID, RoundID: pos.RoundID}, nil
-}
-
-// ExecutionWriter is what Fence needs from the execution records.
-type ExecutionWriter interface {
-	Current(ctx context.Context, tenant, taskID string) (execution.Execution, error)
-	SaveExecution(ctx context.Context, value execution.Execution) error
-}
-
-// Fence revokes the current execution's write access; nothing else about it
-// changes, and nothing waits for the executor to acknowledge.
-func Fence(ctx context.Context, executions ExecutionWriter, t task.Task) error {
-	v, e := executions.Current(ctx, t.Tenant, t.ID)
-	if errors.Is(e, fault.ErrNotFound) {
-		return nil
-	}
-	if e != nil || !v.Writable {
-		return e
-	}
-	v.Writable = false
-	return executions.SaveExecution(ctx, v)
 }

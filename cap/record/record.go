@@ -49,9 +49,9 @@ type EventWriter interface {
 	AppendEvent(ctx context.Context, value Event) error
 }
 
-// EventLog is used where one consumer really both records and scans events.
-type EventLog interface {
-	// Internal outbox access, never an authorized user feed.
+// EventReader scans the event log; it is internal outbox access, never an
+// authorized user feed: readers re-authorize every event they pass on.
+type EventReader interface {
 	ReadEvents(ctx context.Context, tenant string, after int64, limit int) ([]Event, error)
 	// EventFloor is the highest pruned sequence: a reader positioned below it
 	// may have missed events and must resync.
@@ -60,5 +60,10 @@ type EventLog interface {
 	// when none is left: where a reader starts without replaying history
 	// (raised to EventFloor by the caller).
 	LastEventSequence(ctx context.Context, tenant string) (int64, error)
+}
+
+// EventLog is used where one consumer really both records and scans events.
+type EventLog interface {
+	EventReader
 	EventWriter
 }

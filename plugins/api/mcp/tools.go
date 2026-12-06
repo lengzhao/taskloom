@@ -25,8 +25,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	"github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/domain/attachment"
 )
 
@@ -363,7 +363,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err != nil {
 			return "", err
 		}
-		ref, err := m.d.Comments.Comment(ctx, c.token, c.key(name, args), workspace.Comment{TaskID: args.str("task_id"), Body: args.str("text"), Files: fileIDs, Links: links})
+		ref, err := m.d.Comments.Comment(ctx, c.token, c.key(name, args), taskcommand.Comment{TaskID: args.str("task_id"), Body: args.str("text"), Files: fileIDs, Links: links})
 		if err != nil {
 			return "", err
 		}
@@ -398,7 +398,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err != nil {
 			return "", err
 		}
-		ref, err := m.d.Comments.Create(ctx, c.token, c.key(name, args), workspace.Create{Title: args.str("title"), Goal: args.str("goal"), Criteria: args.str("criteria"), ParentID: strings.TrimSpace(args.str("parent_task_id")), Owner: args.str("owner"), Required: req, Acceptance: mode, Assignee: assignee, Tags: tagIDs})
+		ref, err := m.d.Comments.Create(ctx, c.token, c.key(name, args), taskcommand.Create{Title: args.str("title"), Goal: args.str("goal"), Criteria: args.str("criteria"), ParentID: strings.TrimSpace(args.str("parent_task_id")), Owner: args.str("owner"), Required: req, Acceptance: mode, Assignee: assignee, Tags: tagIDs})
 		if err != nil {
 			return "", err
 		}

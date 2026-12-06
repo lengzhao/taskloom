@@ -7,7 +7,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
-	"github.com/lengzhao/taskloom/cap/skills"
 	"github.com/lengzhao/taskloom/cap/task"
 	access "github.com/lengzhao/taskloom/plugins/access/default"
 	"testing"
@@ -27,7 +26,7 @@ func (taskLookup) GetTask(_ context.Context, tenant, id string) (task.Task, erro
 	return task.Task{Tenant: tenant, ID: id, Owner: "owner"}, nil
 }
 func TestReadOnlyProvidersAreSufficient(t *testing.T) {
-	s, e := access.New(access.Deps{Store: relations{}, Tasks: taskLookup{}, Projects: projects{}, Skills: skillCaps{}})
+	s, e := access.New(access.Deps{Store: relations{}, Tasks: taskLookup{}, Projects: projects{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -84,7 +83,7 @@ func TestTaskWritesImplyRead(t *testing.T) {
 		for _, participant := range []bool{false, true} {
 			for _, assigned := range []bool{false, true} {
 				for _, assigner := range []string{"", "owner", "other"} {
-					s, e := access.New(access.Deps{Store: fixedRelations{role, participant, assigned, assigner}, Tasks: taskLookup{}, Projects: projects{}, Skills: skillCaps{}})
+					s, e := access.New(access.Deps{Store: fixedRelations{role, participant, assigned, assigner}, Tasks: taskLookup{}, Projects: projects{}})
 					if e != nil {
 						t.Fatal(e)
 					}
@@ -125,7 +124,7 @@ func (filedTask) GetTask(_ context.Context, tenant, id string) (task.Task, error
 // project owner may also hand the task to another handler.
 func TestProjectMembersActAsParticipants(t *testing.T) {
 	ctx := context.Background()
-	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}, Skills: skillCaps{}})
+	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -152,7 +151,7 @@ func TestProjectMembersActAsParticipants(t *testing.T) {
 		t.Fatal("non-member reads a filed task", e)
 	}
 	// A participant may comment but no longer re-file the task.
-	s, _ = access.New(access.Deps{Store: fixedRelations{"member", true, false, ""}, Tasks: taskLookup{}, Projects: projects{}, Skills: skillCaps{}})
+	s, _ = access.New(access.Deps{Store: fixedRelations{"member", true, false, ""}, Tasks: taskLookup{}, Projects: projects{}})
 	if e := s.Check(ctx, identity.Principal{Tenant: "t", ID: "other", Kind: "human"}, "task.project", "task"); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant files the task", e)
 	}
@@ -161,7 +160,7 @@ func TestProjectMembersActAsParticipants(t *testing.T) {
 // Filing into a project is for its people and administrators.
 func TestProjectFiling(t *testing.T) {
 	ctx := context.Background()
-	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}, Skills: skillCaps{}})
+	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -173,43 +172,31 @@ func TestProjectFiling(t *testing.T) {
 	if e := s.Check(ctx, identity.Principal{Tenant: "t", ID: "lead", Kind: "human"}, "project.file", "missing"); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("unknown project", e)
 	}
-	admin, _ := access.New(access.Deps{Store: fixedRelations{"admin", false, false, ""}, Tasks: filedTask{}, Projects: projects{}, Skills: skillCaps{}})
+	admin, _ := access.New(access.Deps{Store: fixedRelations{"admin", false, false, ""}, Tasks: filedTask{}, Projects: projects{}})
 	if e := admin.Check(ctx, identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}, "project.file", "p"); e != nil {
 		t.Fatal("administrator", e)
 	}
 }
 
-// skillCaps knows one capability "c" owned by "owner" with collaborator "helper".
-type skillCaps struct{}
-
-func (skillCaps) GetCapability(_ context.Context, tenant, id string) (skills.Capability, error) {
-	if id != "c" {
-		return skills.Capability{}, fault.ErrNotFound
-	}
-	return skills.Capability{Tenant: tenant, ID: id, Owner: "owner", Collaborators: []string{"helper"}}, nil
-}
-
-func TestSkillOperations(t *testing.T) {
-	member, _ := access.New(access.Deps{Store: fixedRelations{"member", false, false, ""}, Tasks: taskLookup{}, Projects: projects{}, Skills: skillCaps{}})
-	admin, _ := access.New(access.Deps{Store: fixedRelations{"admin", false, false, ""}, Tasks: taskLookup{}, Projects: projects{}, Skills: skillCaps{}})
+// The tenant roles serve modules that keep their own relation rules: any
+// active member, person or Agent, is a tenant member; only an active human
+// administrator is a tenant administrator; neither reaches another tenant.
+func TestTenantRoles(t *testing.T) {
+	member, _ := access.New(access.Deps{Store: fixedRelations{"member", false, false, ""}, Tasks: taskLookup{}, Projects: projects{}})
+	admin, _ := access.New(access.Deps{Store: fixedRelations{"admin", false, false, ""}, Tasks: taskLookup{}, Projects: projects{}})
 	cases := []struct {
 		s       *access.Service
 		p       identity.Principal
 		op, res string
 		allowed bool
 	}{
-		{member, identity.Principal{Tenant: "t", ID: "agent", Kind: "agent"}, "skill.read", "t", true},
-		{member, identity.Principal{Tenant: "t", ID: "agent", Kind: "agent"}, "skill.create", "t", true},
-		{member, identity.Principal{Tenant: "t", ID: "agent", Kind: "agent"}, "skill.read", "other", false},
-		{member, identity.Principal{Tenant: "t", ID: "owner", Kind: "human"}, "skill.manage", "c", true},
-		{member, identity.Principal{Tenant: "t", ID: "helper", Kind: "agent"}, "skill.release", "c", true},
-		{member, identity.Principal{Tenant: "t", ID: "helper", Kind: "agent"}, "skill.manage", "c", false},
-		{member, identity.Principal{Tenant: "t", ID: "stranger", Kind: "human"}, "skill.release", "c", false},
-		{member, identity.Principal{Tenant: "t", ID: "owner", Kind: "human"}, "skill.release", "missing", false},
-		{member, identity.Principal{Tenant: "t", ID: "owner", Kind: "human"}, "skill.review", "t", false},
-		{admin, identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}, "skill.review", "t", true},
-		{admin, identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}, "skill.manage", "c", true},
-		{admin, identity.Principal{Tenant: "t", ID: "bot", Kind: "agent"}, "skill.admin", "t", false},
+		{member, identity.Principal{Tenant: "t", ID: "agent", Kind: "agent"}, az.OpTenantMember, "t", true},
+		{member, identity.Principal{Tenant: "t", ID: "agent", Kind: "agent"}, az.OpTenantMember, "other", false},
+		{member, identity.Principal{Tenant: "t", ID: "owner", Kind: "human"}, az.OpTenantAdmin, "t", false},
+		{admin, identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}, az.OpTenantAdmin, "t", true},
+		{admin, identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}, az.OpTenantAdmin, "other", false},
+		{admin, identity.Principal{Tenant: "t", ID: "bot", Kind: "agent"}, az.OpTenantAdmin, "t", false},
+		{admin, identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}, "skill.manage", "c", false},
 	}
 	for _, c := range cases {
 		err := c.s.Check(context.Background(), c.p, c.op, c.res)
@@ -222,7 +209,7 @@ func TestSkillOperations(t *testing.T) {
 // Any active member, person or Agent, may create a task in its own tenant.
 func TestTaskCreate(t *testing.T) {
 	ctx := context.Background()
-	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}, Skills: skillCaps{}})
+	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -249,7 +236,7 @@ func (inactive) GetMember(context.Context, string, string) (az.Member, error) {
 func TestIdentityRename(t *testing.T) {
 	ctx := context.Background()
 	check := func(store az.Relations, p identity.Principal, target string) error {
-		s, e := access.New(access.Deps{Store: store, Tasks: taskLookup{}, Projects: projects{}, Skills: skillCaps{}})
+		s, e := access.New(access.Deps{Store: store, Tasks: taskLookup{}, Projects: projects{}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -330,7 +317,7 @@ func TestOwnerActsForOwnAgents(t *testing.T) {
 	participantOps := []string{"task.read", "commit.append", "file.upload"}
 	never := []string{"task.edit", "participant.set", "task.cancel", "task.restart", "task.plan", "task.split", "task.project", "task.owner", "task.tag", "result.review", "result.submit", "execution.open"}
 	check := func(w agentWorld, tasks task.Reader, p identity.Principal, op string) error {
-		s, e := access.New(access.Deps{Store: w, Tasks: tasks, Projects: botProjects{}, Skills: skillCaps{}})
+		s, e := access.New(access.Deps{Store: w, Tasks: tasks, Projects: botProjects{}})
 		if e != nil {
 			t.Fatal(e)
 		}

@@ -10,8 +10,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
 // tag creates a vocabulary entry as the administrator.
@@ -82,13 +82,13 @@ func TestTaskTags(t *testing.T) {
 	}
 
 	// Chosen at creation; unknown or archived tags roll the creation back.
-	d, e := f.tasks.Create(f.ctx, f.owner, "tagged", workspace.Create{Title: "t", Goal: "g", Tags: []string{a.ID, a.ID}})
+	d, e := f.tasks.Create(f.ctx, f.owner, "tagged", taskcommand.Create{Title: "t", Goal: "g", Tags: []string{a.ID, a.ID}})
 	if e != nil || !slices.Equal(d.Task.Tags, []string{a.ID}) {
 		t.Fatal("tags at creation", d.Task.Tags, e)
 	}
 	before := len(f.taskList(t))
 	for key, tags := range map[string][]string{"unknown": {"nope"}, "archived": {old.ID}} {
-		if _, e := f.tasks.Create(f.ctx, f.owner, key, workspace.Create{Title: "t", Tags: tags}); !errors.Is(e, fault.ErrInput) {
+		if _, e := f.tasks.Create(f.ctx, f.owner, key, taskcommand.Create{Title: "t", Tags: tags}); !errors.Is(e, fault.ErrInput) {
 			t.Fatal(key, "tag accepted", e)
 		}
 	}
@@ -98,7 +98,7 @@ func TestTaskTags(t *testing.T) {
 
 	// The owner adds and removes; tags change no basis and fence no execution.
 	f.open(t, d)
-	if e = f.tasks.SetTags(f.ctx, f.owner, "add", workspace.TagChange{TaskID: d.Task.ID, Add: []string{b.ID}, Remove: []string{a.ID}}); e != nil {
+	if e = f.tasks.SetTags(f.ctx, f.owner, "add", taskcommand.TagChange{TaskID: d.Task.ID, Add: []string{b.ID}, Remove: []string{a.ID}}); e != nil {
 		t.Fatal(e)
 	}
 	if got := f.taskTags(t, d.Task.ID); !slices.Equal(got, []string{b.ID}) {
@@ -113,18 +113,18 @@ func TestTaskTags(t *testing.T) {
 	}
 
 	// Only the owner or an administrator changes tags afterwards.
-	if e = f.tasks.SetTags(f.ctx, f.agent, "agent", workspace.TagChange{TaskID: d.Task.ID, Add: []string{a.ID}}); !errors.Is(e, az.ErrForbidden) {
+	if e = f.tasks.SetTags(f.ctx, f.agent, "agent", taskcommand.TagChange{TaskID: d.Task.ID, Add: []string{a.ID}}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("the handling Agent changed tags", e)
 	}
-	if e = f.tasks.SetTags(f.ctx, lead, "stranger", workspace.TagChange{TaskID: d.Task.ID, Add: []string{a.ID}}); !errors.Is(e, az.ErrForbidden) {
+	if e = f.tasks.SetTags(f.ctx, lead, "stranger", taskcommand.TagChange{TaskID: d.Task.ID, Add: []string{a.ID}}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("a non-owner changed tags", e)
 	}
-	if e = f.tasks.SetTags(f.ctx, f.owner, "archived", workspace.TagChange{TaskID: d.Task.ID, Add: []string{old.ID}}); !errors.Is(e, fault.ErrInput) {
+	if e = f.tasks.SetTags(f.ctx, f.owner, "archived", taskcommand.TagChange{TaskID: d.Task.ID, Add: []string{old.ID}}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("archived tag added", e)
 	}
 
 	// An archived tag already on a task stays and can be removed.
-	d2, e := f.tasks.Create(f.ctx, f.owner, "keep", workspace.Create{Title: "t", Tags: []string{b.ID}})
+	d2, e := f.tasks.Create(f.ctx, f.owner, "keep", taskcommand.Create{Title: "t", Tags: []string{b.ID}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -135,7 +135,7 @@ func TestTaskTags(t *testing.T) {
 	if got := f.taskTags(t, d2.Task.ID); !slices.Equal(got, []string{b.ID}) {
 		t.Fatal("archiving removed the tag from a task", got)
 	}
-	if e = f.tasks.SetTags(f.ctx, f.owner, "drop", workspace.TagChange{TaskID: d2.Task.ID, Remove: []string{b.ID}}); e != nil || len(f.taskTags(t, d2.Task.ID)) != 0 {
+	if e = f.tasks.SetTags(f.ctx, f.owner, "drop", taskcommand.TagChange{TaskID: d2.Task.ID, Remove: []string{b.ID}}); e != nil || len(f.taskTags(t, d2.Task.ID)) != 0 {
 		t.Fatal("archived tag could not be removed", e)
 	}
 
@@ -144,7 +144,7 @@ func TestTaskTags(t *testing.T) {
 	for i := 0; i <= catalog.MaxTaskTags; i++ {
 		many = append(many, f.tag(t, fmt.Sprintf("t%d", i)).ID)
 	}
-	if _, e = f.tasks.Create(f.ctx, f.owner, "many", workspace.Create{Title: "t", Tags: many}); !errors.Is(e, fault.ErrInput) {
+	if _, e = f.tasks.Create(f.ctx, f.owner, "many", taskcommand.Create{Title: "t", Tags: many}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("too many tags accepted", e)
 	}
 }
@@ -153,12 +153,12 @@ func TestTaskTags(t *testing.T) {
 func TestAgentTagsItsSubtask(t *testing.T) {
 	f := setup(t, nil)
 	a, b := f.tag(t, "a"), f.tag(t, "b")
-	parent, e := f.tasks.Create(f.ctx, f.owner, "parent", workspace.Create{Title: "p", Goal: "g", Tags: []string{a.ID}})
+	parent, e := f.tasks.Create(f.ctx, f.owner, "parent", taskcommand.Create{Title: "p", Goal: "g", Tags: []string{a.ID}})
 	if e != nil {
 		t.Fatal(e)
 	}
 	f.open(t, parent)
-	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "split", workspace.Create{Title: "part", Goal: "g", ParentID: parent.Task.ID, Tags: []string{b.ID}})
+	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "split", taskcommand.Create{Title: "part", Goal: "g", ParentID: parent.Task.ID, Tags: []string{b.ID}})
 	if e != nil {
 		t.Fatal(e)
 	}

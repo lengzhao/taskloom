@@ -20,7 +20,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
-	api "github.com/lengzhao/taskloom/cap/workspace"
+	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/runtime/command"
 )
 

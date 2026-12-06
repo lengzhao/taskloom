@@ -32,8 +32,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/plugins/notify/lark"
 	httptransport "github.com/lengzhao/taskloom/plugins/transport/http"
 	"gopkg.in/yaml.v3"
@@ -169,7 +169,7 @@ func (f *notifyFixture) cursor(t *testing.T) (int64, bool) {
 
 func (f *notifyFixture) newTask(t *testing.T, token, key string) string {
 	t.Helper()
-	v, e := f.tasks.Create(f.ctx, token, key, workspace.Create{Title: "task " + key, Goal: "goal", Criteria: "criteria"})
+	v, e := f.tasks.Create(f.ctx, token, key, taskcommand.Create{Title: "task " + key, Goal: "goal", Criteria: "criteria"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -307,7 +307,7 @@ func TestNotifyOwnActionIsWhoAssigned(t *testing.T) {
 	f.sync(t) // baseline
 	// u2 commented last, then u1 assigns the task to u2: u2 must be told.
 	given := f.newTask(t, u1, "given")
-	if e := f.tasks.SetParticipant(f.ctx, u1, "join-u2", workspace.Participation{TaskID: given, Subject: "lark:u2", Present: true}); e != nil {
+	if e := f.tasks.SetParticipant(f.ctx, u1, "join-u2", taskcommand.Participation{TaskID: given, Subject: "lark:u2", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	if e := f.comment(u2, "u2-said", given); e != nil {
@@ -316,7 +316,7 @@ func TestNotifyOwnActionIsWhoAssigned(t *testing.T) {
 	f.assign(t, u1, "to-u2", given, "lark:u2")
 	// u2 commented last on u1's task, then u1 takes it on themselves: no card.
 	taken := f.newTask(t, u1, "taken")
-	if e := f.tasks.SetParticipant(f.ctx, u1, "join-u2b", workspace.Participation{TaskID: taken, Subject: "lark:u2", Present: true}); e != nil {
+	if e := f.tasks.SetParticipant(f.ctx, u1, "join-u2b", taskcommand.Participation{TaskID: taken, Subject: "lark:u2", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	if e := f.comment(u2, "u2-said-b", taken); e != nil {
@@ -680,7 +680,7 @@ func TestCallbackConflictAfterTaskChanged(t *testing.T) {
 	}
 
 	// The owner's card: the task was cancelled in the workbench.
-	v, e := f.tasks.Create(f.ctx, f.owner, "owned", workspace.Create{Title: "owned", Goal: "goal", Criteria: "criteria", Owner: "lark:u1"})
+	v, e := f.tasks.Create(f.ctx, f.owner, "owned", taskcommand.Create{Title: "owned", Goal: "goal", Criteria: "criteria", Owner: "lark:u1"})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -15,8 +15,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
 func (f *fixture) plan(t *testing.T) plan.Commands {
@@ -30,7 +30,7 @@ func (f *fixture) plan(t *testing.T) plan.Commands {
 
 func (f *fixture) named(t *testing.T, title string) taskview.View {
 	t.Helper()
-	d, e := f.tasks.Create(f.ctx, f.owner, "create-"+title, workspace.Create{Title: title, Goal: "goal", Criteria: "criteria"})
+	d, e := f.tasks.Create(f.ctx, f.owner, "create-"+title, taskcommand.Create{Title: title, Goal: "goal", Criteria: "criteria"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -224,7 +224,7 @@ func TestPlacementGuards(t *testing.T) {
 		t.Fatal("placement on an unseen relation", e)
 	}
 	// Only the child's relation is pinned: a parent whose basis moved meanwhile does not conflict.
-	if _, e := f.tasks.Edit(f.ctx, f.owner, "retitle-b", workspace.Edit{TaskID: b.Task.ID, Title: "b2", Goal: "goal", Criteria: "criteria", BasisVersion: f.basis(t, b.Task.ID)}); e != nil {
+	if _, e := f.tasks.Edit(f.ctx, f.owner, "retitle-b", taskcommand.Edit{TaskID: b.Task.ID, Title: "b2", Goal: "goal", Criteria: "criteria", BasisVersion: f.basis(t, b.Task.ID)}); e != nil {
 		t.Fatal(e)
 	}
 	if e := place("after-edit", plan.Placement{ChildID: c.Task.ID, ParentID: b.Task.ID, Required: true, SeenParentID: b.Task.ID}); e != nil {
@@ -243,11 +243,11 @@ func TestPlacementGuards(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = f.tasks.Commands.SetProject(f.ctx, f.owner, "move-b", workspace.ProjectMove{TaskID: b.Task.ID, ProjectID: project}); e != nil {
+	if e = f.tasks.Commands.SetProject(f.ctx, f.owner, "move-b", taskcommand.ProjectMove{TaskID: b.Task.ID, ProjectID: project}); e != nil {
 		t.Fatal("tree node could not move project", e)
 	}
 	lone := f.named(t, "lone")
-	if e = f.tasks.Commands.SetProject(f.ctx, f.owner, "move-lone", workspace.ProjectMove{TaskID: lone.Task.ID, ProjectID: project}); e != nil {
+	if e = f.tasks.Commands.SetProject(f.ctx, f.owner, "move-lone", taskcommand.ProjectMove{TaskID: lone.Task.ID, ProjectID: project}); e != nil {
 		t.Fatal(e)
 	}
 	if e = place("cross", plan.Placement{ChildID: lone.Task.ID, ParentID: a.Task.ID}); e != nil {
@@ -269,7 +269,7 @@ func TestHiddenSubtaskRevealsNothing(t *testing.T) {
 	f := setup(t, nil)
 	parent, child := f.named(t, "parent"), f.named(t, "child")
 	f.attach(t, "attach", child.Task.ID, parent.Task.ID, true)
-	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", workspace.Participation{TaskID: parent.Task.ID, Subject: "agent", Present: true}); e != nil {
+	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", taskcommand.Participation{TaskID: parent.Task.ID, Subject: "agent", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	v, e := f.query.Read(f.ctx, f.agent, parent.Task.ID, taskview.TimelineFilter{})
@@ -351,7 +351,7 @@ func TestBlockedParentLeavesInboxUntilSubtasksComplete(t *testing.T) {
 		t.Fatal("subtask action not routed to the owner", x)
 	}
 	// An open question is actionable even while blocked.
-	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", workspace.Participation{TaskID: parent.Task.ID, Subject: "agent", Present: true}); e != nil {
+	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", taskcommand.Participation{TaskID: parent.Task.ID, Subject: "agent", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	s, e := f.ex.Open(f.ctx, f.agent, "open-parent", execution.Open{TaskID: parent.Task.ID, BasisVersion: f.basis(t, parent.Task.ID)})
@@ -381,7 +381,7 @@ func TestBlockedParentLeavesInboxUntilSubtasksComplete(t *testing.T) {
 func TestCreateUnderParentIsAtomic(t *testing.T) {
 	f := setup(t, nil)
 	parent := f.named(t, "parent")
-	in := workspace.Create{Title: "child", Goal: "goal", Criteria: "criteria", ParentID: parent.Task.ID, Required: true}
+	in := taskcommand.Create{Title: "child", Goal: "goal", Criteria: "criteria", ParentID: parent.Task.ID, Required: true}
 	ref, e := f.tasks.Commands.Create(f.ctx, f.owner, "create-child", in)
 	if e != nil {
 		t.Fatal(e)
@@ -410,10 +410,10 @@ func TestCreateUnderParentIsAtomic(t *testing.T) {
 	if after, _, _ := f.query.List(f.ctx, f.owner, taskview.ListFilter{}); len(after) != len(before) {
 		t.Fatal("failed placement left a task behind", len(before), len(after))
 	}
-	if _, e = f.tasks.Commands.Create(f.ctx, f.agent, "agent-create", workspace.Create{Title: "x", ParentID: parent.Task.ID}); e == nil {
+	if _, e = f.tasks.Commands.Create(f.ctx, f.agent, "agent-create", taskcommand.Create{Title: "x", ParentID: parent.Task.ID}); e == nil {
 		t.Fatal("agent created a subtask")
 	}
-	if _, e = f.tasks.Commands.Create(f.ctx, f.owner, "orphan-required", workspace.Create{Title: "x", Goal: "g", Criteria: "c", Required: true}); !errors.Is(e, fault.ErrInput) {
+	if _, e = f.tasks.Commands.Create(f.ctx, f.owner, "orphan-required", taskcommand.Create{Title: "x", Goal: "g", Criteria: "c", Required: true}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("Required without a parent was accepted", e)
 	}
 }

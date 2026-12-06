@@ -27,6 +27,7 @@ skills:
     transactions: sql
     identity: identity
     registry: sql
+    authorization: access
     blobs: blobs
     # embedder: embedder
 skill-review:
@@ -35,6 +36,7 @@ skill-review:
     commands: command-runtime
     identity: identity
     reviews: sql
+    authorization: access
 skill-query:
   use: query/skills
   config:

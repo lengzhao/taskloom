@@ -1,4 +1,4 @@
-package workspace_test
+package security_test
 
 import (
 	"context"

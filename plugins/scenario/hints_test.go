@@ -7,8 +7,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 	"testing"
 )
 
@@ -66,7 +66,7 @@ func TestSnapshotExplainsBlockedActionsAndNextActor(t *testing.T) {
 func TestInboxListsOnlyTasksWaitingOnCaller(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
-	other, e := f.tasks.Create(f.ctx, f.owner, "create-other", workspace.Create{Title: "other", Goal: "goal", Criteria: "criteria"})
+	other, e := f.tasks.Create(f.ctx, f.owner, "create-other", taskcommand.Create{Title: "other", Goal: "goal", Criteria: "criteria"})
 	if e != nil {
 		t.Fatal(e)
 	}

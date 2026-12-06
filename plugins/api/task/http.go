@@ -13,8 +13,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/plan"
+	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	api "github.com/lengzhao/taskloom/cap/workspace"
 	"github.com/lengzhao/taskloom/runtime/httpx"
 )
 

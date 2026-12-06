@@ -5,13 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/question"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 )
 
 // secondAgent creates another Agent of the owner and returns its credential.
@@ -33,7 +34,7 @@ func (f *fixture) credential(t *testing.T, subject, key string) string {
 }
 
 func (f *fixture) comment(token, key, taskID string) error {
-	_, e := f.tasks.Comment(f.ctx, token, key, workspace.Comment{TaskID: taskID, Body: key})
+	_, e := f.tasks.Comment(f.ctx, token, key, taskcommand.Comment{TaskID: taskID, Body: key})
 	return e
 }
 
@@ -118,7 +119,7 @@ func TestFenceSparesCurrentInstancesPeopleAndBystanders(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	f.open(t, d)
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit", workspace.Edit{TaskID: d.Task.ID, Title: "t2", Goal: "g2", Criteria: "c2", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit", taskcommand.Edit{TaskID: d.Task.ID, Title: "t2", Goal: "g2", Criteria: "c2", BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -144,10 +145,56 @@ func TestFenceSparesCurrentInstancesPeopleAndBystanders(t *testing.T) {
 
 	// An Agent that never executed the task comments as a participant.
 	bystander := f.secondAgent(t, "agent3")
-	if e = f.tasks.SetParticipant(f.ctx, f.owner, "bystander", workspace.Participation{TaskID: d2.Task.ID, Subject: "agent3", Present: true}); e != nil {
+	if e = f.tasks.SetParticipant(f.ctx, f.owner, "bystander", taskcommand.Participation{TaskID: d2.Task.ID, Subject: "agent3", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	if e = f.comment(bystander, "bystander-comment", d2.Task.ID); e != nil {
 		t.Fatal("bystander Agent could not comment", e)
+	}
+}
+
+// Submit pins the execution it names: only the caller's own, the task's
+// current one, may carry a result, and a result stamps its progress.
+func TestSubmitPinsTheNamedExecution(t *testing.T) {
+	f := setup(t, nil)
+	d := f.create(t)
+	s := f.open(t, d)
+	code := func(e error) string {
+		var coded *fault.Error
+		if errors.As(e, &coded) {
+			return coded.Code
+		}
+		return ""
+	}
+	// Another instance of the same Agent is not the execution's holder.
+	other := f.credential(t, "agent", "issue-agent-again")
+	if _, e := f.results.Submit(f.ctx, other, "wrong-instance", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "x"}); code(e) != fault.CodeNotYourExecution {
+		t.Fatal("another instance submitted", e)
+	}
+	// An execution of another task cannot deliver this one, even to its assignee.
+	d2, e := f.tasks.Create(f.ctx, f.owner, "create-second", taskcommand.Create{Title: "second", Goal: "goal", Criteria: "criteria", Assignee: "agent"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.results.Submit(f.ctx, f.agent, "wrong-task", delivery.Submit{TaskID: d2.Task.ID, ExecutionID: s.Execution.ID, Body: "x"}); code(e) != fault.CodeNotYourExecution {
+		t.Fatal("execution of another task submitted", e)
+	}
+	before, e := f.exStore.Current(f.ctx, "t", d.Task.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "done"}); e != nil {
+		t.Fatal(e)
+	}
+	after, e := f.exStore.Current(f.ctx, "t", d.Task.ID)
+	if e != nil || !after.ProgressAt.After(before.ProgressAt) {
+		t.Fatal("result recorded no progress", before.ProgressAt, after.ProgressAt, e)
+	}
+	// Cancelling fences it: the same execution can no longer deliver.
+	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID}); e != nil {
+		t.Fatal(e)
+	}
+	if v, e := f.exStore.Current(f.ctx, "t", d.Task.ID); e != nil || v.Writable {
+		t.Fatal("cancel left the execution writable", v, e)
 	}
 }

@@ -39,7 +39,6 @@ access:
     store: sql
     tasks: sql
     projects: sql
-    skills: sql
 flow:
   use: task/flow
   config:
@@ -91,8 +90,8 @@ catalog:
     store: sql
     commands: command-runtime
     events: sql
-workspace:
-  use: workspace/tasks
+task-commands:
+  use: commands/task
   config:
     # Whom an Agent may assign a subtask it creates to: any, self or none.
     agentAssign: any
@@ -100,7 +99,6 @@ workspace:
     catalog: sql
     members: sql
     participants: sql
-    transactions: sql
     tasks: sql
     commits: sql
     flow: flow
@@ -111,11 +109,27 @@ workspace:
     executor: execution-commands
     placer: plan-commands
     assigner: execution-commands
+# Who the caller is and who else is in the tenant; read-only.
+directory:
+  use: query/directory
+  deps:
+    transactions: sql
+    identity: identity
+    authorization: access
+    members: sql
+# The change feed: events after a cursor, each re-authorized when read.
+changes:
+  use: query/changes
+  deps:
+    transactions: sql
+    identity: identity
+    authorization: access
+    events: sql
 workspace-api:
   use: api/workspace
   deps:
-    queries: workspace
-    changes: workspace
+    queries: directory
+    changes: changes
     identity: identity
     security: security
     catalog: catalog
@@ -153,7 +167,7 @@ result-commands:
     commands: command-runtime
     tasks: sql
     flow: flow
-    executions: sql
+    executions: execution-commands
     results: sql
     commits: sql
     events: sql
@@ -175,7 +189,7 @@ flow-commands:
     commands: command-runtime
     tasks: sql
     flow: flow
-    executions: sql
+    executions: execution-commands
     events: sql
 plan-commands:
   use: commands/plan
@@ -201,7 +215,7 @@ work-api:
 task-api:
   use: api/task
   deps:
-    tasks: workspace
+    tasks: task-commands
     ownership: ownership-commands
     plan: plan-commands
     views: task-query
@@ -237,12 +251,12 @@ file-api:
 mcp-api:
   use: api/mcp
   deps:
-    comments: workspace
+    comments: task-commands
     views: task-query
     executions: execution-commands
     results: result-commands
     questions: question-commands
-    people: workspace
+    people: directory
     files: files
     tags: catalog
 audit-api:

@@ -65,6 +65,20 @@ type Authorizer interface {
 	Check(ctx context.Context, actor identity.Principal, operation, resourceID string) error
 }
 
+// Tenant-level roles, for modules outside the task domain that keep their
+// own relation rules (the skill module group): OpTenantMember allows any
+// active member, person or Agent, and OpTenantAdmin an active human
+// administrator. The resource is always the caller's own tenant.
+const (
+	OpTenantMember = "tenant.member"
+	OpTenantAdmin  = "tenant.admin"
+)
+
+// InTenant is a command's Authorize step checking op on the caller's tenant.
+func InTenant(a Authorizer, op string) func(context.Context, identity.Principal) error {
+	return func(ctx context.Context, p identity.Principal) error { return a.Check(ctx, p, op, p.Tenant) }
+}
+
 // MemberOption is public directory metadata, never credentials or runtime identity.
 type MemberOption struct{ Subject, Name, Kind, OwnerID string }
 

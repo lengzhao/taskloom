@@ -128,10 +128,10 @@ func (m *Module) reader(tx context.Context, token string) (reader, error) {
 	if err != nil {
 		return reader{}, err
 	}
-	if err = m.d.Authorization.Check(tx, p, "skill.read", p.Tenant); err != nil {
+	if err = m.d.Authorization.Check(tx, p, az.OpTenantMember, p.Tenant); err != nil {
 		return reader{}, err
 	}
-	err = m.d.Authorization.Check(tx, p, "skill.admin", p.Tenant)
+	err = m.d.Authorization.Check(tx, p, az.OpTenantAdmin, p.Tenant)
 	if err != nil && !errors.Is(err, az.ErrForbidden) {
 		return reader{}, err
 	}

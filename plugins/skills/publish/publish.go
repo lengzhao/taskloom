@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/lengzhao/pluginkit"
+	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/blob"
 	capcommand "github.com/lengzhao/taskloom/cap/command"
 	"github.com/lengzhao/taskloom/cap/fault"
@@ -72,6 +73,12 @@ type Deps struct {
 	Registry     skills.Registry        `json:"registry"`
 	Blobs        blob.Store             `json:"blobs"`
 	Embedder     skills.Embedder        `json:"embedder,omitempty"`
+	// Authorization says who is a member or administrator of the tenant; who
+	// owns or contributes to a capability is this module's own rule (see
+	// mayChange). Seven fields, reviewed: the six above are the publication
+	// itself, and keeping the relation rule here is what lets the shared
+	// access module know nothing of skills.
+	Authorization az.Authorizer `json:"authorization"`
 }
 
 type Module struct {
@@ -88,7 +95,7 @@ func New(c Config, d Deps) (*Module, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	if d.Commands == nil || d.Transactions == nil || d.Identity == nil || d.Registry == nil || d.Blobs == nil {
+	if d.Commands == nil || d.Transactions == nil || d.Identity == nil || d.Registry == nil || d.Blobs == nil || d.Authorization == nil {
 		return nil, errors.New("skill publication capabilities required")
 	}
 	t, _ := time.ParseDuration(c.EmbedTimeout)
@@ -141,8 +148,9 @@ func (m *Module) Publish(ctx context.Context, token, key string, body io.Reader)
 	// An existing capability is published to by its contributors; a new name
 	// by any member. The command rechecks both before writing or replaying.
 	op, resource := "skill.create", caller.Tenant
+	authorize := az.InTenant(m.d.Authorization, az.OpTenantMember)
 	if c, e := m.d.Registry.FindCapability(ctx, caller.Tenant, man.Name); e == nil {
-		op, resource = "skill.release", c.ID
+		op, resource, authorize = "skill.release", c.ID, m.mayChange(c.ID, true)
 	} else if !errors.Is(e, fault.ErrNotFound) {
 		return skills.Release{}, e
 	}
@@ -152,7 +160,7 @@ func (m *Module) Publish(ctx context.Context, token, key string, body io.Reader)
 		return skills.Release{}, err
 	}
 	applied := false
-	out, err := command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: op, Resource: resource}, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
+	out, err := command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: op, Resource: resource, Authorize: authorize}, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
 		now := time.Now().UTC()
 		c, e := m.d.Registry.FindCapability(tx, p.Tenant, man.Name)
 		switch {
@@ -250,7 +258,7 @@ func (m *Module) SetArchived(ctx context.Context, token, key, id string, archive
 	return m.manage(ctx, token, key, id, "skill.archive", archived, func(c *skills.Capability) { c.Archived = archived })
 }
 
-// manage changes owner-managed metadata under the skill.manage relation.
+// manage changes owner-managed metadata; only the owner or an administrator may.
 // The change name is part of the pinned input, so one key cannot replay another change.
 func (m *Module) manage(ctx context.Context, token, key, id, name string, input any, change func(*skills.Capability)) (skills.Capability, error) {
 	if id == "" || len(id) > 128 {
@@ -260,7 +268,7 @@ func (m *Module) manage(ctx context.Context, token, key, id, name string, input 
 	if err != nil {
 		return skills.Capability{}, err
 	}
-	_, err = command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "skill.manage", Resource: id}, struct {
+	_, err = command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "skill.manage", Resource: id, Authorize: m.mayChange(id, false)}, struct {
 		Change string
 		Input  any
 	}{name, input}, func(tx context.Context, p identity.Principal) ([]byte, error) {
@@ -289,7 +297,7 @@ func (m *Module) Reindex(ctx context.Context, token, key string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	_, err = command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "skill.admin", Resource: caller.Tenant}, "reindex", func(context.Context, identity.Principal) ([]byte, error) {
+	_, err = command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "skill.admin", Resource: caller.Tenant, Authorize: az.InTenant(m.d.Authorization, az.OpTenantAdmin)}, "reindex", func(context.Context, identity.Principal) ([]byte, error) {
 		return nil, nil
 	})
 	if err != nil {
@@ -335,6 +343,32 @@ func (m *Module) vector(ctx context.Context, r skills.Release) error {
 	return m.d.Transactions.Do(ctx, func(tx context.Context) error {
 		return m.d.Registry.SetSkillVector(tx, r.Tenant, r.Ref, vs[0])
 	})
+}
+
+// mayChange authorizes a change to capability id: an administrator may make
+// any; otherwise the caller must be an active member who owns it, or, for a
+// release, contributes to it. An unknown capability is forbidden, not missing.
+func (m *Module) mayChange(id string, release bool) func(context.Context, identity.Principal) error {
+	return func(ctx context.Context, p identity.Principal) error {
+		err := m.d.Authorization.Check(ctx, p, az.OpTenantAdmin, p.Tenant)
+		if err == nil || !errors.Is(err, az.ErrForbidden) {
+			return err
+		}
+		if err = m.d.Authorization.Check(ctx, p, az.OpTenantMember, p.Tenant); err != nil {
+			return err
+		}
+		c, err := m.d.Registry.GetCapability(ctx, p.Tenant, id)
+		if errors.Is(err, fault.ErrNotFound) {
+			return az.ErrForbidden
+		}
+		if err != nil {
+			return err
+		}
+		if c.Owner == p.ID || (release && c.Contributes(p.ID)) {
+			return nil
+		}
+		return az.ErrForbidden
+	}
 }
 
 func (m *Module) authenticate(ctx context.Context, token string) (identity.Principal, error) {

@@ -96,7 +96,7 @@ type Review struct {
 	CreatedAt                              time.Time
 }
 
-// CapabilityReader is what authorization needs to judge capability relations.
+// CapabilityReader reads one capability, e.g. to judge who may change it.
 type CapabilityReader interface {
 	GetCapability(ctx context.Context, tenant, id string) (Capability, error)
 }

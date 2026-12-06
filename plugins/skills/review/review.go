@@ -25,6 +25,8 @@ type Deps struct {
 	Commands capcommand.Handler     `json:"commands"`
 	Identity identity.Authenticator `json:"identity"`
 	Reviews  skills.Reviews         `json:"reviews"`
+	// Authorization says who administers the tenant; reviewing is theirs.
+	Authorization az.Authorizer `json:"authorization"`
 }
 type Module struct{ d Deps }
 
@@ -32,7 +34,7 @@ func init() {
 	pluginkit.Register("commands/skill-review", func(_ struct{}, d Deps) (*Module, error) { return New(d) })
 }
 func New(d Deps) (*Module, error) {
-	if d.Commands == nil || d.Identity == nil || d.Reviews == nil {
+	if d.Commands == nil || d.Identity == nil || d.Reviews == nil || d.Authorization == nil {
 		return nil, errors.New("skill review capabilities required")
 	}
 	return &Module{d}, nil
@@ -51,7 +53,7 @@ func (m *Module) Review(ctx context.Context, token, key, ref, verdict, reason st
 	in := struct{ Ref, Verdict, Reason string }{ref, verdict, reason}
 	// The receipt holds the review this key wrote, so a replay returns it and
 	// never a later review by someone else.
-	out, err := command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "skill.review", Resource: caller.Tenant}, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
+	out, err := command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "skill.review", Resource: caller.Tenant, Authorize: az.InTenant(m.d.Authorization, az.OpTenantAdmin)}, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
 		r, e := m.d.Reviews.GetSkillRelease(tx, p.Tenant, ref)
 		if e != nil {
 			return nil, e

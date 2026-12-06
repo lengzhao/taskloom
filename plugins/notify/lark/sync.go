@@ -89,18 +89,12 @@ func (n *Notifier) Sync(ctx context.Context) error {
 
 // baseline moves the cursor to the newest event and records every task each
 // Feishu member already waits on as known but not pushed: no backlog is sent.
-func (n *Notifier) baseline(ctx context.Context, from int64) error {
-	latest := from
-	for {
-		events, err := n.d.Events.ReadEvents(ctx, n.c.Tenant, latest, eventBatch)
-		if err != nil {
-			return err
-		}
-		if len(events) == 0 {
-			break
-		}
-		latest = events[len(events)-1].Sequence
+func (n *Notifier) baseline(ctx context.Context, floor int64) error {
+	latest, err := n.d.Events.LastEventSequence(ctx, n.c.Tenant)
+	if err != nil {
+		return err
 	}
+	latest = max(latest, floor)
 	people, err := n.larkMembers(ctx)
 	if err != nil {
 		return err
@@ -110,7 +104,7 @@ func (n *Notifier) baseline(ctx context.Context, from int64) error {
 		if err != nil {
 			return err
 		}
-		for id, role := range waiting {
+		for _, id := range sorted(waiting) {
 			_, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, id)
 			if err == nil {
 				continue // a card from before keeps its message
@@ -118,14 +112,14 @@ func (n *Notifier) baseline(ctx context.Context, from int64) error {
 			if !errors.Is(err, fault.ErrNotFound) {
 				return err
 			}
-			w, err := n.objectOf(ctx, subject, id, role)
+			w, err := n.waitingFor(ctx, subject, id)
 			if err != nil {
 				return err
 			}
 			if !w.waiting {
 				continue
 			}
-			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: string(role), Object: w.object}); err != nil {
+			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: string(w.role), Object: w.object}); err != nil {
 				return err
 			}
 		}
@@ -168,6 +162,9 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 	}
 	had := map[string]notify.Delivery{}
 	candidates := map[string]bool{}
+	// waits holds the views already read: the owner's, read to find the
+	// candidates, also says whether the task waits on the owner.
+	waits := map[string]wait{}
 	for _, d := range existing {
 		had[d.Subject], candidates[d.Subject] = d, true
 	}
@@ -180,6 +177,7 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		switch {
 		case err == nil:
 			candidates[view.Task.Owner] = true
+			waits[view.Task.Owner] = waitOf(view)
 			for _, p := range view.Participants {
 				candidates[p] = true
 			}
@@ -197,9 +195,11 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		if !n.isLark(subject) {
 			continue
 		}
-		w, err := n.waitingFor(ctx, subject, taskID)
-		if err != nil {
-			return err
+		w, ok := waits[subject]
+		if !ok {
+			if w, err = n.waitingFor(ctx, subject, taskID); err != nil {
+				return err
+			}
 		}
 		d, has := had[subject]
 		switch {
@@ -230,25 +230,17 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 // a missed card beats a duplicate one.
 func (n *Notifier) push(ctx context.Context, subject, taskID string, w wait) error {
 	rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: taskID, Role: string(w.role), Object: w.object}
-	view := w.view
-	if view == nil {
-		v, err := n.read(ctx, subject, taskID)
-		if err != nil && !refused(err) {
+	by := ""
+	if w.role == taskview.ActorAssignee {
+		var err error
+		if by, err = n.d.Tasks.AssignedBy(ctx, n.c.Tenant, taskID); err != nil {
 			return err
 		}
-		if err != nil {
-			return n.d.Store.SaveDelivery(ctx, rec)
-		}
-		view = &v
 	}
-	own, err := n.ownAction(ctx, *view, subject, w.role)
-	if err != nil {
-		return err
-	}
-	if own {
+	if ownAction(w.view, by) {
 		return n.d.Store.SaveDelivery(ctx, rec)
 	}
-	body := renderCard(n.cardFor(ctx, *view, subject, w.role))
+	body := renderCard(n.cardFor(ctx, w.view, subject, w.role))
 	if body == nil {
 		return n.d.Store.SaveDelivery(ctx, rec)
 	}
@@ -295,20 +287,18 @@ func (n *Notifier) cardFor(ctx context.Context, v taskview.View, subject string,
 
 // agentsOf lists the person's own active Agents, at most three, as assign targets.
 func (n *Notifier) agentsOf(ctx context.Context, owner string) []agentOption {
-	agents, err := n.d.Members.ListActiveMembers(ctx, n.c.Tenant, az.MemberQuery{Kind: "agent"})
+	agents, err := n.d.Members.AgentsOf(ctx, n.c.Tenant, owner)
 	if err != nil {
 		slog.Default().Warn("lark notify: agents unreadable", slog.String("error", err.Error()))
 		return nil
 	}
 	var out []agentOption
-	for _, a := range agents {
-		if a.OwnerID == owner && len(out) < maxAgentButtons {
-			name := a.Name
-			if name == "" {
-				name = a.Subject
-			}
-			out = append(out, agentOption{Subject: a.Subject, Name: name})
+	for _, a := range agents[:min(len(agents), maxAgentButtons)] {
+		name := a.Name
+		if name == "" {
+			name = a.Subject
 		}
+		out = append(out, agentOption{Subject: a.Subject, Name: name})
 	}
 	return out
 }
@@ -331,47 +321,43 @@ func refused(err error) bool {
 }
 
 // wait is what a task waits on one person for: the role, and the object that
-// role acts on, read from their own view (see notify.Delivery). view is that
-// view when it was read (addressee and reviewer), for the card to reuse.
+// role acts on (see notify.Delivery), with the person's own view it was judged
+// from, for the card and the own-action check to reuse.
 type wait struct {
 	waiting bool
 	role    taskview.Actor
 	object  string
-	view    *taskview.View
+	view    taskview.View
 }
 
 // same says the record already covers this waiting: same role, same object.
 func (w wait) same(d notify.Delivery) bool { return d.Role == string(w.role) && d.Object == w.object }
 
-// waitingFor judges whether and for what the task waits on the person now.
+// waitingFor judges, from the person's own task view, whether and for what the
+// task waits on them now; a refused read means not waiting.
 func (n *Notifier) waitingFor(ctx context.Context, subject, taskID string) (wait, error) {
-	role, waiting, err := n.waitingRole(ctx, subject, taskID)
-	if err != nil || !waiting {
-		return wait{}, err
-	}
-	return n.objectOf(ctx, subject, taskID, role)
-}
-
-// objectOf reads, for the roles that act on one object, which object that is
-// in the person's own view; a refused read means not waiting.
-func (n *Notifier) objectOf(ctx context.Context, subject, taskID string, role taskview.Actor) (wait, error) {
-	w := wait{waiting: true, role: role}
-	if role != taskview.ActorAddressee && role != taskview.ActorReviewer {
-		return w, nil
-	}
 	v, err := n.read(ctx, subject, taskID)
 	if err != nil {
 		return wait{}, notRefused(err)
 	}
-	w.view = &v
-	if role == taskview.ActorAddressee {
-		if q := questionFor(v, subject); q != nil {
+	return waitOf(v), nil
+}
+
+// waitOf reads the waiting from a view read as the person (v.Viewer).
+func waitOf(v taskview.View) wait {
+	if !v.ForMe {
+		return wait{}
+	}
+	w := wait{waiting: true, role: v.NextActor, view: v}
+	switch v.NextActor {
+	case taskview.ActorAddressee:
+		if q := questionFor(v, v.Viewer); q != nil {
 			w.object = q.ID
 		}
-	} else {
+	case taskview.ActorReviewer:
 		w.object = resultOf(v)
 	}
-	return w, nil
+	return w
 }
 
 // questionFor is the first open question addressed to the person.
@@ -392,29 +378,9 @@ func resultOf(v taskview.View) string {
 	return v.Result.CommitID
 }
 
-// waitingRole is the role the task waits on the person in, judged by their own
-// list row; a refused read means not waiting.
-func (n *Notifier) waitingRole(ctx context.Context, subject, taskID string) (taskview.Actor, bool, error) {
-	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
-	if err != nil {
-		return "", false, notRefused(err)
-	}
-	defer release()
-	rows, _, err := n.d.Queries.List(ctx, token, taskview.ListFilter{IDs: []string{taskID}})
-	if err != nil {
-		return "", false, notRefused(err)
-	}
-	for _, r := range rows {
-		if r.Task.ID == taskID && r.ForMe {
-			return r.NextActor, true, nil
-		}
-	}
-	return "", false, nil
-}
-
 // waitingOn is every task waiting on the person, from their own work list.
-func (n *Notifier) waitingOn(ctx context.Context, subject string) (map[string]taskview.Actor, error) {
-	out := map[string]taskview.Actor{}
+func (n *Notifier) waitingOn(ctx context.Context, subject string) (map[string]bool, error) {
+	out := map[string]bool{}
 	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
 	if err != nil {
 		return out, notRefused(err)
@@ -426,7 +392,7 @@ func (n *Notifier) waitingOn(ctx context.Context, subject string) (map[string]ta
 	}
 	for _, r := range rows {
 		if r.ForMe {
-			out[r.Task.ID] = r.NextActor
+			out[r.Task.ID] = true
 		}
 	}
 	return out, nil
@@ -461,36 +427,44 @@ func (n *Notifier) isLark(subject string) bool {
 
 func (n *Notifier) link(taskID string) string { return n.c.AppURL + "#/task/" + taskID }
 
-// ownAction says the person's own write made the task wait on them, judged by
-// the fact behind each role: the question's asker, the result's author, who
-// made the assignment, or, for the owner, the last commit (creating or handing
-// over a task writes one). An assignment writes no commit, so a self-assignment
-// stays theirs until someone else writes after it (an answer, a rejection).
-func (n *Notifier) ownAction(ctx context.Context, v taskview.View, subject string, role taskview.Actor) (bool, error) {
+// ownAction says the viewer's own write made the task wait on them, judged by
+// the fact behind the role they wait in (v.NextActor):
+//   - addressee: they asked the question themself;
+//   - reviewer: they wrote the result under review;
+//   - owner: they wrote the last commit (creating or handing over a task
+//     writes one);
+//   - assignee: they made the assignment (assignedBy, read by the caller only
+//     for this role). An assignment writes no commit, so it stays their own
+//     until someone else writes after their last progress (an answer to their
+//     question, a rejection).
+func ownAction(v taskview.View, assignedBy string) bool {
+	me := v.Viewer
 	var last *commit.Commit
 	if len(v.Commits) > 0 {
 		last = &v.Commits[len(v.Commits)-1]
 	}
-	switch role {
+	switch v.NextActor {
 	case taskview.ActorAddressee:
-		q := questionFor(v, subject)
-		return q != nil && q.Asker == subject, nil
+		q := questionFor(v, me)
+		return q != nil && q.Asker == me
 	case taskview.ActorReviewer:
-		return v.ResultCommit != nil && v.ResultCommit.Author == subject, nil
+		return v.ResultCommit != nil && v.ResultCommit.Author == me
+	case taskview.ActorOwner:
+		return last != nil && last.Author == me
 	case taskview.ActorAssignee:
-		by, err := n.d.Tasks.AssignedBy(ctx, n.c.Tenant, v.Task.ID)
-		if err != nil || by != subject {
-			return false, err
+		if assignedBy != me {
+			return false
 		}
-		since := time.Time{}
+		if last == nil || last.Author == me {
+			return true
+		}
+		var since time.Time
 		if v.Execution != nil {
 			since = v.Execution.ProgressAt
 		}
-		return last == nil || last.Author == subject || !last.CreatedAt.After(since), nil
-	case taskview.ActorOwner:
-		return last != nil && last.Author == subject, nil
+		return !last.CreatedAt.After(since)
 	}
-	return false, nil
+	return false
 }
 
 func sorted(set map[string]bool) []string {

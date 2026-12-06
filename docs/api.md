@@ -103,6 +103,7 @@
 任务视图中的快照字段包含流程位置（Status、RoundID、Acceptance、推导的 State 与 Waiting；活跃任务尚无处理人且无结果时 Waiting 为"等待负责人分配处理人"）、处理人、当前执行、当前交付及正文、当前结论（CommitID、Reviewer、Outcome、Reason、BasisVersion；待验收时合成 pending）、未答问题（带提问人 `Asker`、正文 `Body`、时间 `AskedAt`，不必在时间线里找问题 commit），以及：
 
 - `NextActor`：owner / assignee / reviewer / addressee；空表示没有固定角色需要行动。`Position.WaitingOnSubtasks`（等待必需子任务）时为空，除非本轮有未答问题（仍为 addressee）：下一步在子任务上，由子任务各自的 NextActor 承接。
+- `ForMe`：`NextActor` 是否指向当前查看者，与列表行同一判断。
 - `Viewer` 与 `Participants`：当前查看者的 subject，以及任务当前参与者（负责人加入、被分配或被提问的成员；负责人本人已有全部权限，分配给自己时不记参与）。
 - `Can*` 与 `Blocked`：当前查看者能否认领/提交/验收；不能时 `Blocked[动作]` 为 `{Code, Message}`（如 `not_assigned`、`execution_in_progress`、`basis_changed`、`not_reviewer`、`required_children_pending`，完整列表见 `cap/fault`）。
 - `Parent`、`Children`、`HiddenRequired`：调用者可读的直接父任务（含本任务是否被它必需）与直接子任务（标题、是否必需、阶段与步骤）；不可读的必需子任务只置 `HiddenRequired`，列表不含其标题或状态（ID 不是秘密，时间线可见，见[任务拆分](core-contracts.md#任务拆分)）。二者出自同一判断函数；它们只是提示，命令写入时重新检查。

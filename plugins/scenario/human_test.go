@@ -14,8 +14,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
 func (f *fixture) human(t *testing.T, id string) string {
@@ -82,7 +82,7 @@ func TestHumanCanDelegateButOldWorkCannotSubmit(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = f.tasks.SetParticipant(f.ctx, f.owner, "other-participant", workspace.Participation{TaskID: d.Task.ID, Subject: "other", Present: true}); e != nil {
+	if e = f.tasks.SetParticipant(f.ctx, f.owner, "other-participant", taskcommand.Participation{TaskID: d.Task.ID, Subject: "other", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = f.ex.Assign(f.ctx, other, "unauthorized-delegate", execution.Assignment{TaskID: d.Task.ID, Subject: "agent"}); !errors.Is(e, az.ErrForbidden) {
@@ -142,7 +142,7 @@ func TestHumanDelegationRevokedWithParticipation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = f.tasks.SetParticipant(f.ctx, f.owner, "remove", workspace.Participation{TaskID: d.Task.ID, Subject: "worker", Present: false}); e != nil {
+	if e = f.tasks.SetParticipant(f.ctx, f.owner, "remove", taskcommand.Participation{TaskID: d.Task.ID, Subject: "worker", Present: false}); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = f.ex.Assign(f.ctx, worker, "delegate", execution.Assignment{TaskID: d.Task.ID, Subject: "agent"}); !errors.Is(e, az.ErrForbidden) {
@@ -167,7 +167,7 @@ func TestOverviewAndOwnerSelfAssignment(t *testing.T) {
 	f := setup(t, nil)
 	outsider := f.human(t, "outsider")
 	parent := f.create(t)
-	child, e := f.tasks.Create(f.ctx, f.owner, "child", workspace.Create{Title: "child", Goal: "g", Criteria: "c", ParentID: parent.Task.ID, Required: true})
+	child, e := f.tasks.Create(f.ctx, f.owner, "child", taskcommand.Create{Title: "child", Goal: "g", Criteria: "c", ParentID: parent.Task.ID, Required: true})
 	if e != nil {
 		t.Fatal(e)
 	}

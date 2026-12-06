@@ -37,7 +37,7 @@ import (
 	_ "github.com/lengzhao/taskloom/plugins/storage/fs"
 	_ "github.com/lengzhao/taskloom/plugins/storage/s3"
 	_ "github.com/lengzhao/taskloom/plugins/storage/sql"
+	_ "github.com/lengzhao/taskloom/plugins/task"
 	_ "github.com/lengzhao/taskloom/plugins/taskview"
 	_ "github.com/lengzhao/taskloom/plugins/transport/http"
-	_ "github.com/lengzhao/taskloom/plugins/workspace"
 )

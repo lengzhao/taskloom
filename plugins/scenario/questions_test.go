@@ -8,8 +8,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 	"slices"
 	"testing"
 )
@@ -152,7 +152,7 @@ func TestQuestionToMemberWaitsOnThem(t *testing.T) {
 	if _, e = qs.Answer(f.ctx, outsider, "outsider-answer", question.Answer{TaskID: d.Task.ID, QuestionID: s.Questions[0].ID, Body: "问 helper"}); e != nil {
 		t.Fatal(e)
 	}
-	if e := f.tasks.SetParticipant(f.ctx, f.owner, "add-helper", workspace.Participation{TaskID: d.Task.ID, Subject: "helper", Present: true}); e != nil {
+	if e := f.tasks.SetParticipant(f.ctx, f.owner, "add-helper", taskcommand.Participation{TaskID: d.Task.ID, Subject: "helper", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	s, e = ask("ask-helper", "helper")

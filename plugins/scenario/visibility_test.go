@@ -11,8 +11,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 )
 
 func (f *fixture) catalog(t *testing.T) catalog.Service {
@@ -24,9 +24,9 @@ func (f *fixture) catalog(t *testing.T) catalog.Service {
 	return c
 }
 
-func (f *fixture) ownership(t *testing.T) workspace.Ownership {
+func (f *fixture) ownership(t *testing.T) taskcommand.Ownership {
 	t.Helper()
-	o, ok := build.GetByID[workspace.Ownership](f.graph, "ownership-commands")
+	o, ok := build.GetByID[taskcommand.Ownership](f.graph, "ownership-commands")
 	if !ok {
 		t.Fatal("ownership not built")
 	}
@@ -59,7 +59,7 @@ func TestProjectMembersSeeEveryTaskOfTheProject(t *testing.T) {
 	if _, e = cat.SaveProject(f.ctx, lead, "bad-member", catalog.ProjectEdit{ID: project, Name: "p", Owner: "lead", Members: []string{"ghost"}, ExpectedVersion: 1}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("unknown member accepted", e)
 	}
-	d, e := f.tasks.Create(f.ctx, lead, "filed", workspace.Create{Title: "filed", Goal: "g", Criteria: "c", ProjectID: project})
+	d, e := f.tasks.Create(f.ctx, lead, "filed", taskcommand.Create{Title: "filed", Goal: "g", Criteria: "c", ProjectID: project})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -76,31 +76,31 @@ func TestProjectMembersSeeEveryTaskOfTheProject(t *testing.T) {
 		t.Fatal("project member managed the task", e)
 	}
 	// Filing shares a task, so only members of the target project may file into it.
-	if _, e = f.tasks.Create(f.ctx, outsider, "outsider-file", workspace.Create{Title: "x", ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.tasks.Create(f.ctx, outsider, "outsider-file", taskcommand.Create{Title: "x", ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("outsider filed into the project", e)
 	}
-	own, e := f.tasks.Create(f.ctx, outsider, "outsider-own", workspace.Create{Title: "own"})
+	own, e := f.tasks.Create(f.ctx, outsider, "outsider-own", taskcommand.Create{Title: "own"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = f.tasks.Commands.SetProject(f.ctx, outsider, "outsider-move", workspace.ProjectMove{TaskID: own.Task.ID, ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
+	if e = f.tasks.Commands.SetProject(f.ctx, outsider, "outsider-move", taskcommand.ProjectMove{TaskID: own.Task.ID, ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("outsider moved a task into the project", e)
 	}
-	mine, e := f.tasks.Create(f.ctx, member, "member-own", workspace.Create{Title: "mine"})
+	mine, e := f.tasks.Create(f.ctx, member, "member-own", taskcommand.Create{Title: "mine"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = f.tasks.Commands.SetProject(f.ctx, member, "member-move", workspace.ProjectMove{TaskID: mine.Task.ID, ProjectID: project}); e != nil {
+	if e = f.tasks.Commands.SetProject(f.ctx, member, "member-move", taskcommand.ProjectMove{TaskID: mine.Task.ID, ProjectID: project}); e != nil {
 		t.Fatal("member could not file own task", e)
 	}
 	if !f.visible(lead, mine.Task.ID) {
 		t.Fatal("project owner cannot read a member's filed task")
 	}
 	// A participant takes part but no longer re-files someone else's task.
-	if e = f.tasks.SetParticipant(f.ctx, lead, "add-outsider", workspace.Participation{TaskID: d.Task.ID, Subject: "outsider", Present: true}); e != nil {
+	if e = f.tasks.SetParticipant(f.ctx, lead, "add-outsider", taskcommand.Participation{TaskID: d.Task.ID, Subject: "outsider", Present: true}); e != nil {
 		t.Fatal(e)
 	}
-	if e = f.tasks.Commands.SetProject(f.ctx, outsider, "participant-move", workspace.ProjectMove{TaskID: d.Task.ID}); !errors.Is(e, az.ErrForbidden) {
+	if e = f.tasks.Commands.SetProject(f.ctx, outsider, "participant-move", taskcommand.ProjectMove{TaskID: d.Task.ID}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant re-filed the task", e)
 	}
 	// A member who leaves the tenant drops out of the list on the next save
@@ -133,7 +133,7 @@ func TestHandoverMovesResponsibility(t *testing.T) {
 	f := setup(t, nil)
 	lead, next, outsider := f.human(t, "lead"), f.human(t, "next"), f.human(t, "outsider")
 	o := f.ownership(t)
-	d, e := f.tasks.Create(f.ctx, lead, "task", workspace.Create{Title: "t", Goal: "g", Criteria: "c"})
+	d, e := f.tasks.Create(f.ctx, lead, "task", taskcommand.Create{Title: "t", Goal: "g", Criteria: "c"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -147,10 +147,10 @@ func TestHandoverMovesResponsibility(t *testing.T) {
 	if s, e = f.results.Submit(f.ctx, f.agent, "result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "r"}); e != nil {
 		t.Fatal(e)
 	}
-	var last workspace.Ref
+	var last taskcommand.Ref
 	hand := func(token, key, to, seen string) error {
 		var e error
-		last, e = o.Handover(f.ctx, token, key, workspace.Handover{TaskID: d.Task.ID, Owner: to, SeenOwner: seen, Reason: "调岗"})
+		last, e = o.Handover(f.ctx, token, key, taskcommand.Handover{TaskID: d.Task.ID, Owner: to, SeenOwner: seen, Reason: "调岗"})
 		return e
 	}
 	if e = hand(outsider, "outsider", "outsider", "lead"); !errors.Is(e, az.ErrForbidden) {

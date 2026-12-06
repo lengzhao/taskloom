@@ -13,7 +13,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/runtime/config"
 )
 
@@ -46,7 +46,7 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 	f := setup(t, nil)
 	lead := f.human(t, "lead")
 	parent := splitting(t, f)
-	create := func(key string, in workspace.Create) (string, error) {
+	create := func(key string, in taskcommand.Create) (string, error) {
 		in.ParentID = parent
 		if in.Title == "" {
 			in.Title = "part"
@@ -56,7 +56,7 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 	}
 
 	// Default: no review, assigned to itself, claimed and delivered.
-	mine, e := create("mine", workspace.Create{Goal: "g", Criteria: "c", Assignee: "agent"})
+	mine, e := create("mine", taskcommand.Create{Goal: "g", Criteria: "c", Assignee: "agent"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -73,7 +73,7 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 	}
 
 	// Asked-for review, handed to a person who starts at once.
-	theirs, e := create("theirs", workspace.Create{Goal: "g", Criteria: "c", Acceptance: flow.AcceptanceManual, Assignee: "lead"})
+	theirs, e := create("theirs", taskcommand.Create{Goal: "g", Criteria: "c", Acceptance: flow.AcceptanceManual, Assignee: "lead"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -85,10 +85,10 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 	// Failures leave no task behind.
 	before := len(f.read(t, parent).Children)
 	// Criteria are optional; a goal is what work needs before it can be assigned.
-	if _, e = create("incomplete", workspace.Create{Criteria: "c", Assignee: "agent"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = create("incomplete", taskcommand.Create{Criteria: "c", Assignee: "agent"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("assigned a subtask without a goal", e)
 	}
-	if _, e = create("bogus", workspace.Create{Goal: "g", Criteria: "c", Acceptance: "later"}); !errors.Is(e, fault.ErrInput) {
+	if _, e = create("bogus", taskcommand.Create{Goal: "g", Criteria: "c", Acceptance: "later"}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("unknown acceptance mode accepted", e)
 	}
 	if after := len(f.read(t, parent).Children); after != before {
@@ -102,23 +102,23 @@ func TestAgentAssignPolicy(t *testing.T) {
 		policy      string
 		self, other bool
 	}{{"self", true, false}, {"none", false, false}} {
-		f := setup(t, map[string]any{"workspace": map[string]any{"config": map[string]any{"agentAssign": c.policy}}})
+		f := setup(t, map[string]any{"task-commands": map[string]any{"config": map[string]any{"agentAssign": c.policy}}})
 		f.human(t, "lead")
 		parent := splitting(t, f)
 		for _, who := range []struct {
 			subject string
 			allowed bool
 		}{{"agent", c.self}, {"lead", c.other}} {
-			_, e := f.tasks.Commands.Create(f.ctx, f.agent, c.policy+who.subject, workspace.Create{Title: "part", Goal: "g", Criteria: "c", ParentID: parent, Assignee: who.subject})
+			_, e := f.tasks.Commands.Create(f.ctx, f.agent, c.policy+who.subject, taskcommand.Create{Title: "part", Goal: "g", Criteria: "c", ParentID: parent, Assignee: who.subject})
 			if who.allowed && e != nil || !who.allowed && !errors.Is(e, az.ErrForbidden) {
 				t.Fatal(c.policy, who.subject, e)
 			}
 		}
-		if _, e := f.tasks.Commands.Create(f.ctx, f.agent, c.policy+"unassigned", workspace.Create{Title: "part", ParentID: parent}); e != nil {
+		if _, e := f.tasks.Commands.Create(f.ctx, f.agent, c.policy+"unassigned", taskcommand.Create{Title: "part", ParentID: parent}); e != nil {
 			t.Fatal("policy blocked an unassigned subtask", c.policy, e)
 		}
 	}
-	if _, e := setupErr(t, map[string]any{"workspace": map[string]any{"config": map[string]any{"agentAssign": "anyone"}}}); e == nil {
+	if _, e := setupErr(t, map[string]any{"task-commands": map[string]any{"config": map[string]any{"agentAssign": "anyone"}}}); e == nil {
 		t.Fatal("unknown agentAssign built")
 	}
 }
@@ -128,7 +128,7 @@ func TestAgentAssignPolicy(t *testing.T) {
 func TestPersonCreatesAndAssigns(t *testing.T) {
 	f := setup(t, nil)
 	lead := f.human(t, "lead")
-	d, e := f.tasks.Create(f.ctx, lead, "mine", workspace.Create{Title: "t", Goal: "g", Criteria: "c", Acceptance: flow.AcceptanceNone, Assignee: "agent"})
+	d, e := f.tasks.Create(f.ctx, lead, "mine", taskcommand.Create{Title: "t", Goal: "g", Criteria: "c", Acceptance: flow.AcceptanceNone, Assignee: "agent"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -141,7 +141,7 @@ func TestPersonCreatesAndAssigns(t *testing.T) {
 	// Owning the parent's plan is not owning the new subtask: naming another
 	// owner leaves a non-admin creator without assignment rights.
 	f.human(t, "third")
-	if _, e = f.tasks.Commands.Create(f.ctx, lead, "for-third", workspace.Create{Title: "t", Goal: "g", Criteria: "c", ParentID: d.Task.ID, Owner: "third", Assignee: "agent"}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.tasks.Commands.Create(f.ctx, lead, "for-third", taskcommand.Create{Title: "t", Goal: "g", Criteria: "c", ParentID: d.Task.ID, Owner: "third", Assignee: "agent"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("non-owner assigned a new task", e)
 	}
 }

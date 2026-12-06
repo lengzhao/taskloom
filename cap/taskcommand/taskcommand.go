@@ -1,4 +1,7 @@
-package workspace
+// Package taskcommand holds the named commands on a task's own facts:
+// creating it, editing its basis, commenting, its participants, project,
+// tags, and handing it over to another owner.
+package taskcommand
 
 import (
 	"context"

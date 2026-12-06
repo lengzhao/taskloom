@@ -1,4 +1,4 @@
-package workspace_test
+package task_test
 
 import (
 	"encoding/json"
@@ -19,8 +19,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
+	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	api "github.com/lengzhao/taskloom/cap/workspace"
 	access "github.com/lengzhao/taskloom/plugins/access/default"
 	changes "github.com/lengzhao/taskloom/plugins/changes"
 	directory "github.com/lengzhao/taskloom/plugins/directory"
@@ -28,8 +28,8 @@ import (
 	local "github.com/lengzhao/taskloom/plugins/identity/local"
 	"github.com/lengzhao/taskloom/plugins/security"
 	store "github.com/lengzhao/taskloom/plugins/storage/sql"
+	tasks "github.com/lengzhao/taskloom/plugins/task"
 	viewplugin "github.com/lengzhao/taskloom/plugins/taskview"
-	workspace "github.com/lengzhao/taskloom/plugins/workspace"
 	"github.com/lengzhao/taskloom/runtime/command"
 )
 
@@ -65,7 +65,7 @@ func (noPlacer) Apply(context.Context, identity.Principal, plan.Placement) error
 // It also carries the directory and the change feed, which these tests
 // read back alongside the task commands.
 type readBack struct {
-	*workspace.Service
+	*tasks.Service
 	*directoryModule
 	*changesModule
 	q *viewplugin.Query
@@ -128,7 +128,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	inner, e := workspace.New(workspace.Deps{Catalog: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: r, Events: s, Members: s, Participants: s, Executor: noExecutor{}, Placer: noPlacer{}, Assigner: noAssigner{}})
+	inner, e := tasks.New(tasks.Deps{Catalog: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: r, Events: s, Members: s, Participants: s, Executor: noExecutor{}, Placer: noPlacer{}, Assigner: noAssigner{}})
 	if e != nil {
 		t.Fatal(e)
 	}

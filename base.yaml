@@ -90,8 +90,8 @@ catalog:
     store: sql
     commands: command-runtime
     events: sql
-workspace:
-  use: workspace/tasks
+task-commands:
+  use: commands/task
   config:
     # Whom an Agent may assign a subtask it creates to: any, self or none.
     agentAssign: any
@@ -215,7 +215,7 @@ work-api:
 task-api:
   use: api/task
   deps:
-    tasks: workspace
+    tasks: task-commands
     ownership: ownership-commands
     plan: plan-commands
     views: task-query
@@ -251,7 +251,7 @@ file-api:
 mcp-api:
   use: api/mcp
   deps:
-    comments: workspace
+    comments: task-commands
     views: task-query
     executions: execution-commands
     results: result-commands

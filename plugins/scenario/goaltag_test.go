@@ -11,7 +11,7 @@ import (
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/fault"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 )
 
 // C27: the goal tag is built in. It is listed for everyone and never edited,
@@ -39,15 +39,15 @@ func TestGoalTag(t *testing.T) {
 	}
 
 	// At creation by anyone, Agents included; afterwards by the owner only.
-	d, e := f.tasks.Create(f.ctx, f.agent, "agent-goal", workspace.Create{Title: "g", Tags: []string{catalog.GoalTagID}})
+	d, e := f.tasks.Create(f.ctx, f.agent, "agent-goal", taskcommand.Create{Title: "g", Tags: []string{catalog.GoalTagID}})
 	if e != nil || !slices.Equal(d.Task.Tags, []string{catalog.GoalTagID}) {
 		t.Fatal("goal at creation", d.Task.Tags, e)
 	}
-	plain, e := f.tasks.Create(f.ctx, f.owner, "plain", workspace.Create{Title: "p"})
+	plain, e := f.tasks.Create(f.ctx, f.owner, "plain", taskcommand.Create{Title: "p"})
 	if e != nil || len(plain.Task.Tags) != 0 {
 		t.Fatal("a new task is a goal by default", plain.Task.Tags, e)
 	}
-	mark := workspace.TagChange{TaskID: plain.Task.ID, Add: []string{catalog.GoalTagID}}
+	mark := taskcommand.TagChange{TaskID: plain.Task.ID, Add: []string{catalog.GoalTagID}}
 	if e = f.tasks.SetTags(f.ctx, f.agent, "agent-marks", mark); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("an Agent marked a goal after creation", e)
 	}
@@ -57,7 +57,7 @@ func TestGoalTag(t *testing.T) {
 	if f.basis(t, plain.Task.ID) != 1 || !slices.Equal(f.taskTags(t, plain.Task.ID), []string{catalog.GoalTagID}) {
 		t.Fatal("marking a goal changed the basis or was lost")
 	}
-	if e = f.tasks.SetTags(f.ctx, f.owner, "unmark", workspace.TagChange{TaskID: plain.Task.ID, Remove: []string{catalog.GoalTagID}}); e != nil || len(f.taskTags(t, plain.Task.ID)) != 0 {
+	if e = f.tasks.SetTags(f.ctx, f.owner, "unmark", taskcommand.TagChange{TaskID: plain.Task.ID, Remove: []string{catalog.GoalTagID}}); e != nil || len(f.taskTags(t, plain.Task.ID)) != 0 {
 		t.Fatal("unmark", e)
 	}
 }
@@ -69,11 +69,11 @@ func TestGoalTagCountsOnTheTask(t *testing.T) {
 	for i := 0; i < catalog.MaxTaskTags; i++ {
 		ids = append(ids, f.tag(t, fmt.Sprintf("t%d", i)).ID)
 	}
-	d, e := f.tasks.Create(f.ctx, f.owner, "full", workspace.Create{Title: "t", Tags: ids})
+	d, e := f.tasks.Create(f.ctx, f.owner, "full", taskcommand.Create{Title: "t", Tags: ids})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = f.tasks.SetTags(f.ctx, f.owner, "eleventh", workspace.TagChange{TaskID: d.Task.ID, Add: []string{catalog.GoalTagID}}); !errors.Is(e, fault.ErrInput) {
+	if e = f.tasks.SetTags(f.ctx, f.owner, "eleventh", taskcommand.TagChange{TaskID: d.Task.ID, Add: []string{catalog.GoalTagID}}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("an eleventh tag accepted", e)
 	}
 	if got := f.taskTags(t, d.Task.ID); !slices.Equal(got, ids) {

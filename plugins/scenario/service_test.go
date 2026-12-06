@@ -16,9 +16,9 @@ import (
 	"github.com/lengzhao/taskloom/cap/lifecycle"
 	"github.com/lengzhao/taskloom/cap/record"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/cap/unitofwork"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
 	_ "github.com/lengzhao/taskloom/plugins"
 	"github.com/lengzhao/taskloom/plugins/security"
 	"github.com/lengzhao/taskloom/runtime/config"
@@ -70,7 +70,7 @@ func setup(t *testing.T, override map[string]any) *fixture {
 	}
 	t.Cleanup(func() { resource.Close(ctx) })
 	f := &fixture{ctx: ctx, graph: graph}
-	commands, _ := build.GetByID[workspace.Commands](graph, "workspace")
+	commands, _ := build.GetByID[taskcommand.Commands](graph, "task-commands")
 	f.people, _ = build.GetByID[directory.Queries](graph, "directory")
 	f.query, _ = build.GetByID[taskview.Queries](graph, "task-query")
 	f.tasks = taskCommands{commands, f.query}
@@ -108,7 +108,7 @@ func setup(t *testing.T, override map[string]any) *fixture {
 }
 func (f *fixture) create(t *testing.T) taskview.View {
 	t.Helper()
-	d, e := f.tasks.Create(f.ctx, f.owner, "create", workspace.Create{Title: "task", Goal: "goal", Criteria: "criteria"})
+	d, e := f.tasks.Create(f.ctx, f.owner, "create", taskcommand.Create{Title: "task", Goal: "goal", Criteria: "criteria"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -197,7 +197,7 @@ func TestBasisEditDuringWorkRequiresNewClaim(t *testing.T) {
 	if e != nil || first.Position.State != "accepting" {
 		t.Fatal("first result", first.Position, e)
 	}
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit-running", workspace.Edit{TaskID: d.Task.ID, Title: "task", Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit-running", taskcommand.Edit{TaskID: d.Task.ID, Title: "task", Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal("basis edit rejected", e)
 	}
@@ -375,7 +375,7 @@ func TestSameRoundRetryFencesOldExecutionAndReopenAdoptsBasis(t *testing.T) {
 	if s.Position.RoundID == oldRound || s.Result != nil {
 		t.Fatal("reopen did not isolate round")
 	}
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "adopt-basis", workspace.Edit{TaskID: d.Task.ID, Title: "new goal", Goal: "new", Criteria: "new", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "adopt-basis", taskcommand.Edit{TaskID: d.Task.ID, Title: "new goal", Goal: "new", Criteria: "new", BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal("new round could not adopt basis", e)
 	}

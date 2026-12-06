@@ -27,16 +27,16 @@ import (
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	"github.com/lengzhao/taskloom/cap/workspace"
 )
 
 // Local interfaces keep the adapter to what an executing Agent may call: no
 // task editing, assignment, review or task control. Creating a task is only
 // splitting the task it executes; the command refuses anything else.
 type commenter interface {
-	Comment(ctx context.Context, credential, key string, in workspace.Comment) (workspace.Ref, error)
-	Create(ctx context.Context, credential, key string, in workspace.Create) (workspace.Ref, error)
+	Comment(ctx context.Context, credential, key string, in taskcommand.Comment) (taskcommand.Ref, error)
+	Create(ctx context.Context, credential, key string, in taskcommand.Create) (taskcommand.Ref, error)
 }
 type claimer interface {
 	Open(ctx context.Context, token, key string, in execution.Open) (flow.Ref, error)

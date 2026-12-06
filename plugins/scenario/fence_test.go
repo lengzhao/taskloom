@@ -12,7 +12,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/question"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 )
 
 // secondAgent creates another Agent of the owner and returns its credential.
@@ -34,7 +34,7 @@ func (f *fixture) credential(t *testing.T, subject, key string) string {
 }
 
 func (f *fixture) comment(token, key, taskID string) error {
-	_, e := f.tasks.Comment(f.ctx, token, key, workspace.Comment{TaskID: taskID, Body: key})
+	_, e := f.tasks.Comment(f.ctx, token, key, taskcommand.Comment{TaskID: taskID, Body: key})
 	return e
 }
 
@@ -119,7 +119,7 @@ func TestFenceSparesCurrentInstancesPeopleAndBystanders(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	f.open(t, d)
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit", workspace.Edit{TaskID: d.Task.ID, Title: "t2", Goal: "g2", Criteria: "c2", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit", taskcommand.Edit{TaskID: d.Task.ID, Title: "t2", Goal: "g2", Criteria: "c2", BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -145,7 +145,7 @@ func TestFenceSparesCurrentInstancesPeopleAndBystanders(t *testing.T) {
 
 	// An Agent that never executed the task comments as a participant.
 	bystander := f.secondAgent(t, "agent3")
-	if e = f.tasks.SetParticipant(f.ctx, f.owner, "bystander", workspace.Participation{TaskID: d2.Task.ID, Subject: "agent3", Present: true}); e != nil {
+	if e = f.tasks.SetParticipant(f.ctx, f.owner, "bystander", taskcommand.Participation{TaskID: d2.Task.ID, Subject: "agent3", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	if e = f.comment(bystander, "bystander-comment", d2.Task.ID); e != nil {
@@ -172,7 +172,7 @@ func TestSubmitPinsTheNamedExecution(t *testing.T) {
 		t.Fatal("another instance submitted", e)
 	}
 	// An execution of another task cannot deliver this one, even to its assignee.
-	d2, e := f.tasks.Create(f.ctx, f.owner, "create-second", workspace.Create{Title: "second", Goal: "goal", Criteria: "criteria", Assignee: "agent"})
+	d2, e := f.tasks.Create(f.ctx, f.owner, "create-second", taskcommand.Create{Title: "second", Goal: "goal", Criteria: "criteria", Assignee: "agent"})
 	if e != nil {
 		t.Fatal(e)
 	}

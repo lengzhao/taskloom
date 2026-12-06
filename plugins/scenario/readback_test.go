@@ -10,8 +10,8 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	"github.com/lengzhao/taskloom/cap/workspace"
 )
 
 // Commands return only a Ref; the API answers with the caller's current
@@ -112,20 +112,20 @@ func (f *fixture) questions() questionCommands {
 	return questionCommands{c, readBack{f.query}}
 }
 
-// taskCommands reads task views back after workspace commands.
+// taskCommands reads task views back after task commands.
 type taskCommands struct {
-	workspace.Commands
+	taskcommand.Commands
 	q taskview.Queries
 }
 
-func (x taskCommands) Create(ctx context.Context, token, key string, in workspace.Create) (taskview.View, error) {
+func (x taskCommands) Create(ctx context.Context, token, key string, in taskcommand.Create) (taskview.View, error) {
 	ref, e := x.Commands.Create(ctx, token, key, in)
 	if e != nil {
 		return taskview.View{}, e
 	}
 	return x.q.Read(ctx, token, ref.TaskID, taskview.TimelineFilter{})
 }
-func (x taskCommands) Edit(ctx context.Context, token, key string, in workspace.Edit) (taskview.View, error) {
+func (x taskCommands) Edit(ctx context.Context, token, key string, in taskcommand.Edit) (taskview.View, error) {
 	ref, e := x.Commands.Edit(ctx, token, key, in)
 	if e != nil {
 		return taskview.View{}, e

@@ -1,4 +1,4 @@
-package workspace_test
+package task_test
 
 import (
 	"context"

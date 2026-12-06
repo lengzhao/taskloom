@@ -1,5 +1,5 @@
-// Package workspace composes M04 named use cases through capability interfaces.
-package workspace
+// Package task implements the commands on a task's own facts (see cap/taskcommand).
+package task
 
 import (
 	"context"
@@ -22,7 +22,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
-	api "github.com/lengzhao/taskloom/cap/workspace"
+	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/domain/attachment"
 	"github.com/lengzhao/taskloom/runtime/command"
 )
@@ -85,7 +85,7 @@ type Service struct {
 }
 
 func init() {
-	pluginkit.Register("workspace/tasks", NewWithConfig)
+	pluginkit.Register("commands/task", NewWithConfig)
 }
 
 // New builds the service with the default configuration.

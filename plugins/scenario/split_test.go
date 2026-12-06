@@ -11,7 +11,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 )
 
 // An executing Agent splits its task: the subtask goes to any human owner,
@@ -23,7 +23,7 @@ func TestAgentSplitsTaskItExecutes(t *testing.T) {
 	parent := f.create(t)
 	work := f.open(t, parent).Execution.ID
 	// The Agent asks for the owner's review of this step.
-	in := workspace.Create{Title: "part", Goal: "goal", Criteria: "criteria", ParentID: parent.Task.ID, Owner: "lead", Required: true, Acceptance: flow.AcceptanceManual}
+	in := taskcommand.Create{Title: "part", Goal: "goal", Criteria: "criteria", ParentID: parent.Task.ID, Owner: "lead", Required: true, Acceptance: flow.AcceptanceManual}
 	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "split", in)
 	if e != nil {
 		t.Fatal(e)
@@ -78,20 +78,20 @@ func TestAgentSplitGuards(t *testing.T) {
 	f := setup(t, nil)
 	f.human(t, "lead")
 	parent := f.create(t)
-	split := func(token, key string, in workspace.Create) error {
+	split := func(token, key string, in taskcommand.Create) error {
 		if in.Title == "" {
 			in.Title, in.Goal, in.Criteria = "part", "goal", "criteria"
 		}
 		_, e := f.tasks.Commands.Create(f.ctx, token, key, in)
 		return e
 	}
-	if e := split(f.agent, "unrelated", workspace.Create{ParentID: parent.Task.ID}); !errors.Is(e, az.ErrForbidden) {
+	if e := split(f.agent, "unrelated", taskcommand.Create{ParentID: parent.Task.ID}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("Agent split a task it does not take part in", e)
 	}
 	if _, e := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
-	if e := split(f.agent, "unclaimed", workspace.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
+	if e := split(f.agent, "unclaimed", taskcommand.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("Agent split a task before claiming it", e)
 	}
 	work, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: parent.Task.ID, BasisVersion: 1})
@@ -99,11 +99,11 @@ func TestAgentSplitGuards(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, owner := range []string{"agent", "nobody"} {
-		if e := split(f.agent, "owner-"+owner, workspace.Create{ParentID: parent.Task.ID, Owner: owner}); !errors.Is(e, fault.ErrInput) {
+		if e := split(f.agent, "owner-"+owner, taskcommand.Create{ParentID: parent.Task.ID, Owner: owner}); !errors.Is(e, fault.ErrInput) {
 			t.Fatal("subtask owner must be an active person", owner, e)
 		}
 	}
-	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "optional", workspace.Create{Title: "side", Goal: "g", Criteria: "c", ParentID: parent.Task.ID})
+	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "optional", taskcommand.Create{Title: "side", Goal: "g", Criteria: "c", ParentID: parent.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -113,13 +113,13 @@ func TestAgentSplitGuards(t *testing.T) {
 	}
 
 	// The owner's own plan change fences the Agent, which re-claims on the new basis.
-	if e = split(f.owner, "owner-split", workspace.Create{ParentID: parent.Task.ID, Owner: "lead", Required: true}); e != nil {
+	if e = split(f.owner, "owner-split", taskcommand.Create{ParentID: parent.Task.ID, Owner: "lead", Required: true}); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = f.results.Submit(f.ctx, f.agent, "stale", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: work.Execution.ID, Body: "x"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("another person's plan change did not fence the execution", e)
 	}
-	if e = split(f.agent, "fenced", workspace.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
+	if e = split(f.agent, "fenced", taskcommand.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("fenced execution split the task", e)
 	}
 
@@ -128,7 +128,7 @@ func TestAgentSplitGuards(t *testing.T) {
 		t.Fatal(e)
 	}
 	other := f.credential(t, "agent", "second")
-	if e = split(other, "other-instance", workspace.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
+	if e = split(other, "other-instance", taskcommand.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("an instance without the execution split the task", e)
 	}
 }

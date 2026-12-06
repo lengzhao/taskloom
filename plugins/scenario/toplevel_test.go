@@ -12,7 +12,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
-	workspace "github.com/lengzhao/taskloom/cap/workspace"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 )
 
 // C25: an Agent creates a top-level task through the same command as a
@@ -21,7 +21,7 @@ import (
 func TestAgentCreatesTopLevelTask(t *testing.T) {
 	f := setup(t, nil)
 	lead := f.human(t, "lead")
-	create := func(key string, in workspace.Create) (string, error) {
+	create := func(key string, in taskcommand.Create) (string, error) {
 		if in.Title == "" {
 			in.Title = "top"
 		}
@@ -29,7 +29,7 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 		return ref.TaskID, e
 	}
 
-	id, e := create("mine", workspace.Create{Goal: "g", Assignee: "agent"})
+	id, e := create("mine", taskcommand.Create{Goal: "g", Assignee: "agent"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -51,7 +51,7 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 	}
 
 	// Owner names another person; review may be asked for.
-	id, e = create("for-lead", workspace.Create{Owner: "lead", Acceptance: flow.AcceptanceManual})
+	id, e = create("for-lead", taskcommand.Create{Owner: "lead", Acceptance: flow.AcceptanceManual})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -61,11 +61,11 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 
 	// Owners are people; Required needs a parent.
 	for _, owner := range []string{"agent", "nobody"} {
-		if _, e = create("owner-"+owner, workspace.Create{Owner: owner}); !errors.Is(e, fault.ErrInput) {
+		if _, e = create("owner-"+owner, taskcommand.Create{Owner: owner}); !errors.Is(e, fault.ErrInput) {
 			t.Fatal("owner must be an active person", owner, e)
 		}
 	}
-	if _, e = create("required", workspace.Create{Required: true}); !errors.Is(e, fault.ErrInput) {
+	if _, e = create("required", taskcommand.Create{Required: true}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("Required without a parent", e)
 	}
 
@@ -75,19 +75,19 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = create("outsider", workspace.Create{ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = create("outsider", taskcommand.Create{ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("Agent filed into a project it does not belong to", e)
 	}
 	if _, e = c.SaveProject(f.ctx, lead, "project-2", catalog.ProjectEdit{ID: project, Name: "p", Owner: "lead", Members: []string{"agent"}, ExpectedVersion: 1}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = create("member", workspace.Create{ProjectID: project}); e != nil {
+	if _, e = create("member", taskcommand.Create{ProjectID: project}); e != nil {
 		t.Fatal("project member Agent could not file", e)
 	}
 
 	// The deployment's assignment policy applies at the top level too.
-	g := setup(t, map[string]any{"workspace": map[string]any{"config": map[string]any{"agentAssign": "none"}}})
-	if _, e = g.tasks.Commands.Create(g.ctx, g.agent, "policy", workspace.Create{Title: "t", Goal: "g", Assignee: "agent"}); !errors.Is(e, az.ErrForbidden) {
+	g := setup(t, map[string]any{"task-commands": map[string]any{"config": map[string]any{"agentAssign": "none"}}})
+	if _, e = g.tasks.Commands.Create(g.ctx, g.agent, "policy", taskcommand.Create{Title: "t", Goal: "g", Assignee: "agent"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("assignment policy ignored at the top level", e)
 	}
 
@@ -100,10 +100,10 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 	if e = f.deactivate(t, "lead"); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.tasks.Commands.Create(f.ctx, helper, "orphan", workspace.Create{Title: "t"}); !errors.Is(e, fault.ErrInput) {
+	if _, e = f.tasks.Commands.Create(f.ctx, helper, "orphan", taskcommand.Create{Title: "t"}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("task created for an inactive owner", e)
 	}
-	if _, e = f.tasks.Commands.Create(f.ctx, helper, "orphan-named", workspace.Create{Title: "t", Owner: "third"}); e != nil {
+	if _, e = f.tasks.Commands.Create(f.ctx, helper, "orphan-named", taskcommand.Create{Title: "t", Owner: "third"}); e != nil {
 		t.Fatal(e)
 	}
 }
@@ -114,7 +114,7 @@ func TestPersonNamesTopLevelOwner(t *testing.T) {
 	f := setup(t, nil)
 	lead := f.human(t, "lead")
 	f.human(t, "third")
-	ref, e := f.tasks.Commands.Create(f.ctx, lead, "for-third", workspace.Create{Title: "t", Goal: "g", Owner: "third"})
+	ref, e := f.tasks.Commands.Create(f.ctx, lead, "for-third", taskcommand.Create{Title: "t", Goal: "g", Owner: "third"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -122,10 +122,10 @@ func TestPersonNamesTopLevelOwner(t *testing.T) {
 	if e != nil || v.Task.Owner != "third" {
 		t.Fatal("named owner, creator still reads", v.Task.Owner, e)
 	}
-	if _, e = f.tasks.Commands.Create(f.ctx, lead, "assign-third", workspace.Create{Title: "t", Goal: "g", Owner: "third", Assignee: "agent"}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.tasks.Commands.Create(f.ctx, lead, "assign-third", taskcommand.Create{Title: "t", Goal: "g", Owner: "third", Assignee: "agent"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("non-owner assigned a new task", e)
 	}
-	if _, e = f.tasks.Commands.Create(f.ctx, f.owner, "admin-assign", workspace.Create{Title: "t", Goal: "g", Owner: "third", Assignee: "agent"}); e != nil {
+	if _, e = f.tasks.Commands.Create(f.ctx, f.owner, "admin-assign", taskcommand.Create{Title: "t", Goal: "g", Owner: "third", Assignee: "agent"}); e != nil {
 		t.Fatal("administrator could not assign", e)
 	}
 }

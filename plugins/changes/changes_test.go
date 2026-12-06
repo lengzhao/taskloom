@@ -8,7 +8,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/plugins/changes"
-	"github.com/lengzhao/taskloom/plugins/security/securitytest"
 )
 
 // flooredEvents pretends events up to floor were pruned.
@@ -23,7 +22,7 @@ func (f flooredEvents) EventFloor(context.Context) (int64, error) { return f.flo
 // (taken from an empty one) is never below the floor.
 func TestChangesBelowFloorRequireResync(t *testing.T) {
 	ctx := context.Background()
-	env := securitytest.New(t)
+	env := newEnv(t)
 	token := env.Admin
 	svc, e := changes.New(struct{}{}, changes.Deps{Transactions: env.Store, Identity: env.Identity, Authorization: env.Authorization, Events: flooredEvents{env.Store, 1}})
 	if e != nil {

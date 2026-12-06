@@ -23,7 +23,6 @@ import (
 	changes "github.com/lengzhao/taskloom/plugins/changes"
 	flow "github.com/lengzhao/taskloom/plugins/flow"
 	"github.com/lengzhao/taskloom/plugins/security"
-	"github.com/lengzhao/taskloom/plugins/security/securitytest"
 	store "github.com/lengzhao/taskloom/plugins/storage/sql"
 	tasks "github.com/lengzhao/taskloom/plugins/task"
 	viewplugin "github.com/lengzhao/taskloom/plugins/taskview"
@@ -95,7 +94,7 @@ func fixture(t *testing.T) (readBack, *security.Service, string) {
 }
 func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store.Store) {
 	t.Helper()
-	env := securitytest.New(t)
+	env := newEnv(t)
 	s, id, az := env.Store, env.Identity, env.Authorization
 	f, e := flow.New(flow.Config{}, flow.Deps{Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
 	if e != nil {

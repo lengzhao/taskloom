@@ -6,7 +6,6 @@ import (
 	"github.com/lengzhao/taskloom/plugins/changes"
 	"github.com/lengzhao/taskloom/plugins/directory"
 	"github.com/lengzhao/taskloom/plugins/security"
-	"github.com/lengzhao/taskloom/plugins/security/securitytest"
 	store "github.com/lengzhao/taskloom/plugins/storage/sql"
 )
 
@@ -29,7 +28,7 @@ func fixture(t *testing.T) (readers, *security.Service, string) {
 
 func fixtureWithStore(t *testing.T) (readers, *security.Service, string, *store.Store) {
 	t.Helper()
-	env := securitytest.New(t)
+	env := newEnv(t)
 	dir, e := directory.New(struct{}{}, directory.Deps{Transactions: env.Store, Identity: env.Identity, Authorization: env.Authorization, Members: env.Store})
 	if e != nil {
 		t.Fatal(e)

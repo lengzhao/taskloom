@@ -13,11 +13,10 @@ import (
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"github.com/lengzhao/taskloom/plugins/directory"
 	"github.com/lengzhao/taskloom/plugins/security"
-	"github.com/lengzhao/taskloom/plugins/security/securitytest"
 )
 
 func TestPeopleListsActiveMembersToActiveMembers(t *testing.T) {
-	env := securitytest.New(t)
+	env := newEnv(t)
 	sec, admin, db := env.Security, env.Admin, env.Store
 	s, e := directory.New(struct{}{}, directory.Deps{Transactions: db, Identity: env.Identity, Authorization: env.Authorization, Members: db})
 	if e != nil {
@@ -25,7 +24,7 @@ func TestPeopleListsActiveMembersToActiveMembers(t *testing.T) {
 	}
 	ctx := context.Background()
 	for _, name := range []string{"owner", "guest"} {
-		if e := sec.CreateUser(ctx, admin, "create-"+name, capsecurity.UserInput{Tenant: "t", Username: name, Password: securitytest.Password}); e != nil {
+		if e := sec.CreateUser(ctx, admin, "create-"+name, capsecurity.UserInput{Tenant: "t", Username: name, Password: testPassword}); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -34,7 +33,7 @@ func TestPeopleListsActiveMembersToActiveMembers(t *testing.T) {
 	}
 	issue := func(id string) string {
 		t.Helper()
-		v, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: id, Password: securitytest.Password})
+		v, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: id, Password: testPassword})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -109,10 +108,10 @@ func TestPeopleListsActiveMembersToActiveMembers(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
-	if e := sec.Recover(ctx, security.AdminInput{Tenant: "other", Subject: "foreign", Operator: "test", Reason: "isolation test", Password: securitytest.Password}); e != nil {
+	if e := sec.Recover(ctx, security.AdminInput{Tenant: "other", Subject: "foreign", Operator: "test", Reason: "isolation test", Password: testPassword}); e != nil {
 		t.Fatal(e)
 	}
-	foreign, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "other", Username: "foreign", Password: securitytest.Password})
+	foreign, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "other", Username: "foreign", Password: testPassword})
 	if e != nil {
 		t.Fatal(e)
 	}

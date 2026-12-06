@@ -7,10 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/lengzhao/taskloom/cap/catalog"
-	capcommand "github.com/lengzhao/taskloom/cap/command"
 	"slices"
 	"strings"
+
+	"github.com/lengzhao/taskloom/cap/catalog"
+	capcommand "github.com/lengzhao/taskloom/cap/command"
 
 	"github.com/lengzhao/pluginkit"
 	az "github.com/lengzhao/taskloom/cap/authorization"

@@ -1,7 +1,4 @@
-// Package securitytest builds, for tests, a tenant "t" on a temporary SQLite
-// store with administrator "u", wired to the real identity, access, command
-// lifecycle and security modules.
-package securitytest
+package task_test
 
 import (
 	"context"
@@ -16,10 +13,12 @@ import (
 	"github.com/lengzhao/taskloom/runtime/command"
 )
 
-// Password is the administrator's and, by convention, test users' password.
-const Password = "AdminPassword123!"
+// testPassword is the administrator's password.
+const testPassword = "AdminPassword123!"
 
-type Env struct {
+// env is tenant "t" on a temporary SQLite store with administrator "u",
+// wired to the real identity, access, command lifecycle and security modules.
+type env struct {
 	Store         *store.Store
 	Identity      *local.Service
 	Authorization *access.Service
@@ -29,8 +28,8 @@ type Env struct {
 	Admin string
 }
 
-// New opens the store (closed when the test ends) and bootstraps the tenant.
-func New(t testing.TB) Env {
+// newEnv opens the store (closed when the test ends) and bootstraps the tenant.
+func newEnv(t testing.TB) env {
 	t.Helper()
 	ctx := context.Background()
 	s, e := store.New(store.Config{DSN: filepath.Join(t.TempDir(), "db")})
@@ -54,12 +53,12 @@ func New(t testing.TB) Env {
 		t.Fatal(e)
 	}
 	sec := security.New(security.Deps{Passwords: s, Commands: r, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s})
-	if e = sec.Bootstrap(ctx, security.AdminInput{Tenant: "t", Subject: "u", Operator: "test", Reason: "test", Password: Password}); e != nil {
+	if e = sec.Bootstrap(ctx, security.AdminInput{Tenant: "t", Subject: "u", Operator: "test", Reason: "test", Password: testPassword}); e != nil {
 		t.Fatal(e)
 	}
-	issued, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "u", Password: Password})
+	issued, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "u", Password: testPassword})
 	if e != nil {
 		t.Fatal(e)
 	}
-	return Env{Store: s, Identity: id, Authorization: az, Commands: r, Security: sec, Admin: issued.Secret}
+	return env{Store: s, Identity: id, Authorization: az, Commands: r, Security: sec, Admin: issued.Secret}
 }

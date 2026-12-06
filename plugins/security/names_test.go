@@ -1,4 +1,4 @@
-package task_test
+package security_test
 
 import (
 	"context"

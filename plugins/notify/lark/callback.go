@@ -158,7 +158,7 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 		if err != nil {
 			return n.failed(v, err)
 		}
-		if !w.waiting || !w.same(d) {
+		if !w.waiting() || !w.same(d) {
 			return "warning", toastChanged
 		}
 	}

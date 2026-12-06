@@ -176,7 +176,8 @@ function renderTitle({ d, w }) {
 function renderNextBar(container, view, { compact = false, onDone } = {}) {
   const ctx = makeContext(view, onDone);
   const { d, w, active, claim, round } = ctx;
-  const mine = inboxMap.get(d.Task.ID);
+  // The view itself says whether the next step is the viewer's, judged as for a list row.
+  const mine = w.ForMe ? w.NextActor : '';
   const panel = h('div', 'next' + (mine ? ' mine' : ''));
   let title;
   if (w.Position.Status === 'completed') title = w.Position.Acceptance === 'none' ? '已完成：结果已提交（免验收），需要返工请新建任务' : '已完成：结果与验收已满足，需要返工请新建任务';
@@ -188,7 +189,7 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
   }
   // Approval is recorded but completion still waits on open questions; say both.
   else if (w.Review?.Outcome === 'approved' && w.Questions?.length) title = '已通过，等待问题回答后完成';
-  else if (w.NextActor) title = mine && w.NextActor === mine ? '下一步：' + MINE_LABEL[mine] : '下一步等待：' + ACTOR_LABEL[w.NextActor];
+  else if (w.NextActor) title = mine ? '下一步：' + MINE_LABEL[mine] : '下一步等待：' + ACTOR_LABEL[w.NextActor];
   else title = '暂无需要处理的事项';
   const head = h('div', 'next-head', el('strong', title));
   const actions = h('div', 'actions');

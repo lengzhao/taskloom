@@ -35,7 +35,12 @@ type ExternalLogin interface {
 // provisioned. The tenant is always the database's only one.
 type ExternalLoginInput struct{ Subject, Name string }
 
-type Issued struct{ ID, Secret string }
+// Issued is a newly issued credential. ExpiresAt is when the credential
+// stops being accepted; a browser session cookie lasts exactly as long.
+type Issued struct {
+	ID, Secret string
+	ExpiresAt  time.Time
+}
 type IssueInput struct {
 	Tenant, Subject string
 	ExpiresAt       time.Time

@@ -82,7 +82,7 @@ func (m *Module) session(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		httpx.SetSession(w, r, "", -1)
+		httpx.ClearSession(w, r)
 		httpx.Write(w, map[string]bool{"ok": true})
 		return
 	}
@@ -104,7 +104,6 @@ func (m *Module) session(w http.ResponseWriter, r *http.Request) {
 		httpx.Reject(w, 401, "login_failed", "用户名或密码错误，或账户已停用")
 		return
 	}
-	// The cookie lifetime is only a hint; the credential's own expiry decides.
-	httpx.SetSession(w, r, issued.Secret, int(time.Hour/time.Second))
+	httpx.SetSession(w, r, issued.Secret, issued.ExpiresAt)
 	httpx.Write(w, map[string]bool{"ok": true})
 }

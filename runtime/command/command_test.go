@@ -45,7 +45,7 @@ func fixture(t *testing.T) (*store.Store, *command.Runner, *security.Service, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := security.New(security.Deps{Passwords: s, Commands: runner, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s})
+	svc, _ := security.New(security.Config{}, security.Deps{Passwords: s, Commands: runner, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s})
 	if err := svc.Bootstrap(context.Background(), security.AdminInput{Tenant: "t", Subject: "admin", Operator: "test-operator", Reason: "initial setup", Password: "AdminPassword123!"}); err != nil {
 		t.Fatal(err)
 	}

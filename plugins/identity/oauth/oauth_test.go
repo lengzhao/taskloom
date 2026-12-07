@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lengzhao/taskloom/cap/identity"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
@@ -29,7 +30,7 @@ func (s *stubLogins) ExternalLogin(_ context.Context, in capsecurity.ExternalLog
 	if s.err != nil {
 		return capsecurity.Issued{}, s.err
 	}
-	return capsecurity.Issued{ID: "c", Secret: "s"}, nil
+	return capsecurity.Issued{ID: "c", Secret: "s", ExpiresAt: time.Now().Add(30 * 24 * time.Hour)}, nil
 }
 
 // fakeProvider is an OAuth server whose token and userinfo answers a test sets.
@@ -182,7 +183,8 @@ func TestCallbackSuccess(t *testing.T) {
 		t.Fatalf("logins = %+v", logins.calls)
 	}
 	session := cookie(w, httpx.SessionCookie)
-	if session == nil || session.Value != "s" || !session.HttpOnly || session.SameSite != http.SameSiteStrictMode || session.Path != "/" {
+	if session == nil || session.Value != "s" || !session.HttpOnly || session.SameSite != http.SameSiteStrictMode || session.Path != "/" ||
+		session.MaxAge < 30*24*3600-60 || session.MaxAge > 30*24*3600 {
 		t.Fatalf("session = %+v", session)
 	}
 	if cleared := cookie(w, stateCookie); cleared == nil || cleared.MaxAge >= 0 {

@@ -4,7 +4,7 @@
 
 ## 通用约定
 
-- **认证**：浏览器用用户名和密码登录，或用部署配置的外部登录来源登录（见[外部登录](architecture.md#外部登录)）；两种登录都签发一小时凭据，直接放在 HttpOnly、SameSite=Strict Cookie 中，有效与否只由凭据存储判断，进程重启或多实例不影响会话；非浏览器用 `Authorization: Bearer <凭据>`，这类凭据不能换成浏览器会话。
+- **认证**：浏览器用用户名和密码登录，或用部署配置的外部登录来源登录（见[外部登录](architecture.md#外部登录)）；两种登录都签发会话凭据，时长由 `security.config.sessionLifetime` 决定（默认 `720h` 即 30 天，范围 1m–8640h，信任用户设备、避免频繁登录），直接放在 HttpOnly、SameSite=Strict Cookie 中，Cookie 有效期与凭据过期时间一致；有效与否只由凭据存储判断，登出、改密或管理员撤销立即失效，进程重启或多实例不影响会话；非浏览器用 `Authorization: Bearer <凭据>`，这类凭据不能换成浏览器会话。
 - **浏览器写入**：HTTP 传输层对所有路由统一要求：带 Origin 时必须等于 `http.config.origin`；无 Authorization 的非 GET 请求必须带 `X-Taskloom-Request: 1`。origin 只有回环主机（localhost、127.0.0.1、::1）可用 http，其余须 https；会话 Cookie 除回环主机外都是 Secure。多租户库须设置 `workspace-api.config.loginTenant`。
 - **写入**：都需 `Idempotency-Key`（缺少时 400 `idempotency_key_required`）；同键同载荷返回原结果，不同载荷 409 `idempotency_key_reused`。回执只存命令固定的引用与一次性返回值（如新建 ID、凭据编号），不存可推导的事实，见[命令生命周期](architecture.md#命令生命周期)。租户和作者来自认证主体，请求体不能指定。
 - **载荷**：JSON 使用导出字段名，路径绑定 ID，未知字段拒绝。正文上限 64KiB，业务文本上限 20000 字节。文件上传例外，见[文件](#文件)。响应不含租户（由认证决定）与任务创建序号。

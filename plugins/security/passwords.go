@@ -187,7 +187,7 @@ func (s *Service) Login(ctx context.Context, in api.LoginInput) (api.Issued, err
 	return issued, e
 }
 
-// startSession issues a one-hour session to an active person and audits the
+// startSession issues a session of the configured lifetime to an active person and audits the
 // login. Password and external logins differ only in how they verify.
 func (s *Service) startSession(tx context.Context, p identity.Principal) (api.Issued, error) {
 	if p.Kind != "human" {
@@ -197,7 +197,7 @@ func (s *Service) startSession(tx context.Context, p identity.Principal) (api.Is
 	if e != nil || !m.Active || (m.Role != "admin" && m.Role != "member") {
 		return api.Issued{}, identity.ErrUnauthenticated
 	}
-	c, v, e := credential(p, time.Now().Add(time.Hour))
+	c, v, e := credential(p, time.Now().Add(s.session))
 	if e != nil {
 		return api.Issued{}, e
 	}

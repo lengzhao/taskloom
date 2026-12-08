@@ -65,9 +65,10 @@ type files interface {
 	capfile.Queries
 }
 
-// Deps has eight fields, one per Agent-facing capability. Like api/work it
+// Deps has nine fields, one per Agent-facing capability. Like api/work it
 // only translates a protocol; splitting it would scatter one tool table across
-// adapters without separating any rule.
+// adapters without separating any rule. Skills is optional: the skill module
+// group is an overlay, and without it the skill tools are not offered.
 type Deps struct {
 	Comments   commenter        `json:"comments"`
 	Views      taskview.Queries `json:"views"`
@@ -80,6 +81,8 @@ type Deps struct {
 	Files files `json:"files"`
 	// Tags is the vocabulary read to name tags and resolve them to IDs.
 	Tags tagReader `json:"tags"`
+	// Skills finds approved skills, reads their files and signs download links.
+	Skills skillShelf `json:"skills,omitempty"`
 }
 type Module struct{ d Deps }
 
@@ -171,7 +174,21 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 		session = newSession()
 		w.Header().Set("Mcp-Session-Id", session)
 	}
-	writeRPC(w, m.handle(r.Context(), call{token: token, session: session, request: msg.ID}, msg))
+	writeRPC(w, m.handle(r.Context(), call{token: token, session: session, request: msg.ID, baseURL: baseURL(r)}, msg))
+}
+
+// instructions and tools add the skill part only when skills are wired.
+func (m *Module) instructions() string {
+	if m.d.Skills == nil {
+		return instructions
+	}
+	return instructions + skillInstructions
+}
+func (m *Module) tools() []tool {
+	if m.d.Skills == nil {
+		return toolList()
+	}
+	return append(toolList(), skillTools()...)
 }
 
 func writeRPC(w http.ResponseWriter, resp rpcResponse) {
@@ -203,12 +220,12 @@ func (m *Module) handle(ctx context.Context, c call, msg rpcMessage) rpcResponse
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "taskloom", "version": serverVersion},
-			"instructions":    instructions,
+			"instructions":    m.instructions(),
 		})
 	case "ping":
 		return reply(map[string]any{})
 	case "tools/list":
-		return reply(map[string]any{"tools": toolList()})
+		return reply(map[string]any{"tools": m.tools()})
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`

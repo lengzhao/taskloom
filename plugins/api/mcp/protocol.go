@@ -123,14 +123,14 @@ func (m *Module) serveModern(w http.ResponseWriter, r *http.Request, msg rpcMess
 	var response rpcResponse
 	switch msg.Method {
 	case "server/discover":
-		response = rpcResponse{JSONRPC: "2.0", ID: msg.ID, Result: map[string]any{"supportedVersions": supportedVersions(), "capabilities": map[string]any{"tools": map[string]any{}}, "instructions": instructions}}
+		response = rpcResponse{JSONRPC: "2.0", ID: msg.ID, Result: map[string]any{"supportedVersions": supportedVersions(), "capabilities": map[string]any{"tools": map[string]any{}}, "instructions": m.instructions()}}
 	case "tools/list", "tools/call":
 		// The shared command adapter retains authorization and idempotency.
 		operationKey := r.Header.Get("Idempotency-Key")
 		if operationKey == "" {
 			operationKey = newSession()
 		}
-		response = m.handle(r.Context(), call{token: token, operationKey: operationKey, request: msg.ID}, msg)
+		response = m.handle(r.Context(), call{token: token, operationKey: operationKey, request: msg.ID, baseURL: baseURL(r)}, msg)
 	default:
 		writeProtocolError(w, msg.ID, http.StatusNotFound, &rpcError{Code: -32601, Message: "method not found: " + msg.Method})
 		return

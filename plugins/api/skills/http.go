@@ -39,6 +39,8 @@ type Deps struct {
 	Commands api.Commands       `json:"commands"`
 	Reviews  api.ReviewCommands `json:"reviews"`
 	Queries  api.Queries        `json:"queries"`
+	// Links redeems signed download grants on the artifact route.
+	Links api.Links `json:"links"`
 }
 type Module struct {
 	timeout time.Duration
@@ -51,7 +53,7 @@ func init() {
 		if err := c.Validate(); err != nil {
 			return nil, err
 		}
-		if d.Commands == nil || d.Reviews == nil || d.Queries == nil {
+		if d.Commands == nil || d.Reviews == nil || d.Queries == nil || d.Links == nil {
 			return nil, fault.ErrInput
 		}
 		t, _ := time.ParseDuration(c.TransferTimeout)
@@ -145,9 +147,19 @@ func (m *Module) release(w http.ResponseWriter, r *http.Request) {
 }
 
 // artifact serves the exact published archive as an attachment; the host
-// verifies X-Content-SHA256 before materializing it.
+// verifies X-Content-SHA256 before materializing it. A request carrying a
+// signed grant (t, s, e, sig) needs no credential: the grant is checked instead.
 func (m *Module) artifact(w http.ResponseWriter, r *http.Request) {
-	rel, body, err := m.d.Queries.Open(r.Context(), httpx.Credential(r), r.PathValue("ref"))
+	var rel api.Release
+	var body io.ReadCloser
+	g, signed, err := api.ParseGrant(r.PathValue("ref"), r.URL.Query())
+	switch {
+	case err != nil:
+	case signed:
+		rel, body, err = m.d.Links.OpenGranted(r.Context(), g)
+	default:
+		rel, body, err = m.d.Queries.Open(r.Context(), httpx.Credential(r), r.PathValue("ref"))
+	}
 	if err != nil {
 		httpx.Fail(w, err)
 		return

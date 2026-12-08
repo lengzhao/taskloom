@@ -29,3 +29,14 @@ func TestAppMentionsExternalLogin(t *testing.T) {
 		}
 	}
 }
+
+// The Skill page uploads a zip: preflight first, show its diagnostics, then
+// publish, and optionally share the new skill with the space.
+func TestAppUploadsSkill(t *testing.T) {
+	s := string(page)
+	for _, want := range []string{"上传 Skill", "/skills/capabilities/publication-preflight", "'Content-Type': 'application/zip'", "Diagnostics", "Visibility: 'tenant'"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+}

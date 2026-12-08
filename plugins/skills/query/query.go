@@ -41,6 +41,10 @@ type Config struct {
 	LexicalBonus float64 `json:"lexicalBonus"`
 	// EmbedTimeout bounds one query embedding.
 	EmbedTimeout string `json:"embedTimeout"`
+	// RequireReview, true by default, makes a release wait for an
+	// administrator's approval. When false a release with no review counts as
+	// approved, as if approved on publication; a later rejection still wins.
+	RequireReview *bool `json:"requireReview"`
 	// LinkTTL is how long a download grant stays valid.
 	LinkTTL string `json:"linkTTL"`
 	// LinkSecretEnv names the environment variable holding the grant signing
@@ -64,6 +68,10 @@ func (c *Config) SetDefaults() {
 	}
 	if c.EmbedTimeout == "" {
 		c.EmbedTimeout = "5s"
+	}
+	if c.RequireReview == nil {
+		on := true
+		c.RequireReview = &on
 	}
 	if c.LinkTTL == "" {
 		c.LinkTTL = "1h"
@@ -207,7 +215,7 @@ func (m *Module) Search(ctx context.Context, token string, q skills.Query) (skil
 			} else if !errors.Is(e, fault.ErrNotFound) {
 				return e
 			}
-			t := skilldelivery.Trust(latest)
+			t := skilldelivery.Trust(m.effective(latest))
 			if q.Trust != "" && t != q.Trust {
 				continue
 			}
@@ -395,7 +403,7 @@ func (m *Module) Decide(ctx context.Context, token, ref string, host skills.Host
 	if err != nil {
 		return skills.Decision{}, err
 	}
-	return skilldelivery.Decide(r, latest, host), nil
+	return skilldelivery.Decide(r, m.effective(latest), host), nil
 }
 
 func (m *Module) visibleRelease(tx context.Context, token, ref string) (skills.ReleaseInfo, error) {
@@ -436,7 +444,7 @@ func (m *Module) info(tx context.Context, tenant, ref string) (skills.ReleaseInf
 	} else if !errors.Is(err, fault.ErrNotFound) {
 		return skills.ReleaseInfo{}, err
 	}
-	return skills.ReleaseInfo{Release: rel, Trust: skilldelivery.Trust(latest)}, nil
+	return skills.ReleaseInfo{Release: rel, Trust: skilldelivery.Trust(m.effective(latest))}, nil
 }
 
 // Grant signs a download grant for an approved release the caller may see.
@@ -499,6 +507,15 @@ func (m *Module) OpenGranted(ctx context.Context, g skills.Grant) (skills.Releas
 		return skills.Release{}, nil, err
 	}
 	return info.Release, body, nil
+}
+
+// effective is the review trust derives from: with review not required, a
+// release nobody reviewed counts as approved on publication.
+func (m *Module) effective(latest *skills.Review) *skills.Review {
+	if latest == nil && !*m.c.RequireReview {
+		return &skills.Review{Verdict: skills.Approved}
+	}
+	return latest
 }
 
 // sign is HMAC-SHA256 over every grant field but the signature. Fields are

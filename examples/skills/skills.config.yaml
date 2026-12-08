@@ -55,6 +55,9 @@ skill-query:
     # Signed download links: lifetime, and the environment variable holding
     # the signing key (at least 32 bytes). Without the variable each process
     # signs with a random key, so links end at restart; replicas must share it.
+    # Review gate: true (default) waits for an administrator's approval;
+    # false treats a release nobody reviewed as approved on publication.
+    # requireReview: true
     # linkTTL: 1h
     # linkSecretEnv: TASKLOOM_SKILL_LINK_SECRET
   deps:

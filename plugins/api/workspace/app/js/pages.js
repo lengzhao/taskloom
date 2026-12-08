@@ -193,7 +193,7 @@ function renderTagAdmin() {
 // ---------- Skills ----------
 // The entry appears only when the deployment mounts the skill module group.
 // Everyone browses what they may see; human administrators also review the
-// current release (they cannot review a release they published).
+// current release, their own included.
 const TRUST_LABEL = { approved: '已通过审核', rejected: '已拒绝', unreviewed: '待审核' };
 let skillTrust = '', skillSearch = '';
 async function probeSkills() {
@@ -221,7 +221,7 @@ async function renderSkills(root, r) {
         el('p', '拥有者 ' + who(c.Owner) + ' · 发布者 ' + who(c.Release.Publisher) + ' · ' + (c.Visibility === 'tenant' ? '空间内可见' : '仅拥有者与协作者可见') + ' · ' + time(c.Release.CreatedAt), 'small'));
       const actions = h('div', 'actions');
       const dl = el('a', '下载 zip'); dl.href = prefix + '/skills/releases/' + encodeURIComponent(c.Release.Ref) + '/artifact'; actions.append(dl);
-      if (viewer.CanAdmin && viewer.Kind !== 'agent' && c.Release.Publisher !== viewer.Subject) {
+      if (viewer.CanAdmin && viewer.Kind !== 'agent') {
         const verdict = v => async () => {
           const reason = await promptDialog({ title: v === 'approved' ? '通过审核' : '拒绝审核', label: v === 'approved' ? '审核意见（可选）' : '拒绝理由（必填）', required: v === 'rejected' });
           if (reason === null) return;

@@ -319,8 +319,9 @@ func ParseGrant(ref string, q url.Values) (g Grant, ok bool, err error) {
 }
 
 // Links issue and redeem grants. Only an approved release of an active
-// capability gets one, and redeeming rechecks both, so a later rejection or
-// archive stops an outstanding link.
+// capability gets one (with review not required, an unreviewed release counts
+// as approved), and redeeming rechecks both, so a later rejection or archive
+// stops an outstanding link.
 type Links interface {
 	// Grant signs a download grant for a release the caller may see; a
 	// release that is not approved is fault.ErrNotFound, like an invisible one.

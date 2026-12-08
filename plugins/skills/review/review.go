@@ -1,6 +1,7 @@
-// Package review appends independent trust reviews of exact skill releases.
-// A review only feeds the delivery decision; it never changes visibility or
-// content, and a publisher never reviews its own release.
+// Package review appends trust reviews of exact skill releases by human
+// administrators, including releases they published themselves. A review only
+// feeds the delivery decision and the review gate; it never changes
+// visibility or content.
 package review
 
 import (
@@ -54,15 +55,11 @@ func (m *Module) Review(ctx context.Context, token, key, ref, verdict, reason st
 	// The receipt holds the review this key wrote, so a replay returns it and
 	// never a later review by someone else.
 	out, err := command.Run(ctx, m.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "skill.review", Resource: caller.Tenant, Authorize: az.InTenant(m.d.Authorization, az.OpTenantAdmin)}, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
-		r, e := m.d.Reviews.GetSkillRelease(tx, p.Tenant, ref)
-		if e != nil {
+		if _, e := m.d.Reviews.GetSkillRelease(tx, p.Tenant, ref); e != nil {
 			return nil, e
 		}
-		if r.Publisher == p.ID {
-			return nil, az.ErrForbidden // independence: never one's own release
-		}
 		v := skills.Review{Tenant: p.Tenant, Ref: ref, Verdict: verdict, Reason: reason, Reviewer: p.ID, CreatedAt: time.Now().UTC()}
-		if e = m.d.Reviews.AppendSkillReview(tx, v); e != nil {
+		if e := m.d.Reviews.AppendSkillReview(tx, v); e != nil {
 			return nil, e
 		}
 		return json.Marshal(v)

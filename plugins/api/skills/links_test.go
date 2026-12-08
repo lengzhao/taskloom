@@ -141,3 +141,47 @@ func TestSkillShelfOverMCP(t *testing.T) {
 		t.Fatal("archived link", code)
 	}
 }
+
+// With review not required, publishing counts as approval: the release is
+// listed, readable and downloadable at once, and a later rejection still wins.
+func TestReviewNotRequiredApprovesOnPublish(t *testing.T) {
+	f := setup(t, func(o map[string]any) {
+		q := o["skill-query"].(map[string]any)
+		cfg, _ := q["config"].(map[string]any)
+		if cfg == nil {
+			cfg = map[string]any{}
+		}
+		cfg["requireReview"] = false
+		q["config"] = cfg
+	})
+	code, rel, body := f.publish(f.agent, "p1", skill(t, "auto-ok", "1.0.0", "Published without review."))
+	if code != 200 {
+		t.Fatal("publish", code, string(body))
+	}
+	var info release
+	if code := f.json("GET", "/releases/"+rel.Ref, f.agent, "", nil, &info); code != 200 || info.Trust != "approved" {
+		t.Fatal("trust on publish", code, info)
+	}
+	if code, p := f.search(f.agent, "trust=approved"); code != 200 || p.Total != 1 {
+		t.Fatal("approved filter", code, p)
+	}
+	var s shelf
+	if bad, text := f.tool(f.agent, "find_skills", nil, &s); bad || len(s.Skills) != 1 {
+		t.Fatal("find", text)
+	}
+	if code, _ := get(t, s.BaseURL+s.Skills[0].URL); code != 200 {
+		t.Fatal("download", code)
+	}
+	if bad, text := f.tool(f.agent, "read_skill_file", map[string]any{"name": "auto-ok"}, nil); bad {
+		t.Fatal("read", text)
+	}
+	if code := f.json("POST", "/admin/releases/"+rel.Ref+"/reviews", f.owner, "r1", map[string]string{"Verdict": "rejected", "Reason": "no"}, nil); code != 200 {
+		t.Fatal("reject", code)
+	}
+	if code, _ := get(t, s.BaseURL+s.Skills[0].URL); code != 404 {
+		t.Fatal("rejected link", code)
+	}
+	if bad, text := f.tool(f.agent, "find_skills", nil, &s); bad || len(s.Skills) != 0 {
+		t.Fatal("rejected listed", text)
+	}
+}

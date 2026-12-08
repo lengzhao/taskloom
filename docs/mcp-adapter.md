@@ -44,8 +44,8 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 
 | 工具 | 对应能力 | 说明 |
 | --- | --- | --- |
-| find_skills | skills.Queries.Search（只取 approved，每页 50）+ skills.Links.Grant | 返回 `base_url`（按本次请求到达的地址推导：scheme 取 TLS 或 `X-Forwarded-Proto`，加 Host 与 API 前缀）、`expires_at` 与 `skills`：每项 name、version、description、sha256、size、url（签名路径，拼在 base_url 之后），规则见[签名下载](skills.md#签名下载)。query 为空按名字浏览，一个字用 name，否则用 bm25（部署未启用时用 lexical）；next_cursor/cursor 翻页。可见性照常：私有 skill 只列给拥有者与协作者 |
-| read_skill_file | skills.Queries.Resolve + Open | 按名字读当前版本（须已 approved）包内的一个文本文件，path 默认 `SKILL.md` 并列出包内文件（最多 200 个）；path 只接受包内相对路径；超过 512KB 或非 UTF-8 只返回元数据，提示改用下载地址。供没有 shell 或网络的 Agent 使用 |
+| find_skills | skills.Queries.Search（只取 approved，关闭审核时未审核即视为 approved，每页 50）+ skills.Links.Grant | 返回 `base_url`（按本次请求到达的地址推导：scheme 取 TLS 或 `X-Forwarded-Proto`，加 Host 与 API 前缀）、`expires_at` 与 `skills`：每项 name、version、description、sha256、size、url（签名路径，拼在 base_url 之后），规则见[签名下载](skills.md#签名下载)。query 为空按名字浏览，一个字用 name，否则用 bm25（部署未启用时用 lexical）；next_cursor/cursor 翻页。可见性照常：私有 skill 只列给拥有者与协作者 |
+| read_skill_file | skills.Queries.Resolve + Open | 按名字读当前版本（须为 approved）包内的一个文本文件，path 默认 `SKILL.md` 并列出包内文件（最多 200 个）；path 只接受包内相对路径；超过 512KB 或非 UTF-8 只返回元数据，提示改用下载地址。供没有 shell 或网络的 Agent 使用 |
 
 首次分配、验收、取消与重开不对模型开放：插件以局部窄接口注入，只拿到上表能力，这些都属于人；Agent 只能改派自己处理或自己派出的任务。
 

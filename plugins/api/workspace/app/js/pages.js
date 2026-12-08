@@ -205,7 +205,7 @@ async function renderSkills(root, r) {
   for (const [v, t] of [['', '全部审核状态'], ['unreviewed', '待审核'], ['approved', '已通过审核'], ['rejected', '已拒绝']]) { const o = el('option', t); o.value = v; trust.append(o) }
   trust.value = skillTrust;
   const box = h('div', null);
-  root.append(pageHead('Skill'), h('div', 'toolbar', q, trust), box);
+  root.append(pageHead('Skill', button('上传 Skill', () => uploadSkill(loadSkills), 'primary')), h('div', 'toolbar', q, trust), box);
   q.oninput = () => { skillSearch = q.value; paintSkills() };
   trust.onchange = handle(async () => { skillTrust = trust.value; await loadSkills() });
   let items = [];
@@ -249,6 +249,79 @@ async function renderSkills(root, r) {
     paintSkills();
   };
   await loadSkills();
+}
+// skillZip posts one archive's raw bytes. A rejected archive answers 400 with
+// Diagnostics instead of Code/Message, so it is read here rather than in answer().
+// The same file keeps its Idempotency-Key until a definite answer, like upload().
+async function skillZip(path, file) {
+  const fingerprint = 'skill ' + path + ' ' + file.name + ' ' + file.size + ' ' + file.lastModified;
+  const requestKey = retryKeys.get(fingerprint) || crypto.randomUUID();
+  retryKeys.set(fingerprint, requestKey);
+  const r = await fetch(prefix + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip', 'X-Taskloom-Request': '1', 'Idempotency-Key': requestKey },
+    body: file,
+  });
+  if (r.status === 400) {
+    let p = null;
+    try { p = JSON.parse(await r.clone().text()) } catch {}
+    if (Array.isArray(p?.Diagnostics)) { retryKeys.delete(fingerprint); return { Publishable: false, Diagnostics: p.Diagnostics } }
+  }
+  return answer(r, fingerprint);
+}
+// uploadSkill picks a zip, shows the server's preflight report (name, version,
+// blocking findings and hints), then publishes. A first release creates a
+// private skill; the share box makes it visible to the space's members and Agents.
+function uploadSkill(reload) {
+  const picker = el('input'); picker.type = 'file'; picker.accept = '.zip,application/zip';
+  const report = h('div', 'skill-report');
+  const share = el('input'); share.type = 'checkbox'; share.checked = true;
+  const shareLabel = el('label', '发布后设为空间内可见（成员与 Agent 可检索和使用）', 'check'); shareLabel.prepend(share);
+  const cancel = el('button', '取消'); cancel.type = 'button';
+  const publish = el('button', '发布', 'primary'); publish.type = 'button'; publish.disabled = true;
+  const dlg = openDialog('上传 Skill', h('div', null,
+    el('p', 'zip 内只有一个根目录，目录名等于 SKILL.md 的 name，frontmatter 带 metadata.version（semver）；同名 Skill 须发更高版本。发布后由管理员审核。', 'muted small'),
+    field('Skill 压缩包（.zip）', picker), report, shareLabel, h('div', 'actions', cancel, publish)));
+  dlg.node.classList.add('wide');
+  cancel.onclick = () => dlg.close();
+  let file = null, checking = false;
+  const fail = x => report.replaceChildren(el('p', x.status === 413 ? '压缩包超过大小上限' : x.message, 'form-error'));
+  const paint = rep => {
+    report.replaceChildren();
+    if (rep.Name) report.append(el('p', rep.Name + ' · v' + rep.Version + ' · ' + Math.max(1, Math.ceil((rep.Size || 0) / 1024)) + ' KB', 'small'));
+    const diags = rep.Diagnostics || [];
+    const blocking = diags.filter(d => d.Blocking), hints = diags.filter(d => !d.Blocking);
+    report.append(el('p', rep.Publishable ? (hints.length ? '可以发布，另有 ' + hints.length + ' 条提示：' : '检查通过，可以发布。') : '不能发布，请先修复以下问题：', rep.Publishable ? 'small' : 'form-error'));
+    if (diags.length) {
+      const ul = h('ul', 'small');
+      for (const d of [...blocking, ...hints]) ul.append(el('li', (d.Blocking ? '必须修复：' : '提示：') + (d.Message || d.Code) + (d.Message && d.Code ? '（' + d.Code + '）' : '')));
+      report.append(ul);
+    }
+    publish.disabled = !rep.Publishable;
+  };
+  picker.onchange = async () => {
+    file = picker.files[0] || null; publish.disabled = true; report.replaceChildren();
+    if (!file) return;
+    checking = true;
+    report.append(el('p', '正在检查…', 'muted small'));
+    try { paint(await skillZip('/skills/capabilities/publication-preflight', file)) } catch (x) { fail(x) } finally { checking = false }
+  };
+  publish.onclick = async () => {
+    if (!file || checking) return;
+    publish.disabled = true;
+    try {
+      const rel = await skillZip('/skills/capabilities', file);
+      if (rel.Diagnostics) { paint(rel); return }
+      let note = rel.Name + ' v' + rel.Version + ' 已发布，等待管理员审核';
+      if (share.checked) {
+        try { await api('/skills/capabilities/' + encodeURIComponent(rel.CapabilityID), 'PATCH', { Visibility: 'tenant' }) }
+        catch (x) { note += '；未能设为空间内可见：' + x.message }
+      }
+      dlg.close();
+      await reload();
+      notice(note);
+    } catch (x) { publish.disabled = false; fail(x) }
+  };
 }
 route('skills', async r => {
   selected = '';

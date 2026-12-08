@@ -138,7 +138,7 @@
 | PUT /capabilities/{id}/collaborators | `{Subjects}` 整体替换（最多 50） |
 | POST /capabilities/{id}/archive、/restore | 归档与恢复，不删除历史 |
 | GET /releases/{ref} | 确切版本与 trust；旧版本可读 |
-| GET /releases/{ref}/artifact | 原样 zip，附 `X-Content-SHA256` |
+| GET /releases/{ref}/artifact | 原样 zip，附 `X-Content-SHA256`；带 `t`、`s`、`e`、`sig` 时按[签名下载](skills.md#签名下载)校验，不需要凭据 |
 | POST /capability-decisions | `{ReleaseRef, Host:{Contract, Affordances, Apps}}` → `{State, Reason, Trust, Missing, Action}`；只读 |
 | POST /admin/releases/{ref}/reviews | `{Verdict: approved\|rejected, Reason}`，人类管理员，不能审自己发布的版本；重放返回该键写入的那条审核 |
 | POST /admin/reindex | 人类管理员，补齐当前版本缺失的检索向量，返回 `{Indexed}` |

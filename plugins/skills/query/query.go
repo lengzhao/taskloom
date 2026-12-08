@@ -6,10 +6,16 @@ package query
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,6 +41,12 @@ type Config struct {
 	LexicalBonus float64 `json:"lexicalBonus"`
 	// EmbedTimeout bounds one query embedding.
 	EmbedTimeout string `json:"embedTimeout"`
+	// LinkTTL is how long a download grant stays valid.
+	LinkTTL string `json:"linkTTL"`
+	// LinkSecretEnv names the environment variable holding the grant signing
+	// key. When it is unset the process signs with a random key, so grants
+	// end at restart; replicas serving one deployment must share the key.
+	LinkSecretEnv string `json:"linkSecretEnv"`
 }
 
 const (
@@ -53,6 +65,12 @@ func (c *Config) SetDefaults() {
 	if c.EmbedTimeout == "" {
 		c.EmbedTimeout = "5s"
 	}
+	if c.LinkTTL == "" {
+		c.LinkTTL = "1h"
+	}
+	if c.LinkSecretEnv == "" {
+		c.LinkSecretEnv = "TASKLOOM_SKILL_LINK_SECRET"
+	}
 }
 func (c *Config) Validate() error {
 	if c.MaxDistance <= 0 || c.MaxDistance > 2 {
@@ -63,6 +81,9 @@ func (c *Config) Validate() error {
 	}
 	if d, err := time.ParseDuration(c.EmbedTimeout); err != nil || d <= 0 {
 		return errors.New("embedTimeout must be a positive duration")
+	}
+	if d, err := time.ParseDuration(c.LinkTTL); err != nil || d <= 0 || d > 24*time.Hour {
+		return errors.New("linkTTL must be a positive duration of at most 24h")
 	}
 	for _, mode := range c.Modes {
 		if !slices.Contains(allModes, mode) {
@@ -88,10 +109,13 @@ type Deps struct {
 	Embedder      skills.Embedder        `json:"embedder,omitempty"`
 }
 type Module struct {
-	c     Config
-	d     Deps
-	embed time.Duration
-	modes []string
+	c       Config
+	d       Deps
+	embed   time.Duration
+	modes   []string
+	linkTTL time.Duration
+	secret  []byte
+	now     func() time.Time
 }
 
 func init() { pluginkit.Register("query/skills", New) }
@@ -114,7 +138,17 @@ func New(c Config, d Deps) (*Module, error) {
 		return nil, errors.New("semantic match mode needs an embedder")
 	}
 	t, _ := time.ParseDuration(c.EmbedTimeout)
-	return &Module{c: c, d: d, embed: t, modes: modes}, nil
+	ttl, _ := time.ParseDuration(c.LinkTTL)
+	secret := []byte(os.Getenv(c.LinkSecretEnv))
+	if len(secret) == 0 {
+		secret = make([]byte, 32)
+		if _, err := rand.Read(secret); err != nil {
+			return nil, err
+		}
+	} else if len(secret) < 32 {
+		return nil, errors.New(c.LinkSecretEnv + " must hold at least 32 bytes")
+	}
+	return &Module{c: c, d: d, embed: t, modes: modes, linkTTL: ttl, secret: secret, now: time.Now}, nil
 }
 
 // reader is the authenticated caller and whether it administers the tenant.
@@ -372,6 +406,10 @@ func (m *Module) visibleRelease(tx context.Context, token, ref string) (skills.R
 	if err != nil {
 		return skills.ReleaseInfo{}, err
 	}
+	return m.visibleTo(tx, r, ref)
+}
+
+func (m *Module) visibleTo(tx context.Context, r reader, ref string) (skills.ReleaseInfo, error) {
 	info, err := m.info(tx, r.Tenant, ref)
 	if err != nil {
 		return skills.ReleaseInfo{}, err
@@ -399,4 +437,76 @@ func (m *Module) info(tx context.Context, tenant, ref string) (skills.ReleaseInf
 		return skills.ReleaseInfo{}, err
 	}
 	return skills.ReleaseInfo{Release: rel, Trust: skilldelivery.Trust(latest)}, nil
+}
+
+// Grant signs a download grant for an approved release the caller may see.
+func (m *Module) Grant(ctx context.Context, token, ref string) (skills.Grant, error) {
+	var g skills.Grant
+	err := m.d.Transactions.View(ctx, func(tx context.Context) error {
+		if ref == "" || len(ref) > 128 {
+			return fault.ErrInput
+		}
+		r, e := m.reader(tx, token)
+		if e != nil {
+			return e
+		}
+		info, e := m.visibleTo(tx, r, ref)
+		if e != nil {
+			return e
+		}
+		if info.Trust != skills.TrustApproved {
+			return fault.ErrNotFound
+		}
+		g = skills.Grant{Tenant: r.Tenant, Ref: info.Ref, Subject: r.ID, Expires: m.now().Add(m.linkTTL).Truncate(time.Second)}
+		g.Signature = m.sign(g)
+		return nil
+	})
+	return g, err
+}
+
+// OpenGranted checks the signature and expiry, then that the release is
+// still approved and its capability active, and opens the bytes outside the
+// SQL transaction. It deliberately ignores visibility: holding the grant is
+// the authorization, and the grant was only issued to someone who could see it.
+func (m *Module) OpenGranted(ctx context.Context, g skills.Grant) (skills.Release, io.ReadCloser, error) {
+	invalid := fault.Coded(identity.ErrUnauthenticated, "skill_link_invalid")
+	if g.Tenant == "" || g.Ref == "" || len(g.Ref) > 128 || !hmac.Equal([]byte(g.Signature), []byte(m.sign(g))) || !m.now().Before(g.Expires) {
+		return skills.Release{}, nil, invalid
+	}
+	var info skills.ReleaseInfo
+	err := m.d.Transactions.View(ctx, func(tx context.Context) error {
+		var e error
+		if info, e = m.info(tx, g.Tenant, g.Ref); e != nil {
+			return e
+		}
+		c, e := m.d.Catalog.GetCapability(tx, g.Tenant, info.CapabilityID)
+		if e != nil {
+			return e
+		}
+		if c.Archived || info.Trust != skills.TrustApproved {
+			return fault.ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return skills.Release{}, nil, err
+	}
+	body, err := m.d.Blobs.Get(ctx, info.Ref)
+	if errors.Is(err, fault.ErrNotFound) {
+		err = fault.ErrUnavailable
+	}
+	if err != nil {
+		return skills.Release{}, nil, err
+	}
+	return info.Release, body, nil
+}
+
+// sign is HMAC-SHA256 over every grant field but the signature. Fields are
+// length-prefixed so no two grants share an encoding.
+func (m *Module) sign(g skills.Grant) string {
+	mac := hmac.New(sha256.New, m.secret)
+	for _, f := range []string{"skill-grant/1", g.Tenant, g.Ref, g.Subject, strconv.FormatInt(g.Expires.Unix(), 10)} {
+		mac.Write([]byte(strconv.Itoa(len(f)) + ":" + f))
+	}
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }

@@ -39,6 +39,8 @@ type call struct {
 	// operationKey is a modern request business key, independent of its RPC id.
 	operationKey string
 	request      json.RawMessage
+	// baseURL is the API root the caller reached, for links it can follow.
+	baseURL string
 }
 
 func (c call) key(parts ...any) string {
@@ -450,6 +452,17 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return "", err
 		}
 		return m.readFile(ctx, c, args.str("task_id"), args.str("file_id"))
+	case "find_skills", "read_skill_file":
+		if m.d.Skills == nil {
+			return "", invalid("未知工具 " + name)
+		}
+		if name == "find_skills" {
+			return m.findSkills(ctx, c, args)
+		}
+		if err := required(args, "name"); err != nil {
+			return "", err
+		}
+		return m.readSkillFile(ctx, c, args.str("name"), args.str("path"))
 	case "start_work", "ask", "submit_result":
 	default:
 		return "", invalid("未知工具 " + name)

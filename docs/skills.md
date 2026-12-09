@@ -1,6 +1,6 @@
 # Skill 交付控制面
 
-skill 模块组负责 Agent Skill 从发布到交到宿主手里为止：发布不可变版本、发现、对确切版本在声明的宿主上做交付判定、提供原样字节、独立审核。它不执行 skill，不保存宿主选用了哪些 skill（消费方清单归宿主，例如 AgentKit 的 lock 文件），与任务领域互不依赖、不共享业务事务。装配见[覆盖示例](../examples/skills/skills.config.yaml)，接口见 [API](api.md#skill)，范围约束见 [AGENTS.md](../AGENTS.md#项目范围与资料入口)。
+skill 模块组负责 Agent Skill 从发布到交到宿主手里为止：发布不可变版本、发现、对确切版本在声明的宿主上做交付判定、提供原样字节、审核。它不执行 skill，不保存宿主选用了哪些 skill（消费方清单归宿主，例如 AgentKit 的 lock 文件），与任务领域互不依赖、不共享业务事务。装配见[覆盖示例](../examples/skills/skills.config.yaml)，接口见 [API](api.md#skill)，范围约束见 [AGENTS.md](../AGENTS.md#项目范围与资料入口)。
 
 ## 事实与推导
 
@@ -51,12 +51,22 @@ skill 模块组负责 Agent Skill 从发布到交到宿主手里为止：发布�
 | `required_apps` 中有宿主未连接的应用 | action_required | `connect-apps` |
 | 其余 | ready | `materialize-exact-artifact`（ref、摘要、大小） |
 
-trust 为 approved、rejected 或 unreviewed；没有审核是否放行由宿主决定。
+trust 为 approved、rejected 或 unreviewed，由最新审核推导。`skill-query.config.requireReview`（默认 true）是审核开关：开启时新版本为 unreviewed，等人类管理员审核；关闭时没有审核记录的版本视为 approved，相当于发布即自动通过，之后管理员明确拒绝仍以最新审核为准。开关只改变推导，不写审核记录，所以切换后对已有版本立即生效。目录、筛选、交付判定和[签名下载](#签名下载)都使用同一个推导结果；未审核版本是否交付给宿主，由宿主依据 trust 决定。
+
+## 签名下载
+
+Agent 经 MCP（[skill 工具](mcp-adapter.md#skill-工具)）取得审核通过（含关闭审核时自动通过）版本的签名下载地址，shell 里 HTTP GET 即可下载 zip，不需要业务凭据：
+
+- 签发：`Grant` 按调用者权限检查可见，且当前审核为 approved；未审核、被拒、不可见一律 404，不签发。
+- 地址：`/skills/releases/{ref}/artifact?t=&s=&e=&sig=`（租户、签发对象、过期 Unix 秒、签名）。签名为 HMAC-SHA256，覆盖除签名外全部字段，字段带长度前缀；改任一字段或过期返回 401 `skill_link_invalid`。不带 `sig` 时仍走凭据读取。
+- 兑现：持有地址即可下载，不再检查可见性；但重新检查版本仍为 approved 且 capability 未归档，之后被拒或归档的地址立即失效（404）。签发对象写在地址里，地址外泄时可看出是谁的；访问日志只记路径，不记签名等查询参数。
+- 配置（`skill-query`）：`linkTTL` 有效期，默认 1h，最长 24h；`linkSecretEnv` 存签名密钥的环境变量名，默认 `TASKLOOM_SKILL_LINK_SECRET`，至少 32 字节。未设置时每个进程随机生成，重启后旧地址失效；多副本须共用同一密钥。密钥不写配置文件。
+- 地址在有效期内可被任何持有者使用，不要写进日志或公开渠道；需要撤回时拒绝或归档该版本。
 
 ## 权限
 
-租户角色（有效成员 `tenant.member`、人类管理员 `tenant.admin`）由共用的 `access/default` 判断；谁拥有、协作某个 skill 由发布模块自己判断，access 不读 skill 表。见 [API 权限](api.md#权限)：读取与新建要求有效成员；发布新版本要求拥有者、协作者或人类管理员；改可见性、协作者、归档要求拥有者或人类管理员；审核与 reindex 要求人类管理员，审核人不能是该版本的发布者。读取时看不到、已归档和不存在一律 404。
+租户角色（有效成员 `tenant.member`、人类管理员 `tenant.admin`）由共用的 `access/default` 判断；谁拥有、协作某个 skill 由发布模块自己判断，access 不读 skill 表。见 [API 权限](api.md#权限)：读取与新建要求有效成员；发布新版本要求拥有者、协作者或人类管理员；改可见性、协作者、归档要求拥有者或人类管理员；审核与 reindex 要求人类管理员，管理员可以审核任何版本，包括自己发布的。读取时看不到、已归档和不存在一律 404。
 
 ## 未实现
 
-宿主预设（待 AgentKit 同步工具成为消费方再加）、跨租户系统目录、只读授权、按组织可见、MCP Skills 扩展（SEP-2640）、`.well-known` 发现、网页发布与管理（工作台只提供浏览、按审核状态筛选、下载与管理员审核，见[工作台](api.md#工作台)）、Remote MCP producer；宿主侧同步工具在 AgentKit。
+宿主预设（待 AgentKit 同步工具成为消费方再加）、跨租户系统目录、只读授权、按组织可见、MCP Skills 扩展（SEP-2640）、`.well-known` 发现、网页管理（工作台提供浏览、按审核状态筛选、下载、上传发布与管理员审核，可见性、协作者与归档仍只走 API，见[工作台](api.md#工作台)）、Remote MCP producer；宿主侧同步工具在 AgentKit。

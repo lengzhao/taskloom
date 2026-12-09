@@ -17,6 +17,7 @@ var messages = map[string]string{
 	"body_too_large":           "请求体超过上限",
 	"too_long":                 "内容超过长度上限",
 	"resync_required":          "变化记录已过期，请重新读取任务列表并从新游标补拉",
+	"skill_link_invalid":       "下载链接无效或已过期，请重新获取",
 
 	// Work on a task: command conflicts and the task view's Blocked reasons.
 	"business_credential_required": "需要 Agent 接入凭据",

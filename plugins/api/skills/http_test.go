@@ -40,9 +40,11 @@ type fixture struct {
 }
 
 // setup wires the example overlay plus a fake embedder and semantic search.
-func setup(t *testing.T) *fixture { return setupWith(t, true) }
+func setup(t *testing.T, tweaks ...func(overlay map[string]any)) *fixture {
+	return setupWith(t, true, tweaks...)
+}
 
-func setupWith(t *testing.T, semantic bool) *fixture {
+func setupWith(t *testing.T, semantic bool, tweaks ...func(overlay map[string]any)) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -96,6 +98,9 @@ func setupWith(t *testing.T, semantic bool) *fixture {
 				node["config"] = map[string]any{} // default modes: all four
 			}
 		}
+	}
+	for _, tweak := range tweaks {
+		tweak(overlay)
 	}
 	b, _ := json.Marshal(overlay)
 	path := filepath.Join(dir, "config.yaml")
@@ -421,11 +426,16 @@ func TestCollaboratorsAndArchive(t *testing.T) {
 	}
 }
 
-func TestReviewIndependence(t *testing.T) {
+// Administrators review every release, their own included; others never review.
+func TestAdminReviewsOwnRelease(t *testing.T) {
 	f := setup(t)
 	_, rel, _ := f.publish(f.owner, "p", skill(t, "own", "1.0.0", "Own skill."))
-	if code := f.json("POST", "/admin/releases/"+rel.Ref+"/reviews", f.owner, "r", map[string]string{"Verdict": "approved"}, nil); code != 403 {
-		t.Fatal("self review", code)
+	if code := f.json("POST", "/admin/releases/"+rel.Ref+"/reviews", f.agent, "a", map[string]string{"Verdict": "approved"}, nil); code != 403 {
+		t.Fatal("non-admin review", code)
+	}
+	var v struct{ Reviewer, Verdict string }
+	if code := f.json("POST", "/admin/releases/"+rel.Ref+"/reviews", f.owner, "r", map[string]string{"Verdict": "approved"}, &v); code != 200 || v.Reviewer != "owner" || v.Verdict != "approved" {
+		t.Fatal("self review", code, v)
 	}
 }
 

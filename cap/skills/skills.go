@@ -9,7 +9,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -285,4 +287,46 @@ type Queries interface {
 	Release(ctx context.Context, token, ref string) (ReleaseInfo, error)
 	Open(ctx context.Context, token, ref string) (Release, io.ReadCloser, error)
 	Decide(ctx context.Context, token, ref string, host HostFacts) (Decision, error)
+}
+
+// Grant lets whoever holds it download one approved release's archive without
+// a credential until Expires, so an Agent's shell can fetch it with a plain
+// HTTP GET. Subject names the principal it was issued to, so a leaked link
+// shows whose it was; Signature binds every other field.
+type Grant struct {
+	Tenant, Ref, Subject string
+	Expires              time.Time
+	Signature            string
+}
+
+// Path is the grant's artifact address relative to the API prefix.
+func (g Grant) Path() string {
+	q := url.Values{"t": {g.Tenant}, "s": {g.Subject}, "e": {strconv.FormatInt(g.Expires.Unix(), 10)}, "sig": {g.Signature}}
+	return "/skills/releases/" + url.PathEscape(g.Ref) + "/artifact?" + q.Encode()
+}
+
+// ParseGrant reads a grant from an artifact request's ref and query; ok is
+// false when the query carries no signature, i.e. an ordinary credentialed read.
+func ParseGrant(ref string, q url.Values) (g Grant, ok bool, err error) {
+	if !q.Has("sig") {
+		return Grant{}, false, nil
+	}
+	exp, err := strconv.ParseInt(q.Get("e"), 10, 64)
+	if err != nil {
+		return Grant{}, true, fault.ErrInput
+	}
+	return Grant{Tenant: q.Get("t"), Ref: ref, Subject: q.Get("s"), Expires: time.Unix(exp, 0), Signature: q.Get("sig")}, true, nil
+}
+
+// Links issue and redeem grants. Only an approved release of an active
+// capability gets one (with review not required, an unreviewed release counts
+// as approved), and redeeming rechecks both, so a later rejection or archive
+// stops an outstanding link.
+type Links interface {
+	// Grant signs a download grant for a release the caller may see; a
+	// release that is not approved is fault.ErrNotFound, like an invisible one.
+	Grant(ctx context.Context, token, ref string) (Grant, error)
+	// OpenGranted opens the archive a valid, unexpired grant names; a bad or
+	// expired signature is identity.ErrUnauthenticated.
+	OpenGranted(ctx context.Context, g Grant) (Release, io.ReadCloser, error)
 }

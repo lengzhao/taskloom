@@ -329,7 +329,7 @@ function renderResultCard(container, view) {
     const outcome = w.Review ? (OUTCOME_LABEL[w.Review.Outcome] || w.Review.Outcome) : '此流程无需人工验收';
     const c = w.ResultCommit;
     card.replaceChildren(...[
-      h('div', 'meta muted small', c ? el('span', who(c.Author) + ' · ' + time(c.CreatedAt)) : null, el('span', outcome, 'pill' + (w.Review?.Outcome === 'approved' ? ' done' : w.Review?.Outcome === 'pending' ? ' review' : ''))),
+      h('div', 'meta muted small', c ? el('span', who(c.Author) + ' · ' + time(c.CreatedAt)) : null, el('span', outcome, 'pill' + (w.Review?.Outcome === 'approved' ? ' done' : w.Review?.Outcome === 'pending' ? ' review' : '')), c ? resultLink(view.Task.ID, c.ID) : null),
       c?.Body ? folded(c.Body) : null,
       c ? attachmentsView(c, files, path) : null,
       w.Review?.Reason ? el('p', '验收意见：' + w.Review.Reason, 'dt-reason') : null].filter(Boolean));
@@ -438,12 +438,18 @@ function attachmentsView(c, files, path) {
   return ul;
 }
 
-// folded shows a long result in the timeline as its first lines; the full text
-// is one click away and lives in the 当前结果 panel for the current result.
+// folded shows a long result as its first lines; the full text, rendered as
+// Markdown, is one click away here and on the result's own page.
 function folded(body) {
   const lines = body.split('\n');
-  if (lines.length <= 4 && body.length <= 240) return el('p', body);
-  return h('details', null, el('summary', lines.slice(0, 3).join('\n').slice(0, 200) + ' …（展开全文）'), el('p', body));
+  if (lines.length <= 4 && body.length <= 240) return markdown(body);
+  return h('details', null, el('summary', lines.slice(0, 3).join('\n').slice(0, 200) + ' …（展开全文）'), markdown(body));
+}
+// resultLink opens one result commit on its own page.
+function resultLink(taskID, rid) {
+  const a = el('a', '单独打开 ↗', 'small');
+  a.href = resultRoute(taskID, rid);
+  return a;
 }
 
 // basisText shows a task.basis body (the saved Edit) as the agreement it set.
@@ -481,7 +487,7 @@ function renderTimeline({ d, w, path, files, more, correct }, commits) {
   if (!commits.length) ul.append(el('p', '暂无记录', 'muted'));
   for (const c of commits) {
     const li = h('li', c.Kind === 'result' ? 'result' : '',
-      el('div', (KIND_LABEL[c.Kind] || c.Kind) + ' · ' + who(c.Author) + ' · ' + time(c.CreatedAt), 'who'),
+      h('div', 'who', (KIND_LABEL[c.Kind] || c.Kind) + ' · ' + who(c.Author) + ' · ' + time(c.CreatedAt), c.Kind === 'result' ? ' · ' : null, c.Kind === 'result' ? resultLink(d.Task.ID, c.ID) : null),
       (c.Kind === 'answer' || c.Kind === 'question.closed') && byID.has(c.RefID) ? el('div', (c.Kind === 'answer' ? '回答：' : '关闭的问题：') + byID.get(c.RefID).Body, 'muted small') : null,
       c.Kind === 'result' ? (c.Body ? folded(c.Body) : null) : c.Body || c.Kind !== 'comment' ? el('p', c.Kind === 'plan.changed' ? planText(c, d, w) : c.Kind === 'task.basis' ? basisText(c) : c.Kind === 'task.owner' ? ownerText(c) : c.Body) : null,
       attachmentsView(c, files, path),

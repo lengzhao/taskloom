@@ -30,7 +30,7 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 
 `blobs`（storage/fs）的 `dir` 是文件字节目录，默认 `taskloom-files`（相对工作目录），由 server 作为 resource 打开（创建目录）；Docker 镜像放在 `/data/files`。`files.config.maxBytes` 是单个文件上限（默认 104857600，即 100MiB），`file-api.config.transferTimeout` 是一次上传或下载的读写时限（默认 10m）。一个目录只由一个进程打开，打开时清理上次中断留下的临时文件。与数据库的一致性及备份要求见[文件与链接](core-contracts.md#文件与链接)。改用 S3 兼容存储时以同一 `cap/blob` 接口整节点替换 `blobs`，见[开发说明](development.md#文件存储)。
 
-`http.config.origin`、loginTenant、Cookie 与生产 HTTPS 配置见 [API](api.md#通用约定)。
+`http.config.origin`、loginTenant、会话时长 `security.config.sessionLifetime`、Cookie 与生产 HTTPS 配置见 [API](api.md#通用约定)。
 
 用户登录默认从主体目录确定唯一的人类成员租户，因此单租户部署无需填写租户。多租户数据库须在 `workspace-api.config.loginTenant` 指定本页面的登录租户；不提供匿名租户目录或跨租户用户名搜索。Agent 凭据仍携带可信租户。
 

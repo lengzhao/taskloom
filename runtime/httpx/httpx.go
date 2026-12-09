@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Decode reads one JSON object with no unknown fields; on failure it answers
@@ -124,8 +125,17 @@ const SessionCookie = "taskloom_session"
 
 // SetSession writes the session cookie. It is Secure except on a loopback
 // host, where traffic never leaves the machine and plain HTTP is allowed.
-// Every login path uses it so the cookie's attributes never drift apart.
-func SetSession(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+// Every login path uses it so the cookie's attributes never drift apart. The
+// cookie lasts as long as the credential it holds; the credential store, not
+// the cookie, still decides whether a request is authenticated.
+func SetSession(w http.ResponseWriter, r *http.Request, value string, expires time.Time) {
+	setSession(w, r, value, max(int(time.Until(expires)/time.Second), 1))
+}
+
+// ClearSession tells the browser to drop the session cookie.
+func ClearSession(w http.ResponseWriter, r *http.Request) { setSession(w, r, "", -1) }
+
+func setSession(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: value, Path: "/", HttpOnly: true, Secure: !LoopbackHost(r.Host), SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
 }
 

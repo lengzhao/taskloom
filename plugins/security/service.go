@@ -38,13 +38,44 @@ type Deps struct {
 	Audit        record.AuditWriter        `json:"audit"`
 	Events       record.EventWriter        `json:"events"`
 }
-type Service struct{ d Deps }
 
-func init() {
-	pluginkit.Register("commands/security", func(_ struct{}, d Deps) (*Service, error) { return New(d), nil })
+// Config sets how long a person's login lasts. Deployments trust their
+// people's devices, so the default spares them a daily login; logout,
+// a password change or an administrator still ends a session at once.
+type Config struct {
+	SessionLifetime string `json:"sessionLifetime"` // default 720h (30 days)
 }
 
-func New(d Deps) *Service { return &Service{d} }
+func (c *Config) SetDefaults() {
+	if c.SessionLifetime == "" {
+		c.SessionLifetime = "720h"
+	}
+}
+func (c *Config) Validate() error {
+	d, e := time.ParseDuration(c.SessionLifetime)
+	if e != nil || d < time.Minute || d > domain.MaxCredentialLifetime {
+		return errors.New("sessionLifetime must be a duration between 1m and 8640h")
+	}
+	return nil
+}
+
+type Service struct {
+	d       Deps
+	session time.Duration
+}
+
+func init() {
+	pluginkit.Register("commands/security", New)
+}
+
+func New(c Config, d Deps) (*Service, error) {
+	c.SetDefaults()
+	if e := c.Validate(); e != nil {
+		return nil, e
+	}
+	session, _ := time.ParseDuration(c.SessionLifetime)
+	return &Service{d: d, session: session}, nil
+}
 
 // AdminInput is an offline operator's request to create or recover a tenant
 // administrator. People authenticate only with a password, so no credential
@@ -70,7 +101,7 @@ func credential(p identity.Principal, expires time.Time) (identity.Credential, c
 	sum := sha256.Sum256([]byte(secret))
 	digest := hex.EncodeToString(sum[:])
 	id := digest[:32]
-	return identity.Credential{ID: id, Principal: p, Digest: digest, ExpiresAt: expires.UTC()}, capsecurity.Issued{ID: id, Secret: secret}, nil
+	return identity.Credential{ID: id, Principal: p, Digest: digest, ExpiresAt: expires.UTC()}, capsecurity.Issued{ID: id, Secret: secret, ExpiresAt: expires.UTC()}, nil
 }
 func (s *Service) Bootstrap(ctx context.Context, in AdminInput) error {
 	if !valid(in.Tenant) || !valid(in.Subject) || !valid(in.Operator) || !valid(in.Reason) {

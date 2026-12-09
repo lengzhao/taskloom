@@ -30,6 +30,26 @@ func TestAppMentionsExternalLogin(t *testing.T) {
 	}
 }
 
+// A result has its own address and its body is rendered as Markdown from DOM
+// nodes, never from HTML.
+func TestAppResultPage(t *testing.T) {
+	s := string(page)
+	for _, want := range []string{"route('result'", "function resultRoute", "sub === 'result'", "function markdown", "复制链接", "单独打开"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, src := range []string{"js/markdown.js", "js/result.js"} {
+		b, err := assets.ReadFile("app/" + src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "innerHTML") || strings.Contains(string(b), "insertAdjacentHTML") {
+			t.Errorf("%s builds HTML from text", src)
+		}
+	}
+}
+
 // The Skill page uploads a zip: preflight first, show its diagnostics, then
 // publish, and optionally share the new skill with the space.
 func TestAppUploadsSkill(t *testing.T) {

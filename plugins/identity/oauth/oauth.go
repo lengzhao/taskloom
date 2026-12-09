@@ -166,7 +166,7 @@ func (m *Module) callback(w http.ResponseWriter, r *http.Request) {
 		fail("login")
 		return
 	}
-	httpx.SetSession(w, r, issued.Secret, int(time.Hour/time.Second))
+	httpx.SetSession(w, r, issued.Secret, issued.ExpiresAt)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(bounce))
 }

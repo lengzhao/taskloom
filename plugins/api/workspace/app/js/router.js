@@ -1,6 +1,8 @@
 // ---------- Hash routes ----------
 // Addresses are plain hashes (#/inbox, #/task/<ID>, #/tasks?status=…); the
-// server serves one page and knows nothing about them.
+// server serves one page and knows nothing about them. A result has its own
+// address: #/task/<ID>/result shows the current result, #/task/<ID>/result/<RID>
+// one result commit, which never changes.
 const ROUTE_NAMES = new Set(['inbox', 'owned', 'assigned', 'agents', 'goals', 'projects', 'tasks', 'skills', 'settings', 'members']);
 const routes = new Map();
 let lastListHash = '#/inbox'; // where "back to the list" goes from a task
@@ -20,7 +22,8 @@ function parseRoute(hash) {
   const cut = raw.indexOf('?');
   const path = cut < 0 ? raw : raw.slice(0, cut);
   const query = new URLSearchParams(cut < 0 ? '' : raw.slice(cut + 1));
-  const [name, id] = path.split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part) } catch { return part } });
+  const [name, id, sub, rid] = path.split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part) } catch { return part } });
+  if (name === 'task' && id && sub === 'result') return { name: 'result', id, rid: rid || '', query };
   if (name === 'task' && id) return { name: 'task', id, query };
   if (name === 'projects' && id) return { name: 'project', id, query };
   if (ROUTE_NAMES.has(name)) return { name, query };
@@ -31,6 +34,11 @@ function formatRoute(name, id, query) {
   if (id) path += '/' + encodeURIComponent(id);
   const q = new URLSearchParams(query || '').toString();
   return '#/' + path + (q ? '?' + q : '');
+}
+// resultRoute is the address of a task's current result, or of one result
+// commit when rid is given.
+function resultRoute(id, rid) {
+  return '#/task/' + encodeURIComponent(id) + '/result' + (rid ? '/' + encodeURIComponent(rid) : '');
 }
 // navigate moves to a hash (pushState, so back returns here) or, with
 // replace, swaps the current entry; then it renders the page itself.
@@ -73,7 +81,7 @@ async function dispatch() {
   r.current = () => seq === dispatchSeq;
   r.onLeave = fn => { if (r.current()) leaveFn = fn };
   leavePage();
-  if (r.name !== 'task') lastListHash = formatRoute(r.name, r.id, r.query);
+  if (r.name !== 'task' && r.name !== 'result') lastListHash = formatRoute(r.name, r.id, r.query);
   $('content').replaceChildren();
   markNav(r.name === 'project' ? 'projects' : r.name);
   document.body.classList.remove('nav-open');

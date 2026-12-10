@@ -129,6 +129,30 @@ func TestProjectMembersSeeEveryTaskOfTheProject(t *testing.T) {
 
 // A handover moves responsibility and review, keeps the old owner reading,
 // and pins the owner the caller saw.
+// A list row says the caller is one of the task's own participants: not its
+// owner, and not someone who reads it only through a project.
+func TestListRowSaysTheCallerTakesPart(t *testing.T) {
+	f := setup(t, nil)
+	lead, member, guest := f.human(t, "lead"), f.human(t, "member"), f.human(t, "guest")
+	project, e := f.catalog(t).SaveProject(f.ctx, lead, "project", catalog.ProjectEdit{Name: "p", Owner: "lead", Members: []string{"member"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	d, e := f.tasks.Create(f.ctx, lead, "filed", taskcommand.Create{Title: "filed", Goal: "g", ProjectID: project})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = f.tasks.SetParticipant(f.ctx, lead, "join", taskcommand.Participation{TaskID: d.Task.ID, Subject: "guest", Present: true}); e != nil {
+		t.Fatal(e)
+	}
+	for token, want := range map[string]bool{lead: false, member: false, guest: true} {
+		rows, _, e := f.query.List(f.ctx, token, taskview.ListFilter{IDs: []string{d.Task.ID}})
+		if e != nil || len(rows) != 1 || rows[0].Joined != want {
+			t.Fatal("Joined", want, rows, e)
+		}
+	}
+}
+
 func TestHandoverMovesResponsibility(t *testing.T) {
 	f := setup(t, nil)
 	lead, next, outsider := f.human(t, "lead"), f.human(t, "next"), f.human(t, "outsider")

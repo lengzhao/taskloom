@@ -269,11 +269,110 @@ func TestNotifyPushesOncePerRoleAndExpires(t *testing.T) {
 	if up := f.lark.updates(sent[1].ID); len(up) != 1 || !strings.Contains(up[0], "已处理") {
 		t.Fatal("cancelled card not static", up)
 	}
-	if _, e = f.store.Delivery(f.ctx, "t", "lark:u2", id); !errors.Is(e, fault.ErrNotFound) {
-		t.Fatal("record kept", e)
+	// u2 still takes part: known, with no card left to act on.
+	if d, e := f.store.Delivery(f.ctx, "t", "lark:u2", id); e != nil || d.Role != "participant" || d.MessageID != "" {
+		t.Fatal("ended waiting not kept as a known participant", d, e)
 	}
+	f.sync(t)
 	if len(f.lark.sends()) != 2 {
 		t.Fatal("unexpected push", f.lark.sends())
+	}
+}
+
+// Someone explicitly added to a task is told once; joining any other way, an
+// addition already known at the baseline, a repeated event and the end of a
+// waiting push nothing; being removed and added again is a new invitation.
+func TestNotifyTellsAnAddedParticipantOnce(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	u2 := f.larkUser(t, "lark:u2")
+	join := func(key, id, subject string, present bool) {
+		t.Helper()
+		if e := f.tasks.SetParticipant(f.ctx, u1, key, taskcommand.Participation{TaskID: id, Subject: subject, Present: present}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	// toU2 is what u2 was sent; the owner's own cards are not the subject here.
+	toU2 := func() (out []larkSent) {
+		for _, c := range f.lark.sends() {
+			if c.User == "u2" {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	before := f.newTask(t, u1, "before")
+	join("old", before, "lark:u2", true)
+	f.sync(t) // baseline: the earlier addition is known, not pushed
+	if d, e := f.store.Delivery(f.ctx, "t", "lark:u2", before); e != nil || d.Role != "participant" || d.MessageID != "" {
+		t.Fatal("baseline did not record the participant", d, e)
+	}
+	if e := f.comment(u1, "later", before); e != nil {
+		t.Fatal(e)
+	}
+	id := f.newTask(t, u1, "joined")
+	join("add", id, "lark:u2", true)
+	join("self", id, "lark:u1", true) // adding oneself is nobody's invitation
+	f.sync(t)
+	sent := f.lark.sends()
+	if len(sent) != 1 || sent[0].User != "u2" || !strings.Contains(sent[0].Content, "你被加入了任务") ||
+		!strings.Contains(sent[0].Content, "加入人：lark:u1") || strings.Contains(sent[0].Content, "callback") {
+		t.Fatal("want one joined note to u2, without buttons", sent)
+	}
+	// Progress on the task, and adding them again, push nothing more.
+	if e := f.comment(u1, "progress", id); e != nil {
+		t.Fatal(e)
+	}
+	join("again", id, "lark:u2", true)
+	f.sync(t)
+	if len(toU2()) != 1 {
+		t.Fatal("told twice", f.lark.sends())
+	}
+	// A waiting that starts and ends afterwards is not taken for an invitation.
+	v, e := f.query.Read(f.ctx, u1, id, taskview.TimelineFilter{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	q, e := f.questions().Ask(f.ctx, u1, "ask", question.Ask{TaskID: id, RoundID: v.Position.RoundID, Body: "行吗？", Addressee: "lark:u2"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	if _, e = f.questions().Answer(f.ctx, u2, "answer", question.Answer{TaskID: id, QuestionID: q.Questions[0].ID, Body: "行"}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	sent = toU2()
+	if len(sent) != 2 || !strings.Contains(sent[1].Content, "有人向你提问") {
+		t.Fatal("want only the question card after the note", sent)
+	}
+	// Someone asked into a task joined without an invitation: the question
+	// card is all they get, also once it is answered.
+	asked := f.newTask(t, u1, "asked")
+	if v, e = f.query.Read(f.ctx, u1, asked, taskview.TimelineFilter{}); e != nil {
+		t.Fatal(e)
+	}
+	if q, e = f.questions().Ask(f.ctx, u1, "ask-b", question.Ask{TaskID: asked, RoundID: v.Position.RoundID, Body: "看下？", Addressee: "lark:u2"}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	if _, e = f.questions().Answer(f.ctx, u2, "answer-b", question.Answer{TaskID: asked, QuestionID: q.Questions[0].ID, Body: "好"}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	if sent = toU2(); len(sent) != 3 || !strings.Contains(sent[2].Content, "有人向你提问") {
+		t.Fatal("asked participant got more than the question card", sent)
+	}
+	// Removed, then added again: a new invitation.
+	join("out", id, "lark:u2", false)
+	f.sync(t)
+	if _, e = f.store.Delivery(f.ctx, "t", "lark:u2", id); !errors.Is(e, fault.ErrNotFound) {
+		t.Fatal("removed participant still known", e)
+	}
+	join("back", id, "lark:u2", true)
+	f.sync(t)
+	if sent = toU2(); len(sent) != 4 || !strings.Contains(sent[3].Content, "你被加入了任务") {
+		t.Fatal("added again not told", sent)
 	}
 }
 
@@ -324,9 +423,15 @@ func TestNotifyOwnActionIsWhoAssigned(t *testing.T) {
 	}
 	f.assign(t, u1, "self", taken, "lark:u1")
 	f.sync(t)
+	// u2 gets the assignment card on one task and, having been added by u1
+	// to the other, the one-time note of that; u1 gets nothing.
 	sent := f.lark.sends()
-	if len(sent) != 1 || sent[0].User != "u2" {
-		t.Fatal("want exactly one card, to u2", sent)
+	all := ""
+	for _, c := range sent {
+		all += c.User + c.Content
+	}
+	if len(sent) != 2 || strings.Contains(all, "u1{") || strings.Count(all, "分给你处理") != 1 || strings.Count(all, "你被加入了任务") != 1 {
+		t.Fatal("want u2's assignment card and u2's joined note only", sent)
 	}
 	if d, e := f.store.Delivery(f.ctx, "t", "lark:u1", taken); e != nil || d.MessageID != "" {
 		t.Fatal("self-assignment pushed or not recorded", d, e)
@@ -349,7 +454,7 @@ func TestNotifyOwnActionIsWhoAssigned(t *testing.T) {
 	}
 	f.sync(t)
 	sent = f.lark.sends()
-	if len(sent) != 3 || sent[1].User != "u2" || sent[2].User != "u1" || !strings.Contains(sent[2].Content, "分给你处理") {
+	if len(sent) != 4 || sent[2].User != "u2" || sent[3].User != "u1" || !strings.Contains(sent[3].Content, "分给你处理") {
 		t.Fatal("want u2's question card, then u1's card once the answer hands the work back", sent)
 	}
 }

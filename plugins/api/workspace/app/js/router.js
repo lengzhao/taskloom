@@ -3,7 +3,7 @@
 // server serves one page and knows nothing about them. A result has its own
 // address: #/task/<ID>/result shows the current result, #/task/<ID>/result/<RID>
 // one result commit, which never changes.
-const ROUTE_NAMES = new Set(['inbox', 'owned', 'assigned', 'agents', 'goals', 'projects', 'tasks', 'skills', 'settings', 'members']);
+const ROUTE_NAMES = new Set(['inbox', 'owned', 'assigned', 'joined', 'agents', 'goals', 'projects', 'tasks', 'skills', 'settings', 'members']);
 const routes = new Map();
 let lastListHash = '#/inbox'; // where "back to the list" goes from a task
 let dispatchSeq = 0;

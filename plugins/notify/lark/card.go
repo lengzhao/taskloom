@@ -143,6 +143,16 @@ func renderCard(in cardInput) []byte {
 	return card(in.Title, "blue", els)
 }
 
+// renderJoined is the one-time note to someone added as a participant: who
+// added them and the task's goal, both plain text, and a link. No buttons.
+func renderJoined(title, goal, by, link string) []byte {
+	els := []any{markdown("**你被加入了任务**"), obj{"tag": "div", "text": text("加入人：" + by)}}
+	if goal != "" {
+		els = append(els, obj{"tag": "div", "text": text(truncate(goal, maxSummaryRunes))})
+	}
+	return card(title, "blue", append(els, linkButton(link)))
+}
+
 // renderDone is the static card that replaces an actionable one once the
 // task no longer waits on this person: no buttons, no callbacks.
 func renderDone(title, link, note string) []byte {

@@ -98,11 +98,12 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 
 // The deployment limits whom an Agent may assign: self, or nobody.
 func TestAgentAssignPolicy(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		policy      string
 		self, other bool
 	}{{"self", true, false}, {"none", false, false}} {
-		f := setup(t, map[string]any{"task-commands": map[string]any{"config": map[string]any{"agentAssign": c.policy}}})
+		f := newFixture(t, map[string]any{"task-commands": map[string]any{"config": map[string]any{"agentAssign": c.policy}}})
 		f.human(t, "lead")
 		parent := splitting(t, f)
 		for _, who := range []struct {

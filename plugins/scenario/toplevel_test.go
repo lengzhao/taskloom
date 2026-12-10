@@ -86,7 +86,7 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 	}
 
 	// The deployment's assignment policy applies at the top level too.
-	g := setup(t, map[string]any{"task-commands": map[string]any{"config": map[string]any{"agentAssign": "none"}}})
+	g := newFixture(t, map[string]any{"task-commands": map[string]any{"config": map[string]any{"agentAssign": "none"}}})
 	if _, e = g.tasks.Commands.Create(g.ctx, g.agent, "policy", taskcommand.Create{Title: "t", Goal: "g", Assignee: "agent"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("assignment policy ignored at the top level", e)
 	}

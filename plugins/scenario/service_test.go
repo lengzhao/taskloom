@@ -47,7 +47,17 @@ type fixture struct {
 	reviews      acceptance.Reader
 }
 
+// setup builds an isolated fixture and lets the test run in parallel with the
+// others: each has its own database and instance graph, and what makes them
+// slow is password derivation, not shared state. A test needing a second
+// fixture builds it with newFixture.
 func setup(t *testing.T, override map[string]any) *fixture {
+	t.Helper()
+	t.Parallel()
+	return newFixture(t, override)
+}
+
+func newFixture(t *testing.T, override map[string]any) *fixture {
 	t.Helper()
 	dir := t.TempDir()
 	overlay := filepath.Join(dir, "config.yaml")

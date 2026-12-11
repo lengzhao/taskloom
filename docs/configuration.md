@@ -45,7 +45,7 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
   - `clientID`、`clientSecret`：来源应用凭据，只写在 config 文件里，不做环境插值，不进日志。
   - `authURL`、`tokenURL`、`userinfoURL`、`redirectURL`：须为 https，只有回环主机可用 http。`redirectURL` 是 `<origin>/v1/session/oauth/<id>/callback`，须在来源应用里登记。
   - `scopes`：授权范围列表。
-  - `subject`、`name`：用户信息 JSON 中的点路径（只逐级访问对象），`subject` 须取到非空字符串。
+  - `subject`、`name`：用户信息 JSON 中的点路径（只逐级访问对象），`subject` 须取到非空字符串。与飞书通知配合时，飞书来源取 `data.user_id` 还是 `data.open_id` 由通知的 [`idType`](#飞书通知) 决定。
   - `require`：点路径 → 期望值；值一律写字符串，布尔值写 `"true"`/`"false"`。不强制，但强烈建议用它把来源限定到自己的企业或域名。
 
 构建时校验上述规则，失败即拒绝启动。
@@ -54,14 +54,17 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 
 `notify/lark` 与 `identity/vouched` 不在 base 中，按 [examples/notify/lark.config.yaml](../examples/notify/lark.config.yaml) 与[外部登录](#外部登录)示例一起合并进 config.yaml（`identity` 节点整体换为 `identity/vouched`，并把 `notify-lark` 加进 `server.deps.components` 与 `http.deps.modules`，列表整体替换）。启用后，任务开始等某个飞书成员（处理人、负责人、验收人、被提问人）时给他推一张处理卡片，等待结束后把卡片改为静态；卡片按钮以点击人的身份执行现有命令。开启 `topics` 后，每个项目一个飞书话题群、每个任务一个话题，任务时间线逐条回复进话题，项目任务的处理卡片也发在话题里。行为见[设计](superpowers/specs/2026-12-05-human-notify-design.md)与[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md)，回调见 [API](api.md#飞书回调)，模块与 Deps 见[架构](architecture.md#模块装配)。
 
-- `tenant`：被通知的租户（单个）：一个节点只服务一个租户。回调路径固定，一个进程只能装配一个 notify 节点占用它。`provider`：外部登录来源 id，Subject `<provider>:<user_id>` 的前缀；须匹配 `^[a-z][a-z0-9-]{0,31}$`。
+- `tenant`：被通知的租户（单个）：一个节点只服务一个租户。回调路径固定，一个进程只能装配一个 notify 节点占用它。`provider`：外部登录来源 id，Subject `<provider>:<飞书 ID>` 的前缀；须匹配 `^[a-z][a-z0-9-]{0,31}$`。
 - `appID`、`appSecret`、`encryptKey`：飞书企业自建应用凭据与 Encrypt Key，只写在 config 文件里，不进日志。`encryptKey` 只在 `callbackMode: http` 时必填。
 - `callbackMode`：卡片回调怎样到达 Taskloom，默认 `http`。`http`：飞书调用[回调地址](api.md#飞书回调)，须能从公网访问 Taskloom，并设置 Encrypt Key。`websocket`：Taskloom 主动连上飞书长连接接收回调（连到 `apiBase` 所在的域），飞书访问不到 Taskloom（如本机 docker）时也能用，不需要 Encrypt Key，也不注册 HTTP 回调路由；长连接随通知组件启停，断线由 SDK 重连，期间的点击由飞书向点击人报错，不补偿。同一飞书应用只能选一种：用 `websocket` 时，开发者后台的回调订阅方式要改为「使用长连接接收回调」。
-- `topics`：默认 `false`，只发单聊处理卡片。`true` 时，属于项目的任务改推到项目的飞书话题群：每个项目一个群（以应用身份创建，成员跟随项目负责人和成员里的飞书身份，Agent 和已停用的成员不进群），每个进行中的任务一个话题，时间线逐条回复进话题，处理卡片也发在话题里；不属于项目的任务、以及等待的人不在项目群里时仍发单聊。开启前已有任务的历史不回放，开启后新建的任务从第一条动态起回复；任务在通知组件第一次处理到它时（通常是它有新变化时）才开话题。话题开好后再移交负责人，首卡片会改显新负责人，但不会重新 @ 他（更新消息不发提醒）；等他处理的事仍由处理卡片 @ 他。完整规则见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#设计)。
+- `topics`：默认 `false`，只发单聊处理卡片。`true` 时，属于项目的任务改推到项目的飞书话题群：每个项目一个群（以应用身份创建，成员跟随项目负责人和成员里的飞书身份，Agent 和已停用的成员不进群），每个进行中的任务一个话题，时间线逐条回复进话题，处理卡片也发在话题里；不属于项目的任务、以及等待的人不在项目群里时仍发单聊。项目群建不起来（如缺权限）时，该项目任务的处理卡片按单聊发（与 `topics: false` 相同，不开话题、不在单聊里推时间线），日志每次尝试记一条；无需新变化，组件自行重试建群，两次尝试至少间隔 1 分钟、每次失败翻倍、最长 30 分钟；建成后为等着的任务开话题，并把单聊卡片挪进话题。重试只记在内存里：重启后，已发出单聊处理卡片、没有话题且项目还没有群的任务在第一次同步时重试建群；其余任务（含只记为「已知但没推」的等待）等它下一次变化。开启前已有任务的历史不回放，开启后新建的任务从第一条动态起回复；任务在通知组件第一次处理到它时（通常是它有新变化时）才开话题。话题开好后再移交负责人，首卡片会改显新负责人，但不会重新 @ 他（更新消息不发提醒）；等他处理的事仍由处理卡片 @ 他。完整规则见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#设计)。
 - `apiBase`：默认 `https://open.feishu.cn`，Lark 国际版改为 `https://open.larksuite.com`。`appURL`：工作台页面地址，即 `<origin>/v1/app`（不是站点根路径，根路径没有页面），卡片链接为 `<appURL>#/task/<id>`。二者须为 https（回环主机可用 http）。
 - `pollSeconds`：事件轮询间隔，默认 3，范围 1 到 60；任务不再等某人后，其卡片通常在下一次同步时改为静态；更新失败时旧卡片留着，但它的按钮会被拒绝。
-- 收件人身份：飞书 user_id 就是 Subject 去掉 `<provider>:` 前缀，没有绑定表。因此外部登录来源的 `subject` 路径必须是 `data.user_id`（企业内唯一），不能是 `open_id`（每个应用不同）；登录与通知可以使用不同的飞书应用，仅因为两者都用 user_id。密码账号和其他来源的账号不推送，仍可在工作台看到。
-- 飞书应用：开启机器人能力；权限 `im:message:send_as_bot`（以应用身份发卡片，也足以更新自己发的卡片）、`contact:user.employee_id:readonly`（用 user_id 发消息、回调里拿到 `operator.user_id` 都需要它）；可用范围覆盖要通知的人。
+- `idType`：Subject 去掉 `<provider>:` 前缀后是哪种飞书 ID，默认 `user_id`，可选 `open_id`，其他值拒绝启动。没有绑定表：凡是指名某个人的飞书调用（单聊发卡片的 `receive_id_type`、建群与增删群成员的 ID 类型、卡片里的 @、回调操作人 `operator.user_id` 或 `operator.open_id`）都直接用这个 ID。两种取值的取舍（本条是唯一权威说明）：
+  - `user_id`：企业内唯一，换应用不变，所以登录与通知可以用不同的飞书应用；外部登录来源须为 `subject: data.user_id`。代价是通知应用的**应用身份**必须开通 `contact:user.employee_id:readonly`，否则以 user_id 发消息、建群、拿回调操作人都会被拒（错误码 99991672）；这项权限可能要企业管理员审批。
+  - `open_id`：每个应用各不相同，不需要上面的权限。因此登录来源与 `notify-lark` 必须是**同一个飞书应用**（`clientID` 等于 `appID`），且登录来源为 `subject: data.open_id`；不同应用得到的 open_id 对不上，卡片会发给不存在的人。
+  - 已有部署从 `user_id` 改为 `open_id` 会换一批身份，按[改用 open_id](#改用-open_id) 操作。密码账号和其他来源的账号不推送，仍可在工作台看到。
+- 飞书应用：开启机器人能力；权限 `im:message:send_as_bot`（以应用身份发卡片，也足以更新自己发的卡片），`idType: user_id` 时另需 `contact:user.employee_id:readonly`（见上条）；可用范围覆盖要通知的人。
   - `callbackMode: http`：「消息卡片请求网址」填 `<origin>/v1/integrations/lark/callback`，并设置 Encrypt Key。该地址须能被飞书访问，内网部署收不到回调。
   - `callbackMode: websocket`：在「事件与回调 → 回调配置」把订阅方式设为「使用长连接接收回调」，并添加卡片回传交互回调（`card.action.trigger`）。若后台保存时提示需要在线的长连接客户端，先用该配置启动 Taskloom 再保存。
   - `topics: true` 另需：以应用身份创建群、管理群成员（拉人、移人）、更新群信息（改群名）、在群里发消息和回复消息的权限。权限名以开发者后台「权限管理」里的搜索结果为准，本仓库尚未在真实飞书应用上核对（见[开发说明](development.md#验证范围与已知限制)）。
@@ -74,11 +77,21 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 把原来用密码账号（如 `admin`）负责的项目和任务交给飞书身份，并开启话题推送。这是运维步骤，按顺序执行；以本机 docker（`http://localhost:8899`）为例。顺序要紧：话题推送必须在移交之前启用。通知组件第一次启动只建基线（游标跳到最新、不推积压），之后的移交变化才会开话题并把等待发进话题；先移交再首次启用，这些任务要等下一次变化才出现在群里。
 
 1. **先处理挂着的问题**：问题的被提问人不能转移，问给 `admin` 的问题永远不会出现飞书处理卡片（`admin` 不是飞书身份），话题首卡片只显示「等 admin 回答」。切换前用 `admin` 在工作台回答（或之后仍用 `admin` 回答）。
-2. **配置飞书登录**：按[外部登录](#外部登录)和 [examples/login/oauth.config.yaml](../examples/login/oauth.config.yaml) 配置 `lark` 来源，`subject: data.user_id`。本机 docker 的 `redirectURL` 用 `http://localhost:8899/v1/session/oauth/lark/callback`，并加进飞书应用的重定向 URL 白名单。
-3. **用飞书登录一次**：生成成员 `lark:<user_id>`。
-4. **授予管理员角色**：用 `admin` 调 `POST /admin/members`，把 `lark:<user_id>` 设为 `Role=admin`（见 [API](api.md#会话身份与管理)）。
+2. **配置飞书登录**：按[外部登录](#外部登录)和 [examples/login/oauth.config.yaml](../examples/login/oauth.config.yaml) 配置 `lark` 来源，`subject` 按 [`idType`](#飞书通知) 取 `data.user_id` 或 `data.open_id`。本机 docker 的 `redirectURL` 用 `http://localhost:8899/v1/session/oauth/lark/callback`，并加进飞书应用的重定向 URL 白名单。
+3. **用飞书登录一次**：生成成员 `lark:<飞书 ID>`。
+4. **授予管理员角色**：用 `admin` 调 `POST /admin/members`，把 `lark:<飞书 ID>` 设为 `Role=admin`（见 [API](api.md#会话身份与管理)）。
 5. **启用话题推送**：按[飞书通知](#飞书通知)合并 `notify-lark`，设 `topics: true`、`callbackMode: websocket`，在飞书后台完成长连接与权限设置，重启 Taskloom。启动后第一次同步只建基线：此时还不会建群，群里看不到任何东西。
-6. **移交项目**：用 `admin` 对每个项目（如 `test01`、`gochainkit`）调 `PATCH /projects/{id}`（见 [API](api.md#空间项目与任务)），把 Owner 改为 `lark:<user_id>`。这是整项替换：原样带上 Name、Description、Members 和当前 ExpectedVersion，省略 Members 会清空成员。此时还没有群，也不会建群。
-7. **移交任务**：用 `admin` 读 `GET /tasks`，挑出负责人为 `admin` 且 `Position.Status` 为 `active` 的任务，逐个调 `POST /tasks/{id}/owner`（Owner 为 `lark:<user_id>`，SeenOwner 为 `admin`）。每个任务多一条「移交负责人」时间线记录；已完成和已取消的任务不移交，它们不会再产生待办。几秒内（一个 `pollSeconds`）你会看到：第一个移交的项目任务触发以项目名建话题群，你是群成员；每个移交的任务一个话题，首卡片 @ 你；等你验收或安排的任务，话题里另有一张 @ 你的处理卡片，可以直接验收、退回或转交；Agent 正在执行的任务只有首卡片，之后的进度逐条回复进来。
+6. **移交项目**：用 `admin` 对每个项目（如 `test01`、`gochainkit`）调 `PATCH /projects/{id}`（见 [API](api.md#空间项目与任务)），把 Owner 改为 `lark:<飞书 ID>`。这是整项替换：原样带上 Name、Description、Members 和当前 ExpectedVersion，省略 Members 会清空成员。此时还没有群，也不会建群。
+7. **移交任务**：用 `admin` 读 `GET /tasks`，挑出负责人为 `admin` 且 `Position.Status` 为 `active` 的任务，逐个调 `POST /tasks/{id}/owner`（Owner 为 `lark:<飞书 ID>`，SeenOwner 为 `admin`）。每个任务多一条「移交负责人」时间线记录；已完成和已取消的任务不移交，它们不会再产生待办。几秒内（一个 `pollSeconds`）你会看到：第一个移交的项目任务触发以项目名建话题群，你是群成员；每个移交的任务一个话题，首卡片 @ 你；等你验收或安排的任务，话题里另有一张 @ 你的处理卡片，可以直接验收、退回或转交；Agent 正在执行的任务只有首卡片，之后的进度逐条回复进来。
 8. **Agent 的所属人**：暂不处理，Agent 仍归 `admin`。影响见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#已决定)。
 9. **保留 `admin`**：作为本地应急账号，不停用。
+
+### 改用 open_id
+
+已按 `user_id` 运行的部署改为 `idType: open_id`（取舍见[飞书通知](#飞书通知)）。成员 Subject 由 ID 派生，换 ID 类型等于换一批身份：旧成员 `lark:<user_id>` 不会自动变成新成员，任务与项目要重新移交。
+
+1. **统一应用**：登录来源改用通知所用的飞书应用（`clientID`/`clientSecret` 与 `appID`/`appSecret` 相同），`subject: data.open_id`；`notify-lark` 设 `idType: open_id`，重启 Taskloom。
+2. **重新登录**：每个人用飞书再登录一次，生成新成员 `lark:<open_id>`（昵称取飞书姓名）；管理员角色按[迁移到飞书身份](#迁移到飞书身份)第 4 步重新授予。
+3. **移交项目和任务**：按上文第 6、7 步，把 Owner（及项目 Members）从旧的 `lark:<user_id>` 换成新的 `lark:<open_id>`。已建的项目群随成员变化同步：新身份拉进群；移出旧身份时其 user_id 会被当作 open_id，飞书多半拒绝（只记日志），旧身份留在群里时由群主手动移出。
+4. **停用旧成员**：用管理员调 `POST /admin/members` 把每个旧的 `lark:<user_id>` 设为 `Active=false`。停用不删历史，旧卡片的按钮从此被拒。
+5. **注意**：问给旧身份的问题不能转移（同上文第 1 步），切换前先回答。

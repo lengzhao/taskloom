@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
@@ -105,7 +106,7 @@ func TestReplacedInstanceCannotCommentButNewOneCan(t *testing.T) {
 	if _, e := f.ex.Open(f.ctx, restarted, "reclaim", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); e != nil {
 		t.Fatal(e)
 	}
-	if e := f.comment(f.agent, "old-instance", d.Task.ID); !errors.Is(e, fault.ErrConflict) {
+	if e := f.comment(f.agent, "old-instance", d.Task.ID); !errors.Is(e, identity.ErrUnauthenticated) {
 		t.Fatal("replaced instance commented", e)
 	}
 	if e := f.comment(restarted, "new-instance", d.Task.ID); e != nil {
@@ -166,10 +167,10 @@ func TestSubmitPinsTheNamedExecution(t *testing.T) {
 		}
 		return ""
 	}
-	// Another instance of the same Agent is not the execution's holder.
-	other := f.credential(t, "agent", "issue-agent-again")
-	if _, e := f.results.Submit(f.ctx, other, "wrong-instance", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "x"}); code(e) != fault.CodeNotYourExecution {
-		t.Fatal("another instance submitted", e)
+	// Another Agent is not the execution's holder.
+	other := f.secondAgent(t, "agent2")
+	if _, e := f.results.Submit(f.ctx, other, "wrong-instance", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "x"}); !errors.Is(e, authorization.ErrForbidden) {
+		t.Fatal("another Agent submitted", e)
 	}
 	// An execution of another task cannot deliver this one, even to its assignee.
 	d2, e := f.tasks.Create(f.ctx, f.owner, "create-second", taskcommand.Create{Title: "second", Goal: "goal", Criteria: "criteria", Assignee: "agent"})

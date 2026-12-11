@@ -495,3 +495,33 @@ func TestListOwnedAgentsIncludesInactive(t *testing.T) {
 		t.Fatalf("owned by nobody = %+v, %v", got, err)
 	}
 }
+
+func TestRevokeSubjectIssuedKeepsSessions(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "t.db"))
+	if err := s.Do(ctx, func(tx context.Context) error {
+		for _, id := range []string{"zs", "ls"} {
+			p := identity.Principal{Tenant: "t", ID: id, Kind: "human"}
+			if err := s.CreatePrincipal(tx, p); err != nil {
+				return err
+			}
+			for _, c := range []identity.Credential{
+				{ID: id + "-issued", Digest: id + "-d1", Principal: p, ExpiresAt: time.Now().Add(time.Hour)},
+				{ID: id + "-session", Digest: id + "-d2", Principal: p, ExpiresAt: time.Now().Add(time.Hour), Session: true},
+			} {
+				if err := s.SaveCredential(tx, c); err != nil {
+					return err
+				}
+			}
+		}
+		return s.RevokeSubjectIssued(tx, "t", "zs")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for digest, revoked := range map[string]bool{"zs-d1": true, "zs-d2": false, "ls-d1": false, "ls-d2": false} {
+		c, err := s.FindCredential(ctx, digest)
+		if err != nil || c.Revoked != revoked {
+			t.Fatalf("%s revoked = %v, %v; want %v", digest, c.Revoked, err, revoked)
+		}
+	}
+}

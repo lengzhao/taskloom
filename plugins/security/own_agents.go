@@ -111,6 +111,9 @@ func (s *Service) IssueOwnAgent(ctx context.Context, token, key, subject string,
 		if err != nil {
 			return nil, err
 		}
+		if err = s.d.Credentials.RevokeSubjectIssued(tx, p.Tenant, p.ID); err != nil {
+			return nil, err
+		}
 		if err = s.d.Credentials.SaveCredential(tx, c); err != nil {
 			return nil, err
 		}

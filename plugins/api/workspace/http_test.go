@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -522,4 +523,146 @@ func TestPasswordLoginCreationAndReset(t *testing.T) {
 	if !limited {
 		t.Fatal("login rate limit missing")
 	}
+}
+
+func TestOwnAgentRoutes(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	overlay := filepath.Join(dir, "config.json")
+	raw, _ := json.Marshal(map[string]any{"sql": map[string]any{"config": map[string]any{"dsn": filepath.Join(dir, "db")}}})
+	if e := os.WriteFile(overlay, raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	_, graph, e := config.BuildFiles(ctx, "../../../base.yaml", overlay)
+	if e != nil {
+		t.Fatal(e)
+	}
+	storage, _ := build.GetByID[lifecycle.Resource](graph, "sql")
+	if e = storage.Open(ctx); e != nil {
+		t.Fatal(e)
+	}
+	defer storage.Close(ctx)
+	sec, _ := build.GetByID[*security.Service](graph, "security")
+	if e := sec.Bootstrap(ctx, security.AdminInput{Tenant: "t", Subject: "admin", Operator: "test", Reason: "fixture", Password: "AdminPassword123!"}); e != nil {
+		t.Fatal(e)
+	}
+	admin, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "admin", Password: "AdminPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	mux, _ := build.GetByID[http.Handler](graph, "http")
+	request := func(token, method, path, key string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(method, "/v1"+path, bytes.NewReader(b))
+		r.Header.Set("Origin", "http://127.0.0.1:8080")
+		r.Header.Set("X-Taskloom-Request", "1")
+		r.Header.Set("Idempotency-Key", key)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	must := func(w *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		if w.Code != status {
+			t.Fatalf("status %d expected %d: %s", w.Code, status, w.Body.String())
+		}
+	}
+	for _, u := range []string{"alice", "bob"} {
+		must(request(admin.Secret, "POST", "/admin/identities", "user-"+u, map[string]any{"Subject": u, "Kind": "human", "Password": "userPassword123!"}), 200)
+	}
+	alice, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "alice", Password: "userPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	bob, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "bob", Password: "userPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	create := func(token, key, name string) (string, *httptest.ResponseRecorder) {
+		w := request(token, "POST", "/agents", key, map[string]any{"Name": name})
+		var out struct{ Subject string }
+		json.Unmarshal(w.Body.Bytes(), &out)
+		return out.Subject, w
+	}
+	id, w := create(alice.Secret, "a-create", "helper")
+	must(w, 200)
+	if !regexp.MustCompile(`^agent-[0-9a-f]{12}$`).MatchString(id) {
+		t.Fatal("generated id", id)
+	}
+	// Replaying the same key returns the same Agent.
+	id2, w := create(alice.Secret, "a-create", "helper")
+	must(w, 200)
+	if id2 != id {
+		t.Fatal("replay created another agent", id, id2)
+	}
+	list := request(alice.Secret, "GET", "/agents", "", nil)
+	must(list, 200)
+	if n := bytes.Count(list.Body.Bytes(), []byte(`"Subject":"agent-`)); n != 1 || !bytes.Contains(list.Body.Bytes(), []byte(id)) {
+		t.Fatal("list", list.Body.String())
+	}
+	// Others see none of Alice's Agents.
+	if l := request(bob.Secret, "GET", "/agents", "", nil); l.Code != 200 || bytes.Contains(l.Body.Bytes(), []byte(id)) {
+		t.Fatal("bob list", l.Body.String())
+	}
+
+	expires := time.Now().Add(time.Hour)
+	issueResp := request(alice.Secret, "POST", "/agents/"+id+"/credentials", "a-issue", map[string]any{"ExpiresAt": expires})
+	must(issueResp, 200)
+	var issued capsecurity.Issued
+	json.Unmarshal(issueResp.Body.Bytes(), &issued)
+	if issued.Secret == "" {
+		t.Fatal("no secret")
+	}
+	agentMe := request(issued.Secret, "GET", "/me", "", nil)
+	must(agentMe, 200)
+	if !bytes.Contains(agentMe.Body.Bytes(), []byte(id)) {
+		t.Fatal("agent identity", agentMe.Body.String())
+	}
+	// Agents cannot manage anything, themselves included.
+	must(request(issued.Secret, "POST", "/agents", "ag-create", map[string]any{"Name": "x"}), 403)
+	must(request(issued.Secret, "POST", "/agents/"+id+"/credentials", "ag-issue", map[string]any{"ExpiresAt": expires}), 403)
+	must(request(issued.Secret, "POST", "/agents/"+id+"/active", "ag-active", map[string]any{"Active": false}), 403)
+	must(request(issued.Secret, "POST", "/agents/"+id+"/rename", "ag-rename", map[string]any{"Name": "x"}), 403)
+	must(request(issued.Secret, "POST", "/agents/"+id+"/credentials/revoke", "ag-revoke", map[string]any{}), 403)
+
+	// Bob cannot touch Alice's Agent, nor a person.
+	for i, path := range []string{"/agents/" + id + "/credentials", "/agents/alice/credentials"} {
+		must(request(bob.Secret, "POST", path, "b-issue"+string(rune('0'+i)), map[string]any{"ExpiresAt": expires}), 403)
+	}
+	must(request(bob.Secret, "POST", "/agents/"+id+"/credentials/revoke", "b-revoke", map[string]any{}), 403)
+	must(request(bob.Secret, "POST", "/agents/"+id+"/active", "b-active", map[string]any{"Active": false}), 403)
+	must(request(bob.Secret, "POST", "/agents/"+id+"/rename", "b-rename", map[string]any{"Name": "mine"}), 403)
+	must(request(bob.Secret, "POST", "/agents/alice/rename", "b-rename-human", map[string]any{"Name": "mine"}), 403)
+	// The admin credential routes are not captured by /agents.
+	must(request(alice.Secret, "POST", "/admin/credentials", "alice-admin", map[string]any{"Subject": id, "ExpiresAt": expires}), 403)
+	must(request(alice.Secret, "POST", "/admin/credentials/revoke", "alice-admin-revoke", map[string]any{"CredentialID": issued.ID}), 403)
+
+	must(request(alice.Secret, "POST", "/agents/"+id+"/rename", "a-rename", map[string]any{"Name": "renamed"}), 200)
+	if l := request(alice.Secret, "GET", "/agents", "", nil); !bytes.Contains(l.Body.Bytes(), []byte("renamed")) {
+		t.Fatal("rename", l.Body.String())
+	}
+	must(request(alice.Secret, "POST", "/agents/"+id+"/active", "a-off", map[string]any{"Active": false}), 200)
+	if l := request(alice.Secret, "GET", "/agents", "", nil); !bytes.Contains(l.Body.Bytes(), []byte(`"Active":false`)) {
+		t.Fatal("inactive", l.Body.String())
+	}
+	must(request(alice.Secret, "POST", "/agents/"+id+"/active", "a-on", map[string]any{"Active": true}), 200)
+	must(request(alice.Secret, "POST", "/agents/"+id+"/credentials/revoke", "a-revoke", map[string]any{}), 200)
+	must(request(issued.Secret, "GET", "/me", "", nil), 401)
+
+	// Limit: ten active Agents per owner; disabling one frees a slot.
+	ids := []string{id}
+	for i := 1; i < 10; i++ {
+		s, w := create(alice.Secret, "fill"+string(rune('a'+i)), "n")
+		must(w, 200)
+		ids = append(ids, s)
+	}
+	_, w = create(alice.Secret, "eleventh", "n")
+	must(w, 409)
+	must(request(alice.Secret, "POST", "/agents/"+ids[1]+"/active", "free", map[string]any{"Active": false}), 200)
+	_, w = create(alice.Secret, "eleventh-retry", "n")
+	must(w, 200)
 }

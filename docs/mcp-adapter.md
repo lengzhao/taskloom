@@ -30,7 +30,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | list_people | directory.People | 空间内有效成员（subject、name、kind），可按 ID 或昵称片段与 kind 过滤，按 subject 分页（next/after，每页 50）；供 ask 的 `to` 与 create_task 的 owner/assignee 选人 |
 | ask | question.Commands.Ask | 提问或请求协助：默认问负责人，`to` 可填任一有效成员（不在任务中时自动加为参与者）；未答前任务不能完成 |
 | answer_question | question.Commands.Answer | 回答别人向自己提的问题（open_questions 中 for_you 为 true） |
-| close_question | question.Commands.Close | 撤回自己提的、已不需要回答的问题（须写理由），撤回后不再阻止完成 |
+| close_question | question.Commands.Close | 关闭自己提的、已不需要回答的问题（须写理由），关闭后不再阻止完成 |
 | submit_result | delivery.Commands.Submit | 明确提交结果；result、files、links 至少一项。返回本次实际提交的 `result_id`（幂等重放固定；本功能上线前写入的回执重放时不含此字段）、当前 `status`、`step`、`waiting`、`waiting_on_subtasks`、`next_actor` 与 basis；免验收完成、待验收和仍有待处理事项分别说明 |
 | create_task | taskcommand.Create | 新建任务：title、goal 必填；不带 parent_task_id 为顶层任务（负责人默认为你的所属人），带上则把你正在执行的该任务拆出子任务（须已 start_work，负责人默认为该任务负责人，可带 required 布尔值）；可带 criteria、owner（有效用户）、acceptance（manual/none，默认 none）、assignee（同事务分配的处理人，可分配范围由部署配置决定；分配给 Agent 后仍须认领）、tags（标签名称数组，不区分大小写解析为标签 ID；未知名称提示用 list_tags，已归档或超过上限由创建命令拒绝）；自己不是负责人时成为参与者，必需子任务不使自己的执行失效，见[任务拆分](core-contracts.md#任务拆分) |
 | list_tags | catalog.Tags | 空间中未归档的标签（name、description），总含内置的「目标」（带上它表示该任务是目标）；没有其他标签时提示可用 ask 请管理员导入推荐标签；供 create_task 的 tags 选择；标签只能在创建时选，创建后由负责人或管理员修改，规则见[层级与标签](core-contracts.md#层级与标签) |

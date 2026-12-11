@@ -134,9 +134,12 @@ func (m *ExecutionModule) FollowBasis(ctx context.Context, tenant, taskID string
 		return e
 	}
 	member, e := m.d.Members.GetMember(ctx, tenant, who.ID)
-	if e != nil || !member.Active {
+	if errors.Is(e, fault.ErrNotFound) || (e == nil && !member.Active) {
 		// Someone must reassign the task; the old execution stays unable to submit.
 		return nil
+	}
+	if e != nil {
+		return e
 	}
 	t, e := m.d.Tasks.GetTask(ctx, tenant, taskID)
 	if e != nil {

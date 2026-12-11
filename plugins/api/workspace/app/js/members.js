@@ -4,7 +4,7 @@
 // only its ID. onRevoke revokes this one credential; null hides the button
 // (an Agent's owner and people revoke their one credential elsewhere).
 function issuedCredentialView(issued, input, onRevoke) {
-  const view = h('div', null);
+  const view = h('div', 'issued-credential');
   if (!issued.Secret) view.append(el('p', '这次请求已签发过凭证，明文不能重新读取。请重新签发，新凭证会替换它。', 'muted'));
   else {
     const secret = el('textarea'); secret.readOnly = true; secret.value = issued.Secret; secret.autocomplete = 'off';
@@ -21,9 +21,10 @@ function issuedCredentialView(issued, input, onRevoke) {
 }
 
 // ---------- Members and Agents (#/members) ----------
-// Administrators only. The page never keeps an issued credential beyond the
-// visit: leaving it (or any rebuild of the page) drops the secret and the
-// issue form's pending retry.
+// Administrators only. Each active member's row issues its credential
+// (issueControls, shared with #/agent-setup) and shows it in the row's slot.
+// The page never keeps an issued credential beyond the visit: leaving it, or
+// any repaint, drops the secret and the rows' pending issue retries.
 async function paintMembers(box, r, preselect = '') {
   const members = await api('/admin/members');
   if (!box.isConnected || (r && !r.current())) return;
@@ -95,7 +96,7 @@ route('members', async r => {
   selected = '';
   const box = h('div', 'page');
   $('content').append(box);
-  r.onLeave(() => { if (passwordTarget && $('password-dialog').open) $('password-dialog').close(); box.replaceChildren(); if (viewer) pendingRefresh = true }); // drops issued secrets and the issue form
+  r.onLeave(() => { if (passwordTarget && $('password-dialog').open) $('password-dialog').close(); box.replaceChildren(); if (viewer) pendingRefresh = true }); // drops issued secrets and pending issue retries
   await paintMembers(box, r);
 });
 

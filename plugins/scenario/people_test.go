@@ -225,7 +225,7 @@ func TestOwnerHandlerSubmitClosesOwnQuestions(t *testing.T) {
 	}
 	closed := false
 	for _, x := range c {
-		closed = closed || (x.Kind == question.KindClosed && x.RefID == mine.CommitID && x.Body == "验收通过时关闭" && x.Author == "owner")
+		closed = closed || (x.Kind == question.KindClosed && x.RefID == mine.CommitID && x.Body == "负责人完成任务时关闭" && x.Author == "owner")
 	}
 	if !closed {
 		t.Fatal("closing commit missing")

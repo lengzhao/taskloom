@@ -120,6 +120,14 @@ func replyLine(c commit.Commit, author string) (line string, truncated bool) {
 		}
 		return author + "（" + label + "）：" + body, truncated
 	}
+	if c.Kind == "task.renamed" && c.Body != "" {
+		// The body is the new title: show it, as a rename says nothing else.
+		title := c.Body
+		if r := []rune(title); len(r) > maxReplyRunes {
+			title, truncated = string(r[:maxReplyRunes]), true
+		}
+		return author + "：改名为「" + title + "」", truncated
+	}
 	kind := c.Kind
 	if n, ok := systemKinds[kind]; ok {
 		kind = n

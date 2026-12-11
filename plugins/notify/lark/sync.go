@@ -325,6 +325,12 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		d, has := had[subject]
 		switch {
 		case w.waiting() && has && w.same(d):
+			if d.Object != w.object { // a record from before keeping the basis
+				d.Object = w.object
+				if err = n.d.Store.SaveDelivery(ctx, d); err != nil {
+					return err
+				}
+			}
 		case w.waiting():
 			// A new basis for the same handler: the requirement changed.
 			w.updated = has && d.Role == string(taskview.ActorAssignee) && w.role == taskview.ActorAssignee
@@ -554,7 +560,14 @@ type wait struct {
 func (w wait) waiting() bool { return w.role != "" }
 
 // same says the record already covers this waiting: same role, same object.
-func (w wait) same(d notify.Delivery) bool { return d.Role == string(w.role) && d.Object == w.object }
+// A handler record without an object predates keeping the basis there; it is
+// taken as the current basis, so an upgrade sends no 要求已更新 card.
+func (w wait) same(d notify.Delivery) bool {
+	if d.Role != string(w.role) {
+		return false
+	}
+	return d.Object == w.object || (d.Object == "" && w.role == taskview.ActorAssignee)
+}
 
 // waitingFor judges, from the person's own task view, whether and for what the
 // task waits on them now; a refused read means not waiting.

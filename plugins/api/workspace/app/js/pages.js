@@ -60,8 +60,9 @@ route('goals', async r => { plainPage(renderGoals); await list() });
 // ---------- My Agents ----------
 // 我的 Agent is the task list filtered to the viewer's own Agents
 // (#/tasks?assignee=agents); its sidebar link shows only while they have one.
-// Creating and managing the Agents themselves is #/agent-setup.
-const myAgents = () => (people || []).filter(m => m.Kind === 'agent' && m.OwnerID === viewer.Subject);
+// Creating and managing the Agents themselves is #/agent-setup. The viewer's
+// own active Agents, from GET /agents (loaded with the directory).
+const myAgents = () => ownAgents.filter(a => a.Active);
 function syncAgentNav() {
   const n = $('nav-agents'); if (n) n.hidden = !viewer || !myAgents().length;
   const s = $('nav-agent-setup'); if (s) s.hidden = !viewer || viewer.Kind !== 'human';
@@ -78,7 +79,7 @@ let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map(), pend
 async function loadOwnAgents() { ownAgents = await api('/agents') }
 async function refreshOwnAgents() {
   const page = activeList; // the setup page that triggered this; the user may leave while we await
-  await loadOwnAgents(); people = null; await directory();
+  people = null; await directory(); // reloads ownAgents too
   if (page && activeList === page && page.root.isConnected) page.paint();
 }
 // The setup page is two compact lists: your personal credential, then your

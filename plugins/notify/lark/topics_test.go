@@ -1164,6 +1164,42 @@ func TestCardRequirementUpdatedReachesHandler(t *testing.T) {
 	}
 }
 
+// A handler delivery written before deliveries kept the basis (Object "")
+// is the card of the current basis: the first sync after the upgrade neither
+// marks it 已变化 nor sends a 要求已更新 card.
+func TestCardLegacyHandlerDeliveryIsCurrent(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "", 1)
+	e.w.assigned("t1")
+	n := e.notifier(t, false, stubEvents{})
+	mustSync(t, n)
+	d := e.st.rows["lark:u1/t1"]
+	if d.Role != "assignee" || d.MessageID == "" {
+		t.Fatalf("delivery %+v", d)
+	}
+	d.Object = ""
+	e.st.rows["lark:u1/t1"] = d
+	before := len(e.f.calls)
+	e.resync(t, n)
+	if got := len(e.f.cards()); got != 1 {
+		t.Fatalf("%d cards after the upgrade", got)
+	}
+	for _, c := range e.f.calls[before:] {
+		if strings.Contains(fmt.Sprint(c.Body), noteMoved) {
+			t.Fatal("legacy card marked changed", c)
+		}
+	}
+	// The record now keeps the basis, so a later change still reaches them.
+	tk := e.w.tasks["t1"]
+	tk.BasisVersion = 2
+	e.w.tasks["t1"] = tk
+	e.w.addCommit("t1", "task.basis", "")
+	e.resync(t, n)
+	if cs := e.f.cards(); len(cs) != 2 || !strings.Contains(cs[1], "要求已更新") {
+		t.Fatalf("cards after a later change %v", cs)
+	}
+}
+
 // A returned result reaches the handler as 被退回 with the reason as summary.
 func TestCardRejectedShowsReason(t *testing.T) {
 	e := newTopicEnv(t)

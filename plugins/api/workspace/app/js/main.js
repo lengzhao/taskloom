@@ -37,7 +37,7 @@ function showLogin() {
   $('account-password').hidden=true;$('account-name').hidden=true;closeAccountMenu();setSession(false);
   $('password-dialog').close();$('change-password').reset();
   $('project-dialog').close();activeList=null;leavePage();showArchived=false;goalsMine=true;skillTrust='';skillSearch='';
-  selected = ''; inboxSelected = ''; cursor = ''; people = null; current = null;
+  selected = ''; inboxSelected = ''; cursor = ''; people = null; ownAgents = []; current = null;
   freshIDs = new Set(); ownWrites = new Set(); inboxSeen = false; $('desktop-notify').hidden = true;
   detailKeep = null; earlier = { id: '', commits: [], more: false };
   // The next user's ⌘K must not list this user's recently opened tasks.

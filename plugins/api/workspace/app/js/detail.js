@@ -644,13 +644,13 @@ function renderProps(ctx) {
   const humans = candidates.filter(m => m.Kind === 'human' && m.Subject !== d.Task.Owner);
   if (w.CanManage && humans.length) {
     const to = memberSelect(humans, '选择新的负责人'), reason = el('input');
-    reason.placeholder = '移交原因（可选）'; reason.maxLength = 2000;
-    const form = h('form', null, field('更换负责人', to), field('原因', reason), h('div', 'actions', el('button', '移交')));
-    form.onsubmit = handle(() => confirmThen('移交后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {
+    reason.placeholder = '更换原因（可选）'; reason.maxLength = 2000;
+    const form = h('form', null, field('新的负责人', to), field('原因', reason), h('div', 'actions', el('button', '更换负责人')));
+    form.onsubmit = handle(() => confirmThen('更换后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {
       await settle(await api(path + '/owner', 'POST', { Owner: to.value, SeenOwner: d.Task.Owner, Reason: reason.value }), d.Task.ID);
-      notice('已移交给 ' + to.value, { ok: true });
+      notice('负责人已更换为 ' + to.value, { ok: true });
     }));
-    owner.append(h('details', null, el('summary', '移交'), form));
+    owner.append(h('details', null, el('summary', '更换负责人'), form));
   }
   side.append(owner);
 

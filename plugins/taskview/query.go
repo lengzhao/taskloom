@@ -41,17 +41,6 @@ type QueryDeps struct {
 	// Participants tells askers whom a question may name; reviewed as the
 	// twelfth reader of this read-only aggregation, no write capability.
 	Participants az.ParticipantLister `json:"participants"`
-	// Agents names the caller's own Agents, so a list row can say which of
-	// them take part in it; the thirteenth reader, kept because the row is
-	// derived per viewer on read and nothing about it is stored.
-	Agents AgentReader `json:"agents"`
-}
-
-// AgentReader names the caller's own Agents (to skip the per-row read when
-// there are none) and which of them take part in a task.
-type AgentReader interface {
-	az.AgentLister
-	az.AgentParticipation
 }
 type Query struct{ d QueryDeps }
 
@@ -62,7 +51,7 @@ func init() {
 // NewQuery builds the read-only task view aggregation.
 func NewQuery(d QueryDeps) (*Query, error) {
 	{
-		if d.Commits == nil || d.Transactions == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Reviews == nil || d.Identity == nil || d.Authorization == nil || d.Questions == nil || d.Plan == nil || d.Participants == nil || d.Agents == nil {
+		if d.Commits == nil || d.Transactions == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Reviews == nil || d.Identity == nil || d.Authorization == nil || d.Questions == nil || d.Plan == nil || d.Participants == nil {
 			return nil, fault.ErrInput
 		}
 		return &Query{d}, nil
@@ -279,13 +268,6 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 		if e = s.d.Authorization.Check(tx, p, "tasks.list", p.Tenant); e != nil {
 			return e
 		}
-		// A person sees which of their own Agents take part in each row.
-		var agents []az.MemberOption
-		if p.Kind == "human" {
-			if agents, e = s.d.Agents.AgentsOf(tx, p.Tenant, p.ID); e != nil {
-				return e
-			}
-		}
 		blocked := []taskview.Summary{}
 		// add derives one row; it reports whether the row joined the page.
 		add := func(t task.Task) error {
@@ -302,15 +284,6 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 				return e
 			}
 			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
-			if len(agents) > 0 {
-				in, e := s.d.Agents.AgentParticipants(tx, t.Tenant, t.ID, p.ID)
-				if e != nil {
-					return e
-				}
-				if len(in) > 0 {
-					row.Agents = in
-				}
-			}
 			joined, e := s.d.Participants.ListParticipants(tx, t.Tenant, t.ID)
 			if e != nil {
 				return e

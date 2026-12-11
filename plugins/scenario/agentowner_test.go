@@ -2,7 +2,6 @@ package scenario_test
 
 import (
 	"errors"
-	"slices"
 	"testing"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -35,11 +34,8 @@ func TestOwnerFollowsAndTakesOverOwnAgentsWork(t *testing.T) {
 		t.Fatal("the Agent's owner, and only they, follow its task")
 	}
 	rows, _, e := f.query.List(f.ctx, boss, taskview.ListFilter{IDs: []string{id}})
-	if e != nil || len(rows) != 1 || !slices.Equal(rows[0].Agents, []string{"bot"}) {
-		t.Fatal("list row names the owner's Agent", rows, e)
-	}
-	if rows, _, _ = f.query.List(f.ctx, lead, taskview.ListFilter{IDs: []string{id}}); len(rows) != 1 || rows[0].Agents != nil {
-		t.Fatal("rows name only the caller's own Agents", rows)
+	if e != nil || len(rows) != 1 || rows[0].Joined {
+		t.Fatal("the Agent's owner lists the task without joining it", rows, e)
 	}
 	if e = f.comment(boss, "boss-hint", id); e != nil {
 		t.Fatal("owner cannot guide their Agent", e)

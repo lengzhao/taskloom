@@ -93,7 +93,7 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 		// The owner's own result needs no acceptance (see flow), so their
 		// submission settles what they were asked, as approving would.
 		if p.ID == t.Owner {
-			if e = m.d.Questions.CloseAddressedTo(tx, p, t, v.RoundID, question.ClosedOnApproval); e != nil {
+			if e = m.d.Questions.CloseAddressedTo(tx, p, t, v.RoundID, question.ClosedOnOwnerSubmit); e != nil {
 				return flow.Ref{}, e
 			}
 		}

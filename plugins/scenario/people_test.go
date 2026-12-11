@@ -159,3 +159,78 @@ func TestAcceptKeepsOthersQuestions(t *testing.T) {
 		t.Fatal("answer did not release completion", s.Position, e)
 	}
 }
+
+// A change to the required subtasks also changes the basis: a person
+// handling the parent carries on under it without starting again, both when
+// an existing task is made required and when a required subtask is created.
+func TestRequiredSubtaskChangeRestartsHumanExecution(t *testing.T) {
+	f := setup(t, nil)
+	worker := f.human(t, "worker")
+	parent := f.named(t, "parent")
+	child := f.named(t, "child")
+	s, e := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: parent.Task.ID, Subject: "worker"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	old := *s.Execution
+	f.attach(t, "attach", child.Task.ID, parent.Task.ID, true)
+	view, e := f.snap(worker, parent.Task.ID)
+	if e != nil || view.Execution == nil || view.Execution.ID == old.ID || !view.Execution.Writable || view.Execution.Subject != "worker" || view.Execution.BasisVersion != f.basis(t, parent.Task.ID) || view.CanOpen {
+		t.Fatalf("no new manual execution after the plan change %+v %v", view.Execution, e)
+	}
+	before := view.Execution.ID
+	if _, e = f.tasks.Create(f.ctx, f.owner, "sub", taskcommand.Create{Title: "sub", Goal: "g", ParentID: parent.Task.ID, Required: true}); e != nil {
+		t.Fatal(e)
+	}
+	view, e = f.snap(worker, parent.Task.ID)
+	if e != nil || view.Execution.ID == before || !view.Execution.Writable || view.Execution.BasisVersion != f.basis(t, parent.Task.ID) {
+		t.Fatalf("no new manual execution after creating a required subtask %+v %v", view.Execution, e)
+	}
+	if _, e = f.results.Submit(f.ctx, worker, "stale", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: old.ID, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {
+		t.Fatal("old execution submitted", e)
+	}
+}
+
+// The owner's own submission is their acceptance: it closes the questions
+// asked of them, as approving would; questions to others still hold it.
+func TestOwnerHandlerSubmitClosesOwnQuestions(t *testing.T) {
+	f := setup(t, nil)
+	qs := f.questions()
+	expert := f.human(t, "expert")
+	d := f.create(t)
+	s, e := f.ex.Assign(f.ctx, f.owner, "self", execution.Assignment{TaskID: d.Task.ID, Subject: "owner"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	v := *s.Execution
+	if e = f.tasks.SetParticipant(f.ctx, f.owner, "add-expert", taskcommand.Participation{TaskID: d.Task.ID, Subject: "expert", Present: true}); e != nil {
+		t.Fatal(e)
+	}
+	s, e = qs.Ask(f.ctx, expert, "ask-owner", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "要不要顺便改文档？"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	mine := s.Questions[0]
+	s, e = qs.Ask(f.ctx, f.owner, "ask-expert", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "接口对吗？", Addressee: "expert"})
+	if e != nil || len(s.Questions) != 2 {
+		t.Fatal(s.Questions, e)
+	}
+	s, e = f.results.Submit(f.ctx, f.owner, "submit", delivery.Submit{TaskID: d.Task.ID, ExecutionID: v.ID, Body: "done myself"})
+	if e != nil || s.Position.Status != "active" || len(s.Questions) != 1 || s.Questions[0].Addressee != "expert" {
+		t.Fatal("owner's question not closed, or others' released", s.Position, s.Questions, e)
+	}
+	c, e := f.commits.List(f.ctx, "t", d.Task.ID, 0, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	closed := false
+	for _, x := range c {
+		closed = closed || (x.Kind == question.KindClosed && x.RefID == mine.CommitID && x.Body == "验收通过时关闭" && x.Author == "owner")
+	}
+	if !closed {
+		t.Fatal("closing commit missing")
+	}
+	if s, e = qs.Answer(f.ctx, expert, "answer", question.Answer{TaskID: d.Task.ID, QuestionID: s.Questions[0].ID, Body: "对"}); e != nil || s.Position.Status != "completed" {
+		t.Fatal("answer did not complete", s.Position, e)
+	}
+}

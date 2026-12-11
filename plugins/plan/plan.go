@@ -13,6 +13,7 @@ import (
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	capcommand "github.com/lengzhao/taskloom/cap/command"
 	"github.com/lengzhao/taskloom/cap/commit"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
@@ -22,10 +23,12 @@ import (
 	"github.com/lengzhao/taskloom/runtime/command"
 )
 
-// Deps has seven fields, reviewed: the command lifecycle, plus checks on each
+// Deps has eight fields, reviewed: the command lifecycle, plus checks on each
 // task touched (authorization, flow phase) and the facts one placement writes
-// together (relation, parent basis, parent commit, change events). Splitting
-// any of them out would break the single transaction a placement needs.
+// together (relation, parent basis, parent commit, change events, and the
+// restart of a person's work on the parent's new basis). Splitting any of
+// them out would break the single transaction a placement needs. Assigner is
+// the execution module's own write: execution rules stay there.
 type Deps struct {
 	Commands      capcommand.Handler `json:"commands"`
 	Authorization az.Authorizer      `json:"authorization"`
@@ -34,6 +37,7 @@ type Deps struct {
 	Plan          capplan.Store      `json:"plan"`
 	Commits       commit.Log         `json:"commits"`
 	Events        record.EventWriter `json:"events"`
+	Assigner      execution.Assigner `json:"assigner"`
 }
 type Module struct{ d Deps }
 
@@ -42,7 +46,7 @@ func init() {
 }
 
 func New(d Deps) (*Module, error) {
-	if d.Commands == nil || d.Authorization == nil || d.Tasks == nil || d.Flow == nil || d.Plan == nil || d.Commits == nil || d.Events == nil {
+	if d.Commands == nil || d.Authorization == nil || d.Tasks == nil || d.Flow == nil || d.Plan == nil || d.Commits == nil || d.Events == nil || d.Assigner == nil {
 		return nil, errors.New("plan command dependencies required")
 	}
 	return &Module{d}, nil
@@ -189,13 +193,16 @@ func required(id string, from, to side) bool {
 }
 
 // record advances the parent's basis when its required set changed, so
-// executions, results and reviews on the old plan stop counting, then appends
+// executions, results and reviews on the old plan stop counting, while a
+// person handling the parent carries on under the new basis; then it appends
 // the change to the parent's timeline under the resulting version.
 func (m *Module) record(ctx context.Context, p identity.Principal, parentID string, advance bool, body string) error {
 	var t task.Task
 	var e error
 	if advance {
-		t, e = m.d.Tasks.AdvanceBasis(ctx, p.Tenant, parentID)
+		if t, e = m.d.Tasks.AdvanceBasis(ctx, p.Tenant, parentID); e == nil {
+			e = m.d.Assigner.FollowBasis(ctx, p.Tenant, parentID)
+		}
 	} else {
 		t, e = m.d.Tasks.GetTask(ctx, p.Tenant, parentID)
 	}

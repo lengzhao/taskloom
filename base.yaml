@@ -204,6 +204,7 @@ plan-commands:
     plan: sql
     commits: sql
     events: sql
+    assigner: execution-commands
 
 work-api:
   use: api/work

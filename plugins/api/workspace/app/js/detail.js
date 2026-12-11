@@ -206,8 +206,9 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     const body = textarea('Body', false, '填写本次任务的处理结果；也可以只交付文件或链接');
     const extra = attachInputs();
     const replacing = !!w.Result;
-    // The owner handling their own task has nobody to accept it: submitting completes it.
-    const label = d.Task.Owner === w.Viewer && !w.Questions?.length ? '提交并完成' : replacing ? '替换结果' : '提交结果';
+    // The owner handling their own task has nobody to accept it: submitting completes it
+    // and closes what they were asked; only questions to others still hold it.
+    const label = d.Task.Owner === w.Viewer && !w.Questions?.some(q => q.Addressee !== d.Task.Owner) ? '提交并完成' : replacing ? '替换结果' : '提交结果';
     const form = h('form', null, field(replacing ? '新的处理结果（会替换当前结果）' : '提交处理结果', body), extra.node, h('div', 'actions', el('button', label, replacing ? '' : 'primary')));
     form.onsubmit = handle(async () => { await ctx.send('/results', { ...ctx.ref, Body: body.value, ...await extra.collect(ctx.path, body.value) }); });
     panel.append(replacing ? h('details', null, el('summary', '替换已提交的结果'), form) : compact ? h('details', null, el('summary', '提交处理结果'), form) : form);
@@ -615,7 +616,7 @@ function renderPlan(ctx) {
     const li = h('li', null, button(c.Title, open(c.TaskID), 'link'), status(c), el('span', (c.Required ? '必需' : '非必需') + (mode ? ' · ' + mode : ''), 'muted small'));
     if (manage) {
       const seen = { SeenParentID: d.Task.ID, SeenRequired: c.Required };
-      li.append(button(c.Required ? '改为非必需' : '改为必需', () => confirmThen('调整必需子任务会改变本任务的要求，进行中的处理需要按新要求重新开始。继续？', place(c.TaskID, { ...seen, ParentID: d.Task.ID, Required: !c.Required })), 'link dt-kid-action'));
+      li.append(button(c.Required ? '改为非必需' : '改为必需', () => confirmThen('调整必需子任务会改变本任务的要求，已提交的结果不再算数；人工处理人直接按新要求继续，Agent 需要重新开始。继续？', place(c.TaskID, { ...seen, ParentID: d.Task.ID, Required: !c.Required })), 'link dt-kid-action'));
     }
     ul.append(li);
   }

@@ -36,8 +36,8 @@ type Commands interface {
 	Close(ctx context.Context, token, key string, in Close) (flow.Ref, error)
 }
 
-// ClosedOnApproval is the reason recorded when the owner's approval closes
-// the questions addressed to them.
+// ClosedOnApproval is the reason recorded when the owner's approval, or their
+// own submission as handler, closes the questions addressed to them.
 const ClosedOnApproval = "验收通过时关闭"
 
 // Closer closes, inside the caller's command transaction, every open question

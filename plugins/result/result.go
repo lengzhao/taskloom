@@ -24,8 +24,8 @@ import (
 
 // ResultDeps has eight fields: a result is a commit (commits) registered as
 // the round's result (results) by a live execution the execution module
-// pins (executions), and an approval closes the owner's open questions
-// (questions), besides the command lifecycle, the task, its flow position and
+// pins (executions), and an approval, or the owner's own submission, closes
+// the owner's open questions (questions), besides the command lifecycle, the task, its flow position and
 // the change event. Questions is the question module's own write, so the
 // approval and its closings stay one transaction without this module
 // writing question records.
@@ -89,6 +89,13 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 		}
 		if e = m.d.Results.RegisterResult(tx, delivery.Result{Tenant: t.Tenant, TaskID: t.ID, RoundID: v.RoundID, ExecutionID: v.ID, CommitID: c.ID}); e != nil {
 			return flow.Ref{}, e
+		}
+		// The owner's own result needs no acceptance (see flow), so their
+		// submission settles what they were asked, as approving would.
+		if p.ID == t.Owner {
+			if e = m.d.Questions.CloseAddressedTo(tx, p, t, v.RoundID, question.ClosedOnApproval); e != nil {
+				return flow.Ref{}, e
+			}
 		}
 		ref, err := taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
 		ref.ResultID = c.ID

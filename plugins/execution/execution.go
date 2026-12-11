@@ -120,6 +120,39 @@ func (m *ExecutionModule) AssignCreated(ctx context.Context, tenant, taskID, sub
 	return e
 }
 
+// FollowBasis implements execution.Assigner.
+func (m *ExecutionModule) FollowBasis(ctx context.Context, tenant, taskID string) error {
+	subject, e := m.d.Executions.Assignee(ctx, tenant, taskID)
+	if errors.Is(e, fault.ErrNotFound) || (e == nil && subject == "") {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	who, e := m.d.Principals.Resolve(ctx, tenant, subject)
+	if e != nil || who.Kind != "human" {
+		return e
+	}
+	member, e := m.d.Members.GetMember(ctx, tenant, who.ID)
+	if e != nil || !member.Active {
+		// Someone must reassign the task; the old execution stays unable to submit.
+		return nil
+	}
+	t, e := m.d.Tasks.GetTask(ctx, tenant, taskID)
+	if e != nil {
+		return e
+	}
+	pos, e := m.d.Flow.CheckOpen(ctx, t)
+	if e != nil {
+		return e
+	}
+	if e = m.Fence(ctx, tenant, taskID); e != nil {
+		return e
+	}
+	_, e = m.start(ctx, t, pos, who.ID, "")
+	return e
+}
+
 // assign makes subject the task's handler: an active member who becomes a
 // participant, fencing the current execution. A person needs no separate
 // claim, so their manual work starts here; an Agent still claims, binding

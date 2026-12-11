@@ -69,13 +69,22 @@ type Progress interface {
 	RecordProgress(ctx context.Context, p identity.Principal, tenant, taskID string) error
 }
 
-// Assigner assigns a task created in the caller's command transaction, so
-// creating and assigning it is one atomic command. The caller has
-// authenticated and authorized the actor; Assigner checks the subject is an
-// active member, makes it a participant, fences the current execution and,
-// for a person, starts their manual work. It writes no change event.
+// Assigner starts a handler's work inside the caller's command transaction.
+// The caller has authenticated and authorized the actor and announces the
+// change itself; Assigner writes no change event.
 type Assigner interface {
+	// AssignCreated assigns a task created in the same transaction, so
+	// creating and assigning it is one atomic command. It checks the subject
+	// is an active member, makes it a participant, fences the current
+	// execution and, for a person, starts their manual work.
 	AssignCreated(ctx context.Context, tenant, taskID, subject, assigner string) error
+	// FollowBasis is called after the caller advanced the task's basis. A
+	// person handling the task needs no claim, so their work restarts on the
+	// new basis at once: the current execution is fenced and a new one opens
+	// in the same round. An Agent's execution is left as it is, unable to
+	// submit on the old basis, until the Agent claims again; nothing happens
+	// when nobody handles the task or the person is no longer an active member.
+	FollowBasis(ctx context.Context, tenant, taskID string) error
 }
 
 // Executor is what a task command needs from the caller's own execution of

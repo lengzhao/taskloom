@@ -46,11 +46,13 @@ type Deps struct {
 	Executor execution.Executor `json:"executor"`
 	// Placer places a task created under a parent in the same transaction.
 	Placer plan.Placer `json:"placer"`
-	// Assigner assigns a task created in the same transaction.
+	// Assigner assigns a task created in the same transaction, and restarts
+	// a person's work when Edit changes the basis.
 	// Thirteen fields, reviewed: every one is a capability a task command
 	// writes or checks in its own transaction. Placement and assignment rules
 	// stay in the plan and execution modules; Placer and Assigner only let
-	// creation, placing and assigning be one atomic command.
+	// creation, placing and assigning, or a basis edit and the handler's
+	// restart, be one atomic command.
 	Assigner execution.Assigner `json:"assigner"`
 }
 
@@ -357,6 +359,10 @@ func (s *Service) Edit(ctx context.Context, token, key string, in api.Edit) (api
 		}
 		t, e = s.d.Tasks.UpdateBasis(tx, task.BasisChange{Tenant: p.Tenant, TaskID: in.TaskID, Goal: in.Goal, Criteria: in.Criteria})
 		if e != nil {
+			return nil, e
+		}
+		// A person handling the task works on the new basis at once; an Agent claims again.
+		if e = s.d.Assigner.FollowBasis(tx, p.Tenant, t.ID); e != nil {
 			return nil, e
 		}
 		if _, e = s.d.Flow.Refresh(tx, t); e != nil {

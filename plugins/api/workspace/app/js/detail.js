@@ -187,8 +187,6 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     const done = kids.filter(c => c.Status === 'completed').length;
     title = '阻塞：等待必需子任务完成' + (kids.length ? `（可见 ${done}/${kids.length}）` : '');
   }
-  // Approval is recorded but completion still waits on open questions; say both.
-  else if (w.Review?.Outcome === 'approved' && w.Questions?.length) title = '已通过，等待问题回答后完成';
   else if (w.NextActor) title = mine ? '下一步：' + MINE_LABEL[mine] : '下一步等待：' + ACTOR_LABEL[w.NextActor];
   else title = '暂无需要处理的事项';
   const head = h('div', 'next-head', el('strong', title));
@@ -208,7 +206,9 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     const body = textarea('Body', false, '填写本次任务的处理结果；也可以只交付文件或链接');
     const extra = attachInputs();
     const replacing = !!w.Result;
-    const form = h('form', null, field(replacing ? '新的处理结果（会替换当前结果）' : '提交处理结果', body), extra.node, h('div', 'actions', el('button', replacing ? '替换结果' : '提交结果', replacing ? '' : 'primary')));
+    // The owner handling their own task has nobody to accept it: submitting completes it.
+    const label = d.Task.Owner === w.Viewer && !w.Questions?.length ? '提交并完成' : replacing ? '替换结果' : '提交结果';
+    const form = h('form', null, field(replacing ? '新的处理结果（会替换当前结果）' : '提交处理结果', body), extra.node, h('div', 'actions', el('button', label, replacing ? '' : 'primary')));
     form.onsubmit = handle(async () => { await ctx.send('/results', { ...ctx.ref, Body: body.value, ...await extra.collect(ctx.path, body.value) }); });
     panel.append(replacing ? h('details', null, el('summary', '替换已提交的结果'), form) : compact ? h('details', null, el('summary', '提交处理结果'), form) : form);
   }
@@ -223,10 +223,9 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
       if (outcome === 'rejected' && !reason.value.trim()) { reason.focus(); throw Error('验收不通过时请写明需要修改的地方') }
       return ctx.send('/review', { CommitID: res.CommitID, Outcome: outcome, Reason: reason.value });
     };
-    // When the owner handled the task themself there is no second person checking: it is a confirmation.
-    const own = w.Assignee === d.Task.Owner;
-    panel.append(h('div', 'next-review', el('label', own ? '确认自己的结果' : '验收当前结果'), reason));
-    actions.append(button(own ? '确认完成' : '验收通过', () => verdict('approved'), 'primary'), button(own ? '还要修改' : '不通过，退回修改', () => verdict('rejected'), 'danger'));
+    // The owner's own result completes on submit, so a pending result is always someone else's.
+    panel.append(h('div', 'next-review', el('label', '验收当前结果'), reason));
+    actions.append(button('验收通过', () => verdict('approved'), 'primary'), button('不通过，退回修改', () => verdict('rejected'), 'danger'));
   }
   // Assigning an executor is the owner's next step when nobody is assigned yet.
   // Assigning stays open while blocked on subtasks: only delivery waits, the work may start.
@@ -585,7 +584,8 @@ function renderBasisView(container, view, { editable = false, onDone } = {}) {
       input.value = d.Task[name];
       f.append(field(text, input));
     }
-    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', '处理已开始：保存后处理人需要按新要求重新开始，已提交的结果不再算数。', 'muted small'));
+    // A person carries on under the new requirements at once; an Agent claims again.
+    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', ex.CredentialID ? '处理已开始：保存后 Agent 需要按新要求重新开始，已提交的结果不再算数。' : '处理已开始：保存后处理人直接按新要求继续，已提交的结果不再算数。', 'muted small'));
     f.append(h('div', 'actions', el('button', '保存要求', 'primary')));
     f.onsubmit = handle(async () => { await done(await api(path, 'PATCH', { ...formdata(f), BasisVersion: d.Task.BasisVersion })) });
     box.append(h('details', null, el('summary', '修改要求'), f));

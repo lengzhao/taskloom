@@ -46,6 +46,7 @@ type noAssigner struct{}
 func (noAssigner) AssignCreated(context.Context, string, string, string, string) error {
 	return fault.ErrInput
 }
+func (noAssigner) FollowBasis(context.Context, string, string) error { return nil }
 
 // noPlacer stands in for the plan module; these tests create no subtasks.
 type noPlacer struct{}

@@ -105,7 +105,7 @@
 | 路径（/tasks/{id} 下） | 说明 |
 | --- | --- |
 | POST /assign | Subject；分配给人即开始人工执行 |
-| POST /start | BasisVersion；Agent 认领，或人在要求变更后重新开始 |
+| POST /start | BasisVersion；Agent 认领，或人的执行失效后（如调整必需子任务）重新开始；修改要求时人工处理人已同事务重新开始，无需调用 |
 | GET /results/{result_id} | 按稳定结果 commit ID 读取正文分页；可用 `cursor` 续读，见下文 |
 | POST /results | ExecutionID、Body、可选 Files、Links（三者至少一项，见[文件](#文件)） |
 | POST /review | CommitID（当前结果 commit）、Outcome（approved/rejected）、Reason（退回必填） |

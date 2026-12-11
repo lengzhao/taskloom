@@ -118,8 +118,9 @@ const waitingChildren = "等待必需子任务完成"
 
 // derive fills State and Waiting from facts. done reports that an active task
 // satisfies completion: a valid result for the current basis, the owner's
-// approval when acceptance is manual, no open question in the round and every
-// direct required subtask completed.
+// approval when acceptance is manual and someone other than the owner
+// submitted, no open question in the round and every direct required subtask
+// completed.
 func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position) (capflow.Position, bool, error) {
 	if p.Status == capflow.PhaseCompleted {
 		p.State = capflow.StepCompleted
@@ -171,7 +172,9 @@ func (c *Controller) result(ctx context.Context, t task.Task, p capflow.Position
 	if result.BasisVersion != t.BasisVersion {
 		return capflow.StepExecuting, "结果依据已失效", nil
 	}
-	if p.Acceptance == capflow.AcceptanceNone {
+	// The owner accepts others' work; a result the owner submitted as handler
+	// needs no acceptance from themselves, whatever the acceptance mode.
+	if p.Acceptance == capflow.AcceptanceNone || result.Author == t.Owner {
 		return capflow.StepExecuting, "", nil
 	}
 	r, e := c.d.Reviews.LatestReview(ctx, t.Tenant, t.ID, v.CommitID)

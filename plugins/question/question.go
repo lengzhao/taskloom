@@ -166,6 +166,28 @@ func (m *QuestionModule) Answer(ctx context.Context, token, key string, in quest
 	})
 }
 
+// CloseAddressedTo implements question.Closer.
+func (m *QuestionModule) CloseAddressedTo(ctx context.Context, p identity.Principal, t task.Task, roundID, reason string) error {
+	open, e := m.d.Questions.OpenQuestions(ctx, t.Tenant, t.ID, roundID)
+	if e != nil {
+		return e
+	}
+	for _, q := range open {
+		if q.Addressee != p.ID {
+			continue
+		}
+		c, e := m.appendCommit(ctx, p, t, question.KindClosed, reason, q.CommitID)
+		if e != nil {
+			return e
+		}
+		q.AnswerCommitID = c.ID
+		if e = m.d.Questions.AnswerQuestion(ctx, q); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 // Close settles an open question of the current round without an answer.
 // The asker may withdraw it and the owner may release the task from it; the
 // addressee answers instead. The reason is the closing commit.

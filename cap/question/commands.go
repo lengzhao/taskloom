@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/task"
 )
 
 // Ask raises a request for input to the task owner inside the round the
@@ -32,4 +34,15 @@ type Commands interface {
 	Ask(ctx context.Context, token, key string, in Ask) (flow.Ref, error)
 	Answer(ctx context.Context, token, key string, in Answer) (flow.Ref, error)
 	Close(ctx context.Context, token, key string, in Close) (flow.Ref, error)
+}
+
+// ClosedOnApproval is the reason recorded when the owner's approval closes
+// the questions addressed to them.
+const ClosedOnApproval = "验收通过时关闭"
+
+// Closer closes, inside the caller's command transaction, every open question
+// of the round addressed to p, each with a closing commit by p carrying the
+// reason, as Close would. The caller has authorized p and announces the change.
+type Closer interface {
+	CloseAddressedTo(ctx context.Context, p identity.Principal, t task.Task, roundID, reason string) error
 }

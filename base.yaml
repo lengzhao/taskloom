@@ -173,6 +173,7 @@ result-commands:
     results: sql
     commits: sql
     events: sql
+    questions: question-commands
 question-commands:
   use: commands/question
   deps:

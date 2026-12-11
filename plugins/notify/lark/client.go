@@ -152,3 +152,107 @@ func (c *client) dropToken(token string) {
 		c.token = ""
 	}
 }
+
+// createChat creates a topic-mode group (话题群) and returns its chat_id.
+func (c *client) createChat(ctx context.Context, name, description string, userIDs []string) (string, error) {
+	tok, err := c.tenantToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		apiResp
+		Data struct {
+			ChatID string `json:"chat_id"`
+		} `json:"data"`
+	}
+	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/chats?user_id_type=user_id", tok, map[string]any{
+		"name": name, "description": description, "user_id_list": userIDs,
+		"chat_mode": "group", "group_message_type": "thread",
+	}, &out)
+	if err != nil {
+		return "", err
+	}
+	if out.Data.ChatID == "" {
+		return "", errors.New("lark: createChat returned no chat_id")
+	}
+	return out.Data.ChatID, nil
+}
+
+// addMembers adds users (Feishu user_id) to a chat.
+func (c *client) addMembers(ctx context.Context, chatID string, userIDs []string) error {
+	return c.members(ctx, http.MethodPost, chatID, userIDs)
+}
+
+// removeMembers removes users (Feishu user_id) from a chat.
+func (c *client) removeMembers(ctx context.Context, chatID string, userIDs []string) error {
+	return c.members(ctx, http.MethodDelete, chatID, userIDs)
+}
+
+func (c *client) members(ctx context.Context, method, chatID string, userIDs []string) error {
+	tok, err := c.tenantToken(ctx)
+	if err != nil {
+		return err
+	}
+	var out struct{ apiResp }
+	return c.do(ctx, method, "/open-apis/im/v1/chats/"+url.PathEscape(chatID)+"/members?member_id_type=user_id", tok,
+		map[string]any{"id_list": userIDs}, &out)
+}
+
+// renameChat changes a chat's name.
+func (c *client) renameChat(ctx context.Context, chatID, name string) error {
+	tok, err := c.tenantToken(ctx)
+	if err != nil {
+		return err
+	}
+	var out struct{ apiResp }
+	return c.do(ctx, http.MethodPut, "/open-apis/im/v1/chats/"+url.PathEscape(chatID), tok,
+		map[string]string{"name": name}, &out)
+}
+
+// sendToChat posts a message into a chat and returns its message ID.
+func (c *client) sendToChat(ctx context.Context, chatID, msgType string, content []byte) (string, error) {
+	tok, err := c.tenantToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		apiResp
+		Data struct {
+			MessageID string `json:"message_id"`
+		} `json:"data"`
+	}
+	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/messages?receive_id_type=chat_id", tok, map[string]string{
+		"receive_id": chatID, "msg_type": msgType, "content": string(content),
+	}, &out)
+	if err != nil {
+		return "", err
+	}
+	if out.Data.MessageID == "" {
+		return "", errors.New("lark: sendToChat returned no message_id")
+	}
+	return out.Data.MessageID, nil
+}
+
+// replyInThread replies to rootID inside its topic and returns the new message ID.
+func (c *client) replyInThread(ctx context.Context, rootID, msgType string, content []byte) (string, error) {
+	tok, err := c.tenantToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		apiResp
+		Data struct {
+			MessageID string `json:"message_id"`
+		} `json:"data"`
+	}
+	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/messages/"+url.PathEscape(rootID)+"/reply", tok, map[string]any{
+		"msg_type": msgType, "content": string(content), "reply_in_thread": true,
+	}, &out)
+	if err != nil {
+		return "", err
+	}
+	if out.Data.MessageID == "" {
+		return "", errors.New("lark: replyInThread returned no message_id")
+	}
+	return out.Data.MessageID, nil
+}

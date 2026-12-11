@@ -204,3 +204,36 @@ func TestAgentCannotSelfManage(t *testing.T) {
 		t.Fatalf("agent create: %v", e)
 	}
 }
+
+func TestReactivateOwnAgentLimit(t *testing.T) {
+	v := newEnv(t)
+	zs, _ := owners(t, v)
+	ctx := context.Background()
+	var first, last string
+	for i := 0; i < 10; i++ {
+		s, e := v.Security.CreateOwnAgent(ctx, zs, fmt.Sprint("k", i), "zs", fmt.Sprint("a", i))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if i == 0 {
+			first = s
+		}
+		last = s
+	}
+	if e := v.Security.SetOwnAgentActive(ctx, zs, "off", first, false); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := v.Security.CreateOwnAgent(ctx, zs, "k10", "zs", "a10"); e != nil {
+		t.Fatal(e)
+	}
+	if e := v.Security.SetOwnAgentActive(ctx, zs, "on", first, true); !errors.Is(e, fault.ErrConflict) {
+		t.Fatalf("re-enable over cap: %v", e)
+	}
+	// An administrator's re-enable is capped by the owner's count too.
+	if e := v.Security.SetOwnAgentActive(ctx, v.Admin, "admin-on", first, true); !errors.Is(e, fault.ErrConflict) {
+		t.Fatalf("admin re-enable over cap: %v", e)
+	}
+	if e := v.Security.SetOwnAgentActive(ctx, zs, "still-on", last, true); e != nil {
+		t.Fatalf("re-enable active: %v", e)
+	}
+}

@@ -157,6 +157,22 @@ func (s *Service) SetOwnAgentActive(ctx context.Context, token, key, subject str
 		if err != nil {
 			return nil, err
 		}
+		if active {
+			// Re-enabling counts toward the owner's cap, whoever re-enables.
+			member, err := s.d.Members.GetMember(tx, p.Tenant, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !member.Active {
+				agents, err := s.d.Agents.AgentsOf(tx, p.Tenant, p.OwnerID)
+				if err != nil {
+					return nil, err
+				}
+				if len(agents) >= maxOwnAgents {
+					return nil, fault.Conflict("agent_limit")
+				}
+			}
+		}
 		if err = s.d.Members.SetMember(tx, authorization.Member{Tenant: p.Tenant, Subject: p.ID, Role: "member", Active: active}); err != nil {
 			return nil, err
 		}

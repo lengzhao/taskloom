@@ -126,6 +126,8 @@ type memStore struct {
 	startOK bool
 	// onSaveTopic runs after each saved topic.
 	onSaveTopic func(notify.TaskTopic)
+	// saveErr, when set, fails every SaveDelivery.
+	saveErr error
 }
 
 func (s *memStore) Delivery(_ context.Context, _, subject, id string) (notify.Delivery, error) {
@@ -155,6 +157,9 @@ func (s *memStore) SaveDelivery(ctx context.Context, d notify.Delivery) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.saveErr != nil {
+		return s.saveErr
+	}
 	s.rows[d.Subject+"/"+d.TaskID] = d
 	return nil
 }

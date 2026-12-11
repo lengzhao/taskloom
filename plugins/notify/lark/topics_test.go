@@ -978,3 +978,39 @@ func TestTopicReplyListsAttachments(t *testing.T) {
 	}
 	mustContain(t, "reply", lines[0], "附件：设计.pdf、f9", "链接：", "文档", "https://x.example/doc")
 }
+
+// Moving a DM card pushes it into the topic first; the DM card is turned
+// static only after that push is recorded, so a storage fault leaves it live.
+func TestTopicMoveKeepsDirectCardOnPushFault(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	e.w.ask("t1", "q1", "lark:u1")
+	mustSync(t, e.notifier(t, false, stubEvents{}))
+	dm := e.st.rows["lark:u1/t1"].MessageID
+	e.st.saveErr = errors.New("db down")
+	e.st.cursor = 0
+	if err := e.notifier(t, true, stubEvents{}).Sync(context.Background()); !errors.Is(err, e.st.saveErr) {
+		t.Fatal("storage fault not reported", err)
+	}
+	if ups := e.f.ops("update"); len(ups) != 0 {
+		t.Fatalf("DM card %s turned static before the push was recorded: %+v", dm, ups)
+	}
+	if got := e.st.rows["lark:u1/t1"].MessageID; got != dm {
+		t.Fatal("record changed", got)
+	}
+	// The order on success: the topic card goes out, then the DM turns static.
+	e = newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	e.w.ask("t1", "q1", "lark:u1")
+	mustSync(t, e.notifier(t, false, stubEvents{}))
+	e.resync(t, e.notifier(t, true, stubEvents{}))
+	var order []string
+	for _, c := range e.f.calls {
+		if c.Op == "reply" || c.Op == "update" {
+			order = append(order, c.Op)
+		}
+	}
+	if strings.Join(order, ",") != "reply,update" {
+		t.Fatalf("order %v", order)
+	}
+}

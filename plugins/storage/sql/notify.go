@@ -43,6 +43,7 @@ type notifyTopicRow struct {
 	ProjectID     string
 	ChatID        string
 	RootMessageID string
+	Status        string
 	Mirrored      int64
 	Skipped       int
 	RefreshedAt   int64 // Unix seconds; 0 when never refreshed
@@ -51,7 +52,7 @@ type notifyTopicRow struct {
 }
 
 func toTopic(r notifyTopicRow) notify.TaskTopic {
-	t := notify.TaskTopic{Tenant: r.Tenant, TaskID: r.TaskID, ProjectID: r.ProjectID, ChatID: r.ChatID, RootMessageID: r.RootMessageID,
+	t := notify.TaskTopic{Tenant: r.Tenant, TaskID: r.TaskID, ProjectID: r.ProjectID, ChatID: r.ChatID, RootMessageID: r.RootMessageID, Status: r.Status,
 		Mirrored: r.Mirrored, Skipped: r.Skipped, Dirty: r.Dirty, Frozen: r.Frozen}
 	if r.RefreshedAt != 0 {
 		t.RefreshedAt = time.Unix(r.RefreshedAt, 0)
@@ -107,7 +108,7 @@ func (s *Store) SaveTaskTopic(ctx context.Context, t notify.TaskTopic) error {
 	return s.Do(ctx, func(tx context.Context) error {
 		return s.use(tx, true, func(db *gorm.DB) error {
 			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyTopicRow{
-				Key: key(t.Tenant, t.TaskID), Tenant: t.Tenant, TaskID: t.TaskID, ProjectID: t.ProjectID, ChatID: t.ChatID, RootMessageID: t.RootMessageID,
+				Key: key(t.Tenant, t.TaskID), Tenant: t.Tenant, TaskID: t.TaskID, ProjectID: t.ProjectID, ChatID: t.ChatID, RootMessageID: t.RootMessageID, Status: t.Status,
 				Mirrored: t.Mirrored, Skipped: t.Skipped, RefreshedAt: at, Dirty: t.Dirty, Frozen: t.Frozen}).Error
 		})
 	})

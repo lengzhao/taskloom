@@ -136,12 +136,24 @@ func (c *client) do(ctx context.Context, method, path, token string, body, out a
 		if token != "" && tokenRejected[env.Code] {
 			c.dropToken(token)
 		}
-		return fmt.Errorf("lark: %s %s: code %d: %s", method, path, env.Code, env.Msg)
+		return &apiError{method: method, path: path, code: env.Code, msg: env.Msg}
 	}
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("lark: %s %s: http %d", method, path, resp.StatusCode)
 	}
 	return nil
+}
+
+// apiError is Feishu answering a request with a non-zero code: the request
+// arrived and was refused, unlike a transport failure.
+type apiError struct {
+	method, path string
+	code         int
+	msg          string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("lark: %s %s: code %d: %s", e.method, e.path, e.code, e.msg)
 }
 
 // dropToken forgets the cached token if it is still the rejected one.

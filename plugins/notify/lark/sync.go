@@ -27,8 +27,18 @@ const (
 // Sync handles the events after the saved cursor, or builds the baseline on
 // the first run (or when the cursor fell below pruned events). Run calls it
 // every PollSeconds. Only storage errors are returned; then the cursor stays
-// and the batch is handled again. Feishu failures are logged and not retried.
+// and the batch is handled again. Feishu failures are logged and not retried
+// (topic replies are retried a few times first). With topics on, the root
+// cards held back by the refresh interval are flushed at the end.
 func (n *Notifier) Sync(ctx context.Context) error {
+	n.names = nil
+	if err := n.syncEvents(ctx); err != nil || !n.c.Topics {
+		return err
+	}
+	return n.flushDirty(ctx)
+}
+
+func (n *Notifier) syncEvents(ctx context.Context) error {
 	tenant := n.c.Tenant
 	seq, ok, err := n.d.Store.NotifyCursor(ctx, tenant)
 	if err != nil {
@@ -46,7 +56,7 @@ func (n *Notifier) Sync(ctx context.Context) error {
 		if err != nil || len(events) == 0 {
 			return err
 		}
-		ids, access := map[string]bool{}, false
+		ids, projects, access := map[string]bool{}, map[string]bool{}, false
 		for _, e := range events {
 			switch e.Kind {
 			case record.EventTaskChanged:
@@ -62,9 +72,19 @@ func (n *Notifier) Sync(ctx context.Context) error {
 					ids[e.Resource] = true
 				case errors.Is(err, fault.ErrNotFound):
 					access = true
+					if n.c.Topics {
+						if err = n.addProject(ctx, projects, e.Resource); err != nil {
+							return err
+						}
+					}
 				default:
 					return err
 				}
+			}
+		}
+		for _, id := range sorted(projects) {
+			if _, _, err = n.syncGroup(ctx, id); err != nil {
+				return err
 			}
 		}
 		if access {
@@ -76,6 +96,11 @@ func (n *Notifier) Sync(ctx context.Context) error {
 			if err = n.reconcile(ctx, id); err != nil {
 				return err
 			}
+			if n.c.Topics {
+				if err = n.topic(ctx, id); err != nil {
+					return err
+				}
+			}
 		}
 		seq = events[len(events)-1].Sequence
 		if err = n.d.Store.SetNotifyCursor(ctx, tenant, seq); err != nil {
@@ -85,6 +110,29 @@ func (n *Notifier) Sync(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// addProject adds resource to projects when it names a project that already
+// has a topic group: its name and members are synced. A project without a
+// group gets one when its first task is pushed.
+func (n *Notifier) addProject(ctx context.Context, projects map[string]bool, resource string) error {
+	_, err := n.d.Projects.GetProject(ctx, n.c.Tenant, resource)
+	switch {
+	case err == nil:
+	case errors.Is(err, fault.ErrNotFound):
+		return nil
+	default:
+		return err
+	}
+	_, err = n.d.Store.ProjectChat(ctx, n.c.Tenant, resource)
+	switch {
+	case err == nil:
+		projects[resource] = true
+		return nil
+	case errors.Is(err, fault.ErrNotFound):
+		return nil
+	}
+	return err
 }
 
 // baseline moves the cursor to the newest event and records every task each

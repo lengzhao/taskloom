@@ -26,6 +26,7 @@ type ProjectChat struct {
 // message (the task card) and how far the task has been mirrored into it.
 type TaskTopic struct {
 	Tenant, TaskID, ProjectID, ChatID, RootMessageID string
+	Status                                           string    // the task's status text last seen (see the root card title); a change into done or cancelled is announced once
 	Mirrored                                         int64     // highest commit sequence already replied into the topic
 	Skipped                                          int       // commits given up on and not yet announced
 	RefreshedAt                                      time.Time // last successful refresh of the root card

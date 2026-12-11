@@ -390,12 +390,12 @@ func TestNotifyProjectChatAndTaskTopic(t *testing.T) {
 	}
 
 	at := time.Unix(1_700_000_000, 0)
-	topic := notify.TaskTopic{Tenant: "t", TaskID: "a", ProjectID: "p1", ChatID: "oc_2", RootMessageID: "om_1", Mirrored: 7, Skipped: 2, RefreshedAt: at, Dirty: true}
+	topic := notify.TaskTopic{Tenant: "t", TaskID: "a", ProjectID: "p1", ChatID: "oc_2", RootMessageID: "om_1", Status: "已完成", Mirrored: 7, Skipped: 2, RefreshedAt: at, Dirty: true}
 	if err = s.SaveTaskTopic(ctx, topic); err != nil {
 		t.Fatal(err)
 	}
 	gt, err := s.TaskTopic(ctx, "t", "a")
-	if err != nil || !gt.RefreshedAt.Equal(at) || gt.Mirrored != 7 || gt.Skipped != 2 || !gt.Dirty || gt.Frozen || gt.RootMessageID != "om_1" {
+	if err != nil || !gt.RefreshedAt.Equal(at) || gt.Mirrored != 7 || gt.Skipped != 2 || !gt.Dirty || gt.Frozen || gt.RootMessageID != "om_1" || gt.Status != "已完成" {
 		t.Fatalf("TaskTopic = %+v, %v", gt, err)
 	}
 	for _, x := range []notify.TaskTopic{

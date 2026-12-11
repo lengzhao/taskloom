@@ -1,0 +1,448 @@
+package lark
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/taskview"
+)
+
+const (
+	// refreshInterval is the least time between two updates of one root card.
+	refreshInterval = 10 * time.Second
+	// feishuIDBatch bounds the user IDs of one create-chat or member request.
+	feishuIDBatch = 50
+	commitBatch   = 100
+	statusDone    = "已完成"
+	statusCancel  = "已取消"
+)
+
+// replyBackoff is the wait before each retry of a failed reply.
+var replyBackoff = []time.Duration{1 * time.Second, 4 * time.Second, 16 * time.Second}
+
+// syncGroup makes the project's topic group match the project: created on
+// first use, then its name and members (the Feishu people among the owner
+// and members) kept in line. ok says the group exists; a Feishu failure is
+// logged and returns ok false (or the group as far as it got), never an error.
+func (n *Notifier) syncGroup(ctx context.Context, projectID string) (notify.ProjectChat, bool, error) {
+	tenant := n.c.Tenant
+	p, err := n.d.Projects.GetProject(ctx, tenant, projectID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return notify.ProjectChat{}, false, nil
+	}
+	if err != nil {
+		return notify.ProjectChat{}, false, err
+	}
+	want := n.groupMembers(p)
+	chat, err := n.d.Store.ProjectChat(ctx, tenant, projectID)
+	switch {
+	case errors.Is(err, fault.ErrNotFound):
+		return n.createGroup(ctx, p, want)
+	case err != nil:
+		return notify.ProjectChat{}, false, err
+	}
+	changed := false
+	if chat.Name != p.Name {
+		if err := n.api.renameChat(ctx, chat.ChatID, p.Name); err != nil {
+			n.warn("chat rename failed", chat.ChatID, err)
+		} else {
+			chat.Name, changed = p.Name, true
+		}
+	}
+	have := map[string]bool{}
+	for _, m := range chat.Members {
+		have[m] = true
+	}
+	var add, remove []string
+	for _, m := range want {
+		if !have[m] {
+			add = append(add, m)
+		}
+		delete(have, m)
+	}
+	remove = sorted(have)
+	in := map[string]bool{}
+	for _, m := range chat.Members {
+		in[m] = true
+	}
+	for _, m := range n.changeMembers(ctx, chat.ChatID, add, n.api.addMembers) {
+		in[m], changed = true, true
+	}
+	for _, m := range n.changeMembers(ctx, chat.ChatID, remove, n.api.removeMembers) {
+		delete(in, m)
+		changed = true
+	}
+	if !changed {
+		return chat, true, nil
+	}
+	chat.Members = sorted(in)
+	return chat, true, n.d.Store.SaveProjectChat(context.WithoutCancel(ctx), chat)
+}
+
+// createGroup creates the project's topic group with the first batch of
+// members, adds the rest batch by batch and records who got in.
+func (n *Notifier) createGroup(ctx context.Context, p catalog.Project, want []string) (notify.ProjectChat, bool, error) {
+	first := want[:min(len(want), feishuIDBatch)]
+	chatID, err := n.api.createChat(ctx, p.Name, p.Description, n.userIDs(first))
+	if err != nil {
+		n.warn("chat create failed; retried on the next push", p.ID, err)
+		return notify.ProjectChat{}, false, nil
+	}
+	members := append([]string{}, first...)
+	members = append(members, n.changeMembers(ctx, chatID, want[len(first):], n.api.addMembers)...)
+	sort.Strings(members)
+	chat := notify.ProjectChat{Tenant: n.c.Tenant, ProjectID: p.ID, ChatID: chatID, Name: p.Name, Members: members}
+	return chat, true, n.d.Store.SaveProjectChat(context.WithoutCancel(ctx), chat)
+}
+
+// changeMembers adds or removes subjects in batches and returns those whose
+// batch Feishu accepted.
+func (n *Notifier) changeMembers(ctx context.Context, chatID string, subjects []string,
+	call func(context.Context, string, []string) error) []string {
+	var done []string
+	for len(subjects) > 0 {
+		batch := subjects[:min(len(subjects), feishuIDBatch)]
+		subjects = subjects[len(batch):]
+		if err := call(ctx, chatID, n.userIDs(batch)); err != nil {
+			n.warn("chat members change failed", chatID, err)
+			continue
+		}
+		done = append(done, batch...)
+	}
+	return done
+}
+
+// groupMembers are the project's owner and members who sign in through
+// Feishu, sorted: Agents and other subjects never join the group.
+func (n *Notifier) groupMembers(p catalog.Project) []string {
+	set := map[string]bool{}
+	for _, s := range append([]string{p.Owner}, p.Members...) {
+		if n.isLark(s) {
+			set[s] = true
+		}
+	}
+	return sorted(set)
+}
+
+// userIDs strips the provider prefix: the Feishu user_id of each subject.
+func (n *Notifier) userIDs(subjects []string) []string {
+	out := make([]string, 0, len(subjects))
+	for _, s := range subjects {
+		out = append(out, strings.TrimPrefix(s, n.c.Provider+":"))
+	}
+	return out
+}
+
+// topic keeps one project task's topic: opened with a root card the first
+// time (as a baseline: earlier commits are not replayed), then new commits
+// replied into it and the root card refreshed. A task outside any project, or
+// one its owner can no longer read, is left alone.
+func (n *Notifier) topic(ctx context.Context, taskID string) error {
+	tenant := n.c.Tenant
+	t, err := n.d.Tasks.GetTask(ctx, tenant, taskID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return nil
+	}
+	if err != nil || t.ProjectID == "" {
+		return err
+	}
+	view, err := n.read(ctx, t.Owner, taskID)
+	if err != nil {
+		if refused(err) {
+			slog.Default().Warn("lark notify: task unreadable as its owner; topic skipped",
+				slog.String("task", taskID), slog.String("error", err.Error()))
+			return nil
+		}
+		return err
+	}
+	if err = n.loadNames(ctx); err != nil {
+		return err
+	}
+	status := topicStatus(view, n.name)
+	tp, err := n.d.Store.TaskTopic(ctx, tenant, taskID)
+	if errors.Is(err, fault.ErrNotFound) {
+		if status == statusDone || status == statusCancel {
+			return nil
+		}
+		return n.openTopic(ctx, t.ProjectID, view, status)
+	}
+	if err != nil {
+		return err
+	}
+	before := tp.Mirrored
+	if tp, err = n.mirror(ctx, tp); err != nil {
+		return err
+	}
+	if status == tp.Status && tp.Mirrored == before {
+		return nil
+	}
+	if status != tp.Status && (status == statusDone || status == statusCancel) && view.Parent != nil {
+		if err = n.parentLine(ctx, view, status); err != nil {
+			return err
+		}
+	}
+	tp.Status = status
+	_, err = n.refreshRoot(ctx, tp, false)
+	return err
+}
+
+// openTopic posts the root card into the project's group and records the
+// topic with the newest commit as already mirrored. A failed send records
+// nothing, so the next change tries again.
+func (n *Notifier) openTopic(ctx context.Context, projectID string, view taskview.View, status string) error {
+	chat, ok, err := n.syncGroup(ctx, projectID)
+	if err != nil || !ok {
+		return err
+	}
+	var latest int64
+	last, err := n.d.Commits.Last(ctx, n.c.Tenant, view.Task.ID)
+	switch {
+	case err == nil:
+		latest = last.Sequence
+	case !errors.Is(err, fault.ErrNotFound):
+		return err
+	}
+	root, err := n.api.sendToChat(ctx, chat.ChatID, "interactive", renderTopicRoot(n.rootInput(view)))
+	if err != nil {
+		n.warn("topic root send failed; retried on the next change", view.Task.ID, err)
+		return ctx.Err()
+	}
+	tp := notify.TaskTopic{Tenant: n.c.Tenant, TaskID: view.Task.ID, ProjectID: projectID, ChatID: chat.ChatID,
+		RootMessageID: root, Status: status, Mirrored: latest, RefreshedAt: n.now()}
+	if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+// parentLine tells the parent's topic, if it has one, that a subtask ended.
+func (n *Notifier) parentLine(ctx context.Context, child taskview.View, status string) error {
+	ptp, err := n.d.Store.TaskTopic(ctx, n.c.Tenant, child.Parent.TaskID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	b, _ := json.Marshal(obj{"text": "子任务 [" + child.Task.Title + "] " + status})
+	if _, err = n.api.replyInThread(ctx, ptp.RootMessageID, "text", b); err != nil {
+		n.warn("parent topic line failed", child.Task.ID, err)
+	}
+	return nil
+}
+
+// mirror replies every commit after tp.Mirrored into the topic in order,
+// saving the topic after each. A reply given up on is skipped and announced
+// before the next reply that goes through.
+func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.TaskTopic, error) {
+	link := n.link(tp.TaskID)
+	for {
+		cs, err := n.d.Commits.List(ctx, n.c.Tenant, tp.TaskID, tp.Mirrored, commitBatch)
+		if err != nil {
+			return tp, err
+		}
+		for _, c := range cs {
+			if err = ctx.Err(); err != nil {
+				return tp, err
+			}
+			if tp.Skipped > 0 {
+				b, _ := json.Marshal(obj{"text": "有 " + strconv.Itoa(tp.Skipped) + " 条动态未能同步，请打开任务查看"})
+				sent, cerr := n.reply(ctx, tp, "text", b)
+				if sent {
+					tp.Skipped = 0
+				}
+				if cerr != nil {
+					return tp, errors.Join(cerr, n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp))
+				}
+			}
+			msgType, content := replyText(c, n.name(c.Author), link)
+			sent, cerr := n.reply(ctx, tp, msgType, content)
+			if !sent {
+				tp.Skipped++
+			}
+			tp.Mirrored = c.Sequence
+			if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
+				return tp, err
+			}
+			if cerr != nil {
+				return tp, cerr
+			}
+		}
+		if len(cs) < commitBatch {
+			return tp, nil
+		}
+	}
+}
+
+// reply sends one reply into the topic, retrying a refused or failed request
+// after 1s, 4s and 16s. A timeout is not retried: the reply may have arrived.
+// A cancelled ctx returns its error; whether that reply arrived is unknown,
+// and it counts as not sent (a missed reply beats a duplicate).
+func (n *Notifier) reply(ctx context.Context, tp notify.TaskTopic, msgType string, content []byte) (bool, error) {
+	for i := 0; ; i++ {
+		_, err := n.api.replyInThread(ctx, tp.RootMessageID, msgType, content)
+		if err == nil {
+			return true, nil
+		}
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if timedOut(err) || i == len(replyBackoff) {
+			n.warn("topic reply given up", tp.TaskID, err)
+			return false, nil
+		}
+		if err = n.sleep(ctx, replyBackoff[i]); err != nil {
+			return false, err
+		}
+	}
+}
+
+func timedOut(err error) bool {
+	var ne net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
+// refreshRoot updates the root card from the owner's current view, at most
+// once per refreshInterval unless force; a held-back refresh marks the topic
+// Dirty for flushDirty. A refusal from Feishu (a message over 14 days old)
+// freezes the card for good; other failures leave it Dirty. The topic is
+// saved either way.
+func (n *Notifier) refreshRoot(ctx context.Context, tp notify.TaskTopic, force bool) (notify.TaskTopic, error) {
+	save := func() (notify.TaskTopic, error) {
+		return tp, n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp)
+	}
+	if tp.Frozen {
+		tp.Dirty = false
+		return save()
+	}
+	now := n.now()
+	if !force && now.Sub(tp.RefreshedAt) < refreshInterval {
+		tp.Dirty = true
+		return save()
+	}
+	t, err := n.d.Tasks.GetTask(ctx, n.c.Tenant, tp.TaskID)
+	if err != nil {
+		if !errors.Is(err, fault.ErrNotFound) {
+			return tp, err
+		}
+		tp.Dirty = false
+		return save()
+	}
+	view, err := n.read(ctx, t.Owner, tp.TaskID)
+	if err != nil {
+		if !refused(err) {
+			return tp, err
+		}
+		tp.Dirty = false
+		return save()
+	}
+	if err = n.loadNames(ctx); err != nil {
+		return tp, err
+	}
+	err = n.api.update(ctx, tp.RootMessageID, renderTopicRoot(n.rootInput(view)))
+	var refusedByFeishu *apiError
+	switch {
+	case err == nil:
+		tp.RefreshedAt, tp.Dirty = now, false
+	case errors.As(err, &refusedByFeishu):
+		n.warn("topic root refused; no longer refreshed", tp.TaskID, err)
+		tp.Frozen, tp.Dirty = true, false
+	default:
+		n.warn("topic root update failed; retried later", tp.TaskID, err)
+		tp.Dirty = true
+	}
+	return save()
+}
+
+// flushDirty refreshes the root cards held back at least refreshInterval ago.
+func (n *Notifier) flushDirty(ctx context.Context) error {
+	dirty, err := n.d.Store.DirtyTopics(ctx, n.c.Tenant)
+	if err != nil {
+		return err
+	}
+	now := n.now()
+	for _, tp := range dirty {
+		if now.Sub(tp.RefreshedAt) < refreshInterval {
+			continue
+		}
+		if _, err = n.refreshRoot(ctx, tp, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rootInput is what the root card shows for the owner's view of the task.
+func (n *Notifier) rootInput(v taskview.View) topicInput {
+	in := topicInput{TaskID: v.Task.ID, Title: v.Task.Title, Link: n.link(v.Task.ID),
+		Status: topicStatus(v, n.name), Owner: n.name(v.Task.Owner), Goal: v.Task.Goal}
+	if v.Assignee != "" {
+		in.Assignee = n.name(v.Assignee)
+	}
+	if v.Parent != nil {
+		in.Parent, in.ParentLink = v.Parent.Title, n.link(v.Parent.TaskID)
+	}
+	if len(v.Commits) > 0 {
+		c := v.Commits[len(v.Commits)-1]
+		line, _ := replyLine(c, n.name(c.Author))
+		in.Latest, _, _ = strings.Cut(line, "\n")
+		in.LatestAt = c.CreatedAt
+	}
+	if n.isLark(v.Task.Owner) {
+		in.Mention = strings.TrimPrefix(v.Task.Owner, n.c.Provider+":")
+	}
+	return in
+}
+
+// loadNames reads every active member's display name once per Sync.
+func (n *Notifier) loadNames(ctx context.Context) error {
+	if n.names != nil {
+		return nil
+	}
+	members, err := n.d.Members.ListActiveMembers(ctx, n.c.Tenant, az.MemberQuery{})
+	if err != nil {
+		return err
+	}
+	n.names = map[string]string{}
+	for _, m := range members {
+		if m.Name != "" {
+			n.names[m.Subject] = m.Name
+		}
+	}
+	return nil
+}
+
+// name is the subject's display name, or the subject itself.
+func (n *Notifier) name(subject string) string {
+	if v, ok := n.names[subject]; ok {
+		return v
+	}
+	return subject
+}
+
+func (n *Notifier) warn(msg, about string, err error) {
+	slog.Default().Warn("lark notify: "+msg, slog.String("about", about), slog.String("error", err.Error()))
+}
+
+// sleepCtx waits d or until ctx ends.
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}

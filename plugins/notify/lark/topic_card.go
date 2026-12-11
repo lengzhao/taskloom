@@ -110,25 +110,28 @@ var systemKinds = map[string]string{
 	"plan.changed": "调整了子任务", "task.basis": "修改了任务要求",
 }
 
-// replyText renders a timeline commit as a post message. The body is always a
-// plain "text" node, so links and <at> in it stay literal. A body over
-// maxReplyRunes is cut and followed by a link to the full text.
-func replyText(c commit.Commit, author string, link string) (msgType string, content []byte) {
-	var line string
-	var truncated bool
+// replyLine is the one-line text of a timeline commit, its body cut to
+// maxReplyRunes; truncated says it was cut.
+func replyLine(c commit.Commit, author string) (line string, truncated bool) {
 	if label, ok := replyLabels[c.Kind]; ok {
 		body := c.Body
 		if r := []rune(body); len(r) > maxReplyRunes {
 			body, truncated = string(r[:maxReplyRunes]), true
 		}
-		line = author + "（" + label + "）：" + body
-	} else {
-		kind := c.Kind
-		if n, ok := systemKinds[kind]; ok {
-			kind = n
-		}
-		line = author + "：" + kind
+		return author + "（" + label + "）：" + body, truncated
 	}
+	kind := c.Kind
+	if n, ok := systemKinds[kind]; ok {
+		kind = n
+	}
+	return author + "：" + kind, false
+}
+
+// replyText renders a timeline commit as a post message. The body is always a
+// plain "text" node, so links and <at> in it stay literal. A body over
+// maxReplyRunes is cut and followed by a link to the full text.
+func replyText(c commit.Commit, author string, link string) (msgType string, content []byte) {
+	line, truncated := replyLine(c, author)
 	para := []obj{{"tag": "text", "text": line}}
 	if truncated {
 		para = append(para, obj{"tag": "a", "text": "查看全文", "href": link})

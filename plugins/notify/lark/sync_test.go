@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -118,6 +119,10 @@ type memStore struct {
 	mu     sync.Mutex
 	rows   map[string]notify.Delivery
 	cursor int64
+	chats  map[string]notify.ProjectChat
+	topics map[string]notify.TaskTopic
+	// onSaveTopic runs after each saved topic.
+	onSaveTopic func(notify.TaskTopic)
 }
 
 func (s *memStore) Delivery(_ context.Context, _, subject, id string) (notify.Delivery, error) {
@@ -159,16 +164,61 @@ func (s *memStore) DeleteDelivery(_ context.Context, _, subject, id string) erro
 func (s *memStore) NotifyCursor(context.Context, string) (int64, bool, error) {
 	return s.cursor, true, nil
 }
-func (s *memStore) ProjectChat(context.Context, string, string) (notify.ProjectChat, error) {
-	return notify.ProjectChat{}, fault.ErrNotFound
+func (s *memStore) ProjectChat(_ context.Context, _, projectID string) (notify.ProjectChat, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.chats[projectID]
+	if !ok {
+		return c, fault.ErrNotFound
+	}
+	return c, nil
 }
-func (s *memStore) SaveProjectChat(context.Context, notify.ProjectChat) error { return nil }
-func (s *memStore) TaskTopic(context.Context, string, string) (notify.TaskTopic, error) {
-	return notify.TaskTopic{}, fault.ErrNotFound
+func (s *memStore) SaveProjectChat(_ context.Context, c notify.ProjectChat) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.chats == nil {
+		s.chats = map[string]notify.ProjectChat{}
+	}
+	c.Members = append([]string(nil), c.Members...)
+	s.chats[c.ProjectID] = c
+	return nil
 }
-func (s *memStore) SaveTaskTopic(context.Context, notify.TaskTopic) error { return nil }
+func (s *memStore) TaskTopic(_ context.Context, _, taskID string) (notify.TaskTopic, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.topics[taskID]
+	if !ok {
+		return t, fault.ErrNotFound
+	}
+	return t, nil
+}
+func (s *memStore) SaveTaskTopic(ctx context.Context, t notify.TaskTopic) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	s.mu.Lock()
+	if s.topics == nil {
+		s.topics = map[string]notify.TaskTopic{}
+	}
+	s.topics[t.TaskID] = t
+	hook := s.onSaveTopic
+	s.mu.Unlock()
+	if hook != nil {
+		hook(t)
+	}
+	return nil
+}
 func (s *memStore) DirtyTopics(context.Context, string) ([]notify.TaskTopic, error) {
-	return nil, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []notify.TaskTopic
+	for _, t := range s.topics {
+		if t.Dirty && !t.Frozen {
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].TaskID < out[j].TaskID })
+	return out, nil
 }
 func (s *memStore) SetNotifyCursor(_ context.Context, _ string, seq int64) error {
 	s.cursor = seq

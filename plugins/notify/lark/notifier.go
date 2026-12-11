@@ -67,6 +67,11 @@ type Notifier struct {
 	c   Config
 	d   Deps
 	api *client
+	// names caches display names for one Sync (topics only); sleep and now
+	// are the reply backoff wait and the clock, replaced in tests.
+	names map[string]string
+	sleep func(context.Context, time.Duration) error
+	now   func() time.Time
 
 	mu      sync.Mutex
 	started bool
@@ -89,7 +94,8 @@ func New(c Config, d Deps) (*Notifier, error) {
 	if c.Topics && (d.Projects == nil || d.Commits == nil) {
 		return nil, errors.New("notify/lark: projects and commits are required when topics is on")
 	}
-	return &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{})}, nil
+	return &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{}),
+		sleep: sleepCtx, now: time.Now}, nil
 }
 
 // Run syncs at once, then every PollSeconds, backing off up to a minute while

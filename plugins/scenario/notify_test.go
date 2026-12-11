@@ -39,41 +39,95 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// fakeLark is a Feishu open platform that records sent and updated cards.
+// fakeLark is a Feishu open platform that records sent and updated cards,
+// and, for topic groups, created chats, member changes and thread replies.
 type fakeLark struct {
 	mu      sync.Mutex
 	failing bool
 	next    int
 	sent    []larkSent
 	updated map[string][]string // message ID -> contents
+	chats   []larkChat
+	members []larkMembers
+	replies []larkReply
 }
 
-type larkSent struct{ User, ID, Content string }
+// larkSent is a message sent to a user (User) or into a chat (Chat).
+type larkSent struct{ User, Chat, ID, Content string }
+
+type larkChat struct {
+	ID, Name, Type string
+	Users          []string
+}
+
+type larkMembers struct {
+	Chat, Method string
+	Users        []string
+}
+
+type larkReply struct{ Root, ID, MsgType, Content string }
 
 func (s *fakeLark) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var body map[string]string
+	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	str := func(k string) string { v, _ := body[k].(string); return v }
+	list := func(k string) []string {
+		var out []string
+		for _, v := range body[k].([]any) {
+			out = append(out, v.(string))
+		}
+		return out
+	}
 	reply := func(v map[string]any) { _ = json.NewEncoder(w).Encode(v) }
+	newID := func(prefix string) string {
+		s.next++
+		return prefix + strconv.Itoa(s.next)
+	}
+	const chats, messages = "/open-apis/im/v1/chats", "/open-apis/im/v1/messages"
 	switch {
 	case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
 		reply(map[string]any{"code": 0, "tenant_access_token": "tok", "expire": 7200})
-	case r.Method == http.MethodPost && r.URL.Path == "/open-apis/im/v1/messages":
+	case r.Method == http.MethodPost && r.URL.Path == messages:
 		if s.failing {
 			reply(map[string]any{"code": 230013, "msg": "bot has no availability to this user"})
 			return
 		}
-		s.next++
-		id := "om_" + string(rune('a'+s.next))
-		s.sent = append(s.sent, larkSent{User: body["receive_id"], ID: id, Content: body["content"]})
+		id := newID("om_")
+		m := larkSent{ID: id, Content: str("content")}
+		if r.URL.Query().Get("receive_id_type") == "chat_id" {
+			m.Chat = str("receive_id")
+		} else {
+			m.User = str("receive_id")
+		}
+		s.sent = append(s.sent, m)
 		reply(map[string]any{"code": 0, "data": map[string]any{"message_id": id}})
-	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/"):
-		id := strings.TrimPrefix(r.URL.Path, "/open-apis/im/v1/messages/")
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, messages+"/") && strings.HasSuffix(r.URL.Path, "/reply"):
+		root := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, messages+"/"), "/reply")
+		if body["reply_in_thread"] != true {
+			reply(map[string]any{"code": 1, "msg": "reply outside the thread"})
+			return
+		}
+		id := newID("om_")
+		s.replies = append(s.replies, larkReply{Root: root, ID: id, MsgType: str("msg_type"), Content: str("content")})
+		reply(map[string]any{"code": 0, "data": map[string]any{"message_id": id}})
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, messages+"/"):
+		id := strings.TrimPrefix(r.URL.Path, messages+"/")
 		if s.updated == nil {
 			s.updated = map[string][]string{}
 		}
-		s.updated[id] = append(s.updated[id], body["content"])
+		s.updated[id] = append(s.updated[id], str("content"))
+		reply(map[string]any{"code": 0})
+	case r.Method == http.MethodPost && r.URL.Path == chats:
+		id := newID("oc_")
+		s.chats = append(s.chats, larkChat{ID: id, Name: str("name"), Type: str("group_message_type"), Users: list("user_id_list")})
+		reply(map[string]any{"code": 0, "data": map[string]any{"chat_id": id}})
+	case strings.HasPrefix(r.URL.Path, chats+"/") && strings.HasSuffix(r.URL.Path, "/members"):
+		chat := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, chats+"/"), "/members")
+		s.members = append(s.members, larkMembers{Chat: chat, Method: r.Method, Users: list("id_list")})
+		reply(map[string]any{"code": 0})
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, chats+"/"):
 		reply(map[string]any{"code": 0})
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -98,6 +152,25 @@ func (s *fakeLark) updates(id string) []string {
 	return append([]string(nil), s.updated[id]...)
 }
 
+func (s *fakeLark) createdChats() []larkChat {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]larkChat(nil), s.chats...)
+}
+
+// threadReplies are the replies posted into the topic rooted at root.
+func (s *fakeLark) threadReplies(root string) []larkReply {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []larkReply
+	for _, r := range s.replies {
+		if r.Root == root {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 type notifyFixture struct {
 	*fixture
 	lark  *fakeLark
@@ -108,6 +181,12 @@ type notifyFixture struct {
 // setupNotify builds the base graph merged with the example Lark overlay and
 // the OAuth login node, pointing the overlay at a fake Feishu server.
 func setupNotify(t *testing.T) *notifyFixture {
+	t.Helper()
+	return setupNotifyWith(t, nil)
+}
+
+// setupNotifyWith is setupNotify with extra notify-lark config values.
+func setupNotifyWith(t *testing.T, extra map[string]any) *notifyFixture {
 	t.Helper()
 	raw, e := os.ReadFile("../../examples/notify/lark.config.yaml")
 	if e != nil {
@@ -133,6 +212,9 @@ func setupNotify(t *testing.T) *notifyFixture {
 	node := override["notify-lark"].(map[string]any)
 	cfg := node["config"].(map[string]any)
 	cfg["tenant"], cfg["apiBase"], cfg["appURL"] = "t", srv.URL, "http://127.0.0.1:8080/"
+	for k, v := range extra {
+		cfg[k] = v
+	}
 	f := setup(t, override)
 	n, ok := build.GetByID[*lark.Notifier](f.graph, "notify-lark")
 	if !ok {

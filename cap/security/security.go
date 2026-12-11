@@ -22,6 +22,26 @@ type Administration interface {
 	Revoke(ctx context.Context, credential, idempotencyKey string, value RevokeInput) error
 	// Rename sets a display name; the caller renames itself or is an administrator.
 	Rename(ctx context.Context, credential, idempotencyKey string, value RenameInput) error
+	// CreateOwnAgent creates an Agent owned by the caller, who must be owner,
+	// and returns its server-generated subject. A person has at most 10
+	// active Agents (fault.Conflict "agent_limit").
+	CreateOwnAgent(ctx context.Context, credential, idempotencyKey, owner, name string) (string, error)
+	// IssueOwnAgent issues a credential to an active Agent the caller owns
+	// (or, for an administrator, any Agent); a replay returns only the ID.
+	IssueOwnAgent(ctx context.Context, credential, idempotencyKey, subject string, expiresAt time.Time) (Issued, error)
+	// RevokeOwnAgent revokes every credential of an Agent the caller manages.
+	RevokeOwnAgent(ctx context.Context, credential, idempotencyKey, subject string) error
+	// SetOwnAgentActive deactivates or re-enables an Agent the caller manages.
+	SetOwnAgentActive(ctx context.Context, credential, idempotencyKey, subject string, active bool) error
+	// IssueOwnCredential issues the caller's own personal credential,
+	// replacing the previous issued one; login sessions are kept. subject must
+	// be the caller, a person. A replay returns only the ID.
+	IssueOwnCredential(ctx context.Context, credential, idempotencyKey, subject string, expiresAt time.Time) (Issued, error)
+	// RevokeOwnCredential revokes the caller's issued credential, not sessions.
+	RevokeOwnCredential(ctx context.Context, credential, idempotencyKey, subject string) error
+	// RenameOwnAgent sets the display name of an Agent the caller manages;
+	// a person is never a valid target.
+	RenameOwnAgent(ctx context.Context, credential, idempotencyKey, subject, name string) error
 }
 
 // ExternalLogin admits a person an external provider has just verified. Only

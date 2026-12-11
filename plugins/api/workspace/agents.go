@@ -1,0 +1,65 @@
+package workspace
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/lengzhao/taskloom/runtime/httpx"
+)
+
+// agents serves owner self-service. The owner is always the authenticated caller;
+// the client never names an owner or an Agent ID on create.
+func (m *Module) agents(w http.ResponseWriter, r *http.Request, token string) (any, error) {
+	ctx := r.Context()
+	key := r.Header.Get("Idempotency-Key")
+	path := r.URL.Path
+	if strings.HasSuffix(path, "/agents") {
+		if r.Method == http.MethodGet {
+			return m.d.Queries.OwnAgents(ctx, token)
+		}
+		var in struct{ Name string }
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		view, e := m.d.Queries.Viewer(ctx, token)
+		if e != nil {
+			return nil, e
+		}
+		subject, e := m.d.Security.CreateOwnAgent(ctx, token, key, view.Subject, in.Name)
+		if e != nil {
+			return nil, e
+		}
+		return map[string]string{"Subject": subject}, nil
+	}
+	id := r.PathValue("id")
+	switch {
+	case strings.HasSuffix(path, "/credentials/revoke"):
+		var in struct{}
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		e := m.d.Security.RevokeOwnAgent(ctx, token, key, id)
+		return map[string]bool{"ok": e == nil}, e
+	case strings.HasSuffix(path, "/credentials"):
+		var in struct{ ExpiresAt time.Time }
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		return m.d.Security.IssueOwnAgent(ctx, token, key, id, in.ExpiresAt)
+	case strings.HasSuffix(path, "/active"):
+		var in struct{ Active bool }
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		e := m.d.Security.SetOwnAgentActive(ctx, token, key, id, in.Active)
+		return map[string]bool{"ok": e == nil}, e
+	default: // /rename
+		var in struct{ Name string }
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		e := m.d.Security.RenameOwnAgent(ctx, token, key, id, in.Name)
+		return map[string]bool{"ok": e == nil}, e
+	}
+}

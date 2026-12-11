@@ -692,15 +692,9 @@ function renderProps(ctx) {
     side.append(box);
   }
 
-  // Project; moving is a secondary action folded under the name.
+  // A task's project is chosen when it is created and never changes.
   const p = projects.find(p => p.ID === d.Task.ProjectID);
-  const project = prop('项目', el('div', p?.Name || '未归属', 'dt-prop-value'));
-  if (d.CanEdit) {
-    const select = el('select'); select.setAttribute('aria-label', '移到哪个项目'); projectOptions(select, false, d.Task.ProjectID); select.value = d.Task.ProjectID || '';
-    project.append(h('details', null, el('summary', '移动到其他项目'),
-      h('div', 'actions', select, button('移动', async () => { await settle(await api(path + '/project', 'POST', { ProjectID: select.value }), d.Task.ID) }))));
-  }
-  side.append(project);
+  side.append(prop('项目', el('div', p?.Name || '未归属', 'dt-prop-value')));
 
   // Tags only classify; the owner or an administrator (who may edit) changes them.
   // A goal is the owner's statement, kept as the built-in tag: shown and

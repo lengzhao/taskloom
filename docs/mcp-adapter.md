@@ -4,7 +4,7 @@
 
 ## 接入
 
-Agent 的业务凭据由 `taskloom-admin -mode enroll-agent` 或管理员在工作台签发；人也可以用管理员签发给自己的凭据接入，以本人身份工作（人工执行不绑定凭据）。以 Claude Code 为例：
+Agent 的业务凭据由 `taskloom-admin -mode enroll-agent` 或管理员在工作台签发；人也可以用管理员签发给自己的凭据（或在工作台「凭证与 Agent」自助签发）接入，以本人身份工作（人工执行不绑定凭据）。以 Claude Code 为例：
 
 ```sh
 claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
@@ -68,7 +68,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 `platform/taskloom` 是 Agent 层的适配，不是 Taskloom 服务端插件，也不新增 Taskloom 接口：它用该 Agent 自己的业务凭据只读 `GET /v1/me`、`/v1/changes`、`/v1/tasks?mine=true` 与 `/v1/tasks/{id}`，决定何时唤醒或 steer 会话；唤醒、退避与重启行为以 AgentKit 文档为准。这几个接口的字段与语义、以及 MCP 工具名（preset 提示词引用 `read_task`、`finish` 等）是跨仓库契约，变更时须同步 AgentKit。适配插件不主动停止 turn：取消或改派后旧执行的写入被拒，由 Agent 读任务后结束；给 Agent 开放外部工具时须重新评估。
 
 ```sh
-# 1. 为 Agent 签发业务凭据（一张凭据即一个运行实例，30 天），不打印；
+# 1. 为 Agent 签发业务凭据（一张凭据即一个运行实例，30 天；重跑会作废旧凭据），不打印；
 #    写入 git 忽略的 deploy/agent/taskloom.env 与 deploy/agent/mcp.json
 #    Taskloom 不在本机 8899 端口时先设 TASKLOOM_API_URL=http://<host>:<port>/v1
 sh deploy/agent/issue-credential.sh

@@ -141,7 +141,7 @@ func TestCredentialPersistenceContainsOnlyDigestAndExpiryIsChecked(t *testing.T)
 	if err := s.Open(ctx); err != nil {
 		t.Fatal(err)
 	}
-	svc, _ := security.New(security.Config{}, security.Deps{Passwords: s, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s})
+	svc, _ := security.New(security.Config{}, security.Deps{Passwords: s, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s, Agents: s})
 	if err := svc.Bootstrap(ctx, security.AdminInput{Tenant: "t", Subject: "admin", Operator: "op", Reason: "test", Password: "AdminPassword123!"}); err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,7 @@
 #   taskloom.env  TASKLOOM_API_URL and TASKLOOM_AUTHORIZATION for platform/taskloom
 #   mcp.json      the Taskloom MCP server entry for ~/.agentkit/mcp.json
 # Each credential identifies one running instance; re-run to rotate it (the old
-# executor is fenced on its next claim).
+# credential is revoked, so the old executor is rejected on its next request).
 set -eu
 CONTAINER=${CONTAINER:-taskloom}
 TENANT=${TENANT:-example}

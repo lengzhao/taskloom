@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -31,11 +32,15 @@ const (
 	toastEmpty     = "请先填写内容"
 	toastInput     = "输入有误"
 	toastFailed    = "暂时无法处理，请打开任务查看"
+	toastNotYours  = "这张卡片是给 %s 的"
 )
 
 // Routes serves the card callback. Feishu calls it cross-origin and signs it,
 // so the route authenticates the caller itself.
 func (n *Notifier) Routes() []httpapi.Route {
+	if n.c.CallbackMode == "websocket" {
+		return nil
+	}
 	return []httpapi.Route{{
 		Method: "POST", Path: "/integrations/lark/callback", Operation: "notify.lark.callback",
 		Handler: http.HandlerFunc(n.serveCallback), External: true,
@@ -54,6 +59,7 @@ type callback struct {
 	Event struct {
 		Operator struct {
 			UserID string `json:"user_id"`
+			OpenID string `json:"open_id"`
 		} `json:"operator"`
 		Action struct {
 			Value     cbValue        `json:"value"`
@@ -63,6 +69,24 @@ type callback struct {
 			OpenMessageID string `json:"open_message_id"`
 		} `json:"context"`
 	} `json:"event"`
+}
+
+// action is a card click independent of how it arrived: the HTTP callback
+// and the long connection both convert to it before act.
+type action struct {
+	EventID, OperatorID, OpenMessageID string
+	Value                              cbValue
+	FormValue                          map[string]any
+}
+
+// action converts the callback; the operator is named by idType.
+func (cb callback) action(idType string) action {
+	op := cb.Event.Operator.UserID
+	if idType == "open_id" {
+		op = cb.Event.Operator.OpenID
+	}
+	return action{EventID: cb.Header.EventID, OperatorID: op,
+		OpenMessageID: cb.Event.Context.OpenMessageID, Value: cb.Event.Action.Value, FormValue: cb.Event.Action.FormValue}
 }
 
 // serveCallback verifies and decrypts the request, then acts as the person who
@@ -99,7 +123,7 @@ func (n *Notifier) serveCallback(w http.ResponseWriter, r *http.Request) {
 	case cb.Header.EventType == "card.action.trigger":
 		ctx, cancel := context.WithTimeout(r.Context(), callbackBudget)
 		defer cancel()
-		kind, text := n.act(ctx, cb)
+		kind, text := n.act(ctx, cb.action(n.c.IDType))
 		reply(w, map[string]any{"toast": map[string]string{"type": kind, "content": text}})
 	default:
 		reply(w, map[string]any{})
@@ -124,15 +148,19 @@ func (n *Notifier) open(raw []byte) (callback, error) {
 
 // act checks the clicker is the card's recipient and runs the button's
 // command as them; it returns the toast type and text.
-func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
-	v, ev := cb.Event.Action.Value, cb.Event
-	if ev.Operator.UserID == "" || v.T == "" || ev.Context.OpenMessageID == "" || cb.Header.EventID == "" {
+func (n *Notifier) act(ctx context.Context, a action) (string, string) {
+	v := a.Value
+	if a.OperatorID == "" {
+		n.warnNoOperator()
 		return "error", toastStale
 	}
-	subject := n.c.Provider + ":" + ev.Operator.UserID
-	d, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, v.T)
-	if errors.Is(err, fault.ErrNotFound) || (err == nil && (d.MessageID == "" || d.MessageID != ev.Context.OpenMessageID)) {
+	if v.T == "" || a.OpenMessageID == "" || a.EventID == "" {
 		return "error", toastStale
+	}
+	subject := n.c.Provider + ":" + a.OperatorID
+	d, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, v.T)
+	if errors.Is(err, fault.ErrNotFound) || (err == nil && (d.MessageID == "" || d.MessageID != a.OpenMessageID)) {
+		return n.notMine(ctx, v, a.OpenMessageID)
 	}
 	if err != nil {
 		return n.failed(v, err)
@@ -140,9 +168,9 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 	var body string
 	switch v.A {
 	case "answer":
-		body = formText(ev.Action.FormValue, "answer")
+		body = formText(a.FormValue, "answer")
 	case "reject":
-		body = formText(ev.Action.FormValue, "reason")
+		body = formText(a.FormValue, "reason")
 	case "approve", "assign":
 	default:
 		return "error", toastStale
@@ -170,7 +198,7 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 		return n.failed(v, err)
 	}
 	defer release()
-	key := "lark:" + cb.Header.EventID
+	key := "lark:" + a.EventID
 	switch v.A {
 	case "answer":
 		_, err = n.d.Questions.Answer(ctx, token, key, question.Answer{TaskID: v.T, QuestionID: v.Q, Body: body})
@@ -184,6 +212,53 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 		_, err = n.d.Executions.Assign(ctx, token, key, execution.Assignment{TaskID: v.T, Subject: v.S})
 	}
 	return n.outcome(v, err)
+}
+
+// warnNoOperator logs, at most once a minute, a click that came without the
+// operator ID of the configured idType: usually idType does not match the
+// login, or the app lacks the permission to see that ID.
+func (n *Notifier) warnNoOperator() {
+	now := n.now()
+	n.opWarnMu.Lock()
+	due := n.opWarnAt.IsZero() || now.Sub(n.opWarnAt) >= time.Minute
+	if due {
+		n.opWarnAt = now
+	}
+	n.opWarnMu.Unlock()
+	if due {
+		slog.Default().Warn("lark callback without operator id; check idType and the app's permissions",
+			slog.String("idType", n.c.IDType))
+	}
+}
+
+// notMine answers a click on a card that is not the clicker's: a card in a
+// topic another member clicked names its recipient; any other is stale.
+func (n *Notifier) notMine(ctx context.Context, v cbValue, messageID string) (string, string) {
+	ds, err := n.d.Store.TaskDeliveries(ctx, n.c.Tenant, v.T)
+	if err != nil {
+		return n.failed(v, err)
+	}
+	for _, d := range ds {
+		if d.MessageID == messageID {
+			return "error", fmt.Sprintf(toastNotYours, n.memberName(ctx, d.Subject))
+		}
+	}
+	return "error", toastStale
+}
+
+// memberName looks up one subject's display name, falling back to the
+// subject without its provider prefix. The callback runs beside Sync, so it
+// does not use Sync's name cache.
+func (n *Notifier) memberName(ctx context.Context, subject string) string {
+	ms, err := n.d.Members.ListActiveMembers(ctx, n.c.Tenant, az.MemberQuery{Subject: subject})
+	if err == nil {
+		for _, m := range ms {
+			if m.Subject == subject && m.Name != "" {
+				return m.Name
+			}
+		}
+	}
+	return strings.TrimPrefix(subject, n.c.Provider+":")
 }
 
 // outcome maps a command result to a toast; internal error text never

@@ -79,29 +79,12 @@ func TestProjectMembersSeeEveryTaskOfTheProject(t *testing.T) {
 	if _, e = f.tasks.Create(f.ctx, outsider, "outsider-file", taskcommand.Create{Title: "x", ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("outsider filed into the project", e)
 	}
-	own, e := f.tasks.Create(f.ctx, outsider, "outsider-own", taskcommand.Create{Title: "own"})
+	mine, e := f.tasks.Create(f.ctx, member, "member-own", taskcommand.Create{Title: "mine", ProjectID: project})
 	if e != nil {
-		t.Fatal(e)
-	}
-	if e = f.tasks.Commands.SetProject(f.ctx, outsider, "outsider-move", taskcommand.ProjectMove{TaskID: own.Task.ID, ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
-		t.Fatal("outsider moved a task into the project", e)
-	}
-	mine, e := f.tasks.Create(f.ctx, member, "member-own", taskcommand.Create{Title: "mine"})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if e = f.tasks.Commands.SetProject(f.ctx, member, "member-move", taskcommand.ProjectMove{TaskID: mine.Task.ID, ProjectID: project}); e != nil {
 		t.Fatal("member could not file own task", e)
 	}
 	if !f.visible(lead, mine.Task.ID) {
 		t.Fatal("project owner cannot read a member's filed task")
-	}
-	// A participant takes part but no longer re-files someone else's task.
-	if e = f.tasks.SetParticipant(f.ctx, lead, "add-outsider", taskcommand.Participation{TaskID: d.Task.ID, Subject: "outsider", Present: true}); e != nil {
-		t.Fatal(e)
-	}
-	if e = f.tasks.Commands.SetProject(f.ctx, outsider, "participant-move", taskcommand.ProjectMove{TaskID: d.Task.ID}); !errors.Is(e, az.ErrForbidden) {
-		t.Fatal("participant re-filed the task", e)
 	}
 	// A member who leaves the tenant drops out of the list on the next save
 	// instead of blocking it; naming an unknown subject is still refused.

@@ -11,14 +11,12 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/record"
-	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/config"
 	"net/http"
 	"os"
 	"testing"
-	"time"
 )
 
 type collisionAPI struct{}
@@ -65,11 +63,9 @@ func TestNoAcceptanceVerdictAndWrongInstanceRejected(t *testing.T) {
 	f := setup(t, map[string]any{"flow": map[string]any{"config": map[string]any{"acceptance": "none"}}})
 	d := f.create(t)
 	s := f.open(t, d)
-	issued, e := f.security.Issue(f.ctx, f.owner, "other-instance", capsecurity.IssueInput{Tenant: "t", Subject: "agent", ExpiresAt: time.Now().Add(time.Hour)})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = f.results.Submit(f.ctx, issued.Secret, "wrong-instance", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "x"}); e == nil {
+	other := f.secondAgent(t, "agent2")
+	var e error
+	if _, e = f.results.Submit(f.ctx, other, "wrong-instance", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "x"}); e == nil {
 		t.Fatal("wrong instance submitted into another instance's execution")
 	}
 	if _, e = f.results.Review(f.ctx, f.owner, "no-state", acceptance.Decision{TaskID: d.Task.ID}); !errors.Is(e, fault.ErrConflict) {

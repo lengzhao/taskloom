@@ -47,7 +47,17 @@ type fixture struct {
 	reviews      acceptance.Reader
 }
 
+// setup builds an isolated fixture and lets the test run in parallel with the
+// others: each has its own database and instance graph, and what makes them
+// slow is password derivation, not shared state. A test needing a second
+// fixture builds it with newFixture.
 func setup(t *testing.T, override map[string]any) *fixture {
+	t.Helper()
+	t.Parallel()
+	return newFixture(t, override)
+}
+
+func newFixture(t *testing.T, override map[string]any) *fixture {
 	t.Helper()
 	dir := t.TempDir()
 	overlay := filepath.Join(dir, "config.yaml")
@@ -341,7 +351,8 @@ func TestSameRoundRetryFencesOldExecutionAndReopenAdoptsBasis(t *testing.T) {
 	s := f.open(t, d)
 	old := *s.Execution
 	oldRound := s.Position.RoundID
-	// A restarted agent on a new instance claims again; the old generation is fenced.
+	// A restarted agent gets a new credential, which replaces the old one: the
+	// old instance can no longer authenticate, let alone write.
 	other, e := f.security.Issue(f.ctx, f.owner, "other-instance", capsecurity.IssueInput{Tenant: "t", Subject: "agent", ExpiresAt: time.Now().Add(time.Hour)})
 	if e != nil {
 		t.Fatal(e)
@@ -354,7 +365,12 @@ func TestSameRoundRetryFencesOldExecutionAndReopenAdoptsBasis(t *testing.T) {
 	if s.Position.RoundID != oldRound || s.Execution.ID == old.ID {
 		t.Fatal("retry switched round or reused generation")
 	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "old-result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "late old"}); !errors.Is(e, fault.ErrConflict) {
+	var coded *fault.Error
+	// The same Agent's new credential still cannot deliver the superseded execution.
+	if _, e = f.results.Submit(f.ctx, other.Secret, "old-exec-new-cred", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "late old"}); !errors.As(e, &coded) || coded.Code != fault.CodeNotYourExecution {
+		t.Fatal("new credential delivered the old execution", e)
+	}
+	if _, e = f.results.Submit(f.ctx, f.agent, "old-result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "late old"}); !errors.Is(e, identity.ErrUnauthenticated) {
 		t.Fatal("old execution wrote", e)
 	}
 	// Active work is never restarted: a new round comes only from reopening a cancelled task.

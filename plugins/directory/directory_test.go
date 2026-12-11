@@ -130,3 +130,41 @@ func TestPeopleListsActiveMembersToActiveMembers(t *testing.T) {
 		t.Fatal("revoked owner", e)
 	}
 }
+
+func TestOwnAgentsRequiresHuman(t *testing.T) {
+	env := newEnv(t)
+	sec, admin, db := env.Security, env.Admin, env.Store
+	s, e := directory.New(struct{}{}, directory.Deps{Transactions: db, Identity: env.Identity, Authorization: env.Authorization, Members: db})
+	if e != nil {
+		t.Fatal(e)
+	}
+	ctx := context.Background()
+	for _, name := range []string{"owner", "other"} {
+		if e := sec.CreateUser(ctx, admin, "create-"+name, capsecurity.UserInput{Tenant: "t", Username: name, Password: testPassword}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for id, owner := range map[string]string{"a1": "owner", "a2": "owner", "a3": "other"} {
+		if e := sec.Create(ctx, admin, "create-"+id, identity.Principal{Tenant: "t", ID: id, Kind: "agent", OwnerID: owner}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e = sec.SetMember(ctx, admin, "disable-a2", az.Member{Tenant: "t", Subject: "a2", Role: "member", Active: false}); e != nil {
+		t.Fatal(e)
+	}
+	v, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "owner", Password: testPassword})
+	if e != nil {
+		t.Fatal(e)
+	}
+	got, e := s.OwnAgents(ctx, v.Secret)
+	if e != nil || len(got) != 2 || got[0].Subject != "a1" || !got[0].Active || got[1].Subject != "a2" || got[1].Active {
+		t.Fatalf("own agents = %+v, %v", got, e)
+	}
+	agent, e := sec.Issue(ctx, admin, "a1-credential", capsecurity.IssueInput{Tenant: "t", Subject: "a1", ExpiresAt: time.Now().Add(time.Hour)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.OwnAgents(ctx, agent.Secret); !errors.Is(e, az.ErrForbidden) {
+		t.Fatalf("agent lists agents = %v", e)
+	}
+}

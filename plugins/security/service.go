@@ -27,6 +27,9 @@ import (
 
 // Bootstrap needs five independent capabilities; normal administrative commands
 // additionally use the shared command lifecycle. No hidden service container.
+// Agents (the tenth field) stays here rather than in a new plugin: an owner's
+// Agent cap must be counted in the same transaction that creates the Agent,
+// and AgentLister is an existing read-only capability.
 type Deps struct {
 	Passwords    identity.Passwords        `json:"passwords"`
 	Commands     capcommand.Handler        `json:"commands"`
@@ -37,6 +40,7 @@ type Deps struct {
 	Members      authorization.MemberStore `json:"members"`
 	Audit        record.AuditWriter        `json:"audit"`
 	Events       record.EventWriter        `json:"events"`
+	Agents       authorization.AgentLister `json:"agents"`
 }
 
 // Config sets how long a person's login lasts. Deployments trust their
@@ -192,6 +196,9 @@ func (s *Service) Issue(ctx context.Context, token, key string, in capsecurity.I
 		if err != nil {
 			return nil, err
 		}
+		if err = s.d.Credentials.RevokeSubjectIssued(tx, in.Tenant, in.Subject); err != nil {
+			return nil, err
+		}
 		if err = s.d.Credentials.SaveCredential(tx, c); err != nil {
 			return nil, err
 		}
@@ -334,6 +341,9 @@ func (s *Service) EnrollAgent(ctx context.Context, in AgentEnrollment) (capsecur
 		}
 		c, out, e := credential(p, in.ExpiresAt)
 		if e != nil {
+			return e
+		}
+		if e = s.d.Credentials.RevokeSubjectIssued(tx, p.Tenant, p.ID); e != nil {
 			return e
 		}
 		if e = s.d.Credentials.SaveCredential(tx, c); e != nil {

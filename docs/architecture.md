@@ -24,7 +24,7 @@ Taskloom 是人与 Agent 协作的任务系统，采用模块化单体：公共�
 | identity（identity/local）、access（access/default） | 凭据认证；按成员角色/负责人/参与/项目成员关系授权，另以 `tenant.member`、`tenant.admin` 两个租户角色供任务领域外的模块使用，不含 skill 规则 | 1、3 |
 | command-runtime（commands/runtime） | 命令事务、幂等回执、审计 | 5 |
 | flow（task/flow） | 阶段/轮次唯一写入者，步骤由事实推导（含直接必需子任务） | 6 |
-| task-commands（commands/task） | 任务命令：创建（含原子建为子任务、执行中的 Agent 拆分本任务）/依据修改/评论/参与者/项目归属/标签 | 13 |
+| task-commands（commands/task） | 任务命令：创建（含原子建为子任务、执行中的 Agent 拆分本任务）/依据修改/评论/参与者/标签 | 13 |
 | directory（query/directory） | 只读：当前会话主体（`/me`）、有效成员目录、管理员成员列表 | 4 |
 | changes（query/changes） | 只读：变化补拉，按游标读事件并逐条重新鉴权 | 4 |
 | execution-commands、result-commands、question-commands、flow-commands | 分配与认领；提交与验收；提问与回答；取消与开新轮 | 8、7、9、5 |
@@ -35,10 +35,10 @@ Taskloom 是人与 Agent 协作的任务系统，采用模块化单体：公共�
 | files（commands/file） | 文件上传、列出与读取，规则见[文件与链接](core-contracts.md#文件与链接) | 6 |
 | workspace-api、task-api、work-api、file-api、mcp-api、audit-api、health | HTTP 与 MCP 协议适配：workspace-api 管会话、空间、项目与标签表、成员目录、变化流和 `/admin`；task-api 管任务本身（列表、视图、创建、修改、时间线、参与者、项目、标签、负责人、拆分放置）；work-api 管执行、交付、验收、提问与取消重开；任务写入一律回答任务视图；错误统一为 `{Code, Message, Field}`；Origin/CSRF 由 http 对所有路由统一检查 | 5、4、5、1、8、4、0 |
 | identity（identity/vouched，仅[覆盖示例](../examples/notify/lark.config.yaml)） | 包装 identity/local，并提供 `Voucher`：为可信集成已核实的成员签发仅在进程内存、60 秒有效的临时令牌；见[身份、凭据与审计](#身份凭据与审计) | 2 |
-| notify-lark（notify/lark，仅同一覆盖示例） | 飞书通知：后台组件跟随变化事件推送卡片、卡片失效后改为静态，HTTP 模块处理卡片回调（`POST /v1/integrations/lark/callback`）；规则见[飞书通知](configuration.md#飞书通知) | 9 |
+| notify-lark（notify/lark，仅同一覆盖示例） | 飞书通知：后台组件跟随变化事件推送卡片、卡片失效后改为静态，可选按项目建话题群、按任务开话题并镜像时间线；卡片回调由 HTTP 模块（`POST /v1/integrations/lark/callback`）或组件自己持有的飞书长连接接收；规则见[飞书通知](configuration.md#飞书通知) | 12 |
 | skills、skill-review、skill-query、skills-api、embedder（可选；均仅[覆盖示例](../examples/skills/skills.config.yaml)） | skill 发布与管理、独立审核、检索与交付判定、HTTP 适配、OpenAI 兼容 embedding；规则见 [Skill 交付控制面](skills.md) | 7（embedder 可选）、4、6（embedder 可选）、3、0 |
 
-notify-lark 的 9 项：events（读变化事件）、vouch（Voucher）、members（飞书成员，以及经 `AgentLister` 取其名下 Agent，与权限判断同一定义）、tasks（task.Reader 加 AssignedBy：事件只带任务 ID，须先知道负责人才能以其身份读取；分配不写 commit，判断是否本人分给自己要看分配人；再加 `Inviter`：参与者是谁显式加入的，只有这种加入才通知）、queries（以该成员身份读任务视图，按其 `ForMe` 判断是否在等，每人每任务一次；首次基线读其整个任务列表，把在等的和已参与的都记为已知；非任务的 access.changed 读其工作列表）、store（cap/notify 去重与游标）、executions、reviews、questions（分配、验收、回答三个命令）。同一集成的推送和卡片回调共用飞书配置与收件人核对，拆开会把同一事实分到两处；每项仍是独立窄接口，保留。
+notify-lark 的 12 项：events（读变化事件）、vouch（Voucher）、members（飞书成员，以及经 `AgentLister` 取其名下 Agent，与权限判断同一定义）、tasks（task.Reader 加 AssignedBy：事件只带任务 ID，须先知道负责人才能以其身份读取；分配不写 commit，判断是否本人分给自己要看分配人；再加 `Inviter`：参与者是谁显式加入的，只有这种加入才通知）、queries（以该成员身份读任务视图，按其 `ForMe` 判断是否在等，每人每任务一次；首次基线读其整个任务列表，把在等的和已参与的都记为已知；非任务的 access.changed 读其工作列表）、store（cap/notify 去重与游标）、executions、reviews、questions（分配、验收、回答三个命令）、projects、commits 与 files（仅 `topics` 用：读项目名称与成员以同步话题群，读时间线以回复进话题，读 commit 所附文件的名称列在回复里；都是读取已有事实，没有新增写入）。同一集成的推送和卡片回调共用飞书配置与收件人核对，拆开会把同一事实分到两处；话题群、话题与处理卡片共用同一游标、飞书客户端和回调，拆成两个插件会让两个游标跟随同一变化流、回调也要分流（见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#9-插件依赖)）；每项仍是独立窄接口，保留。
 
 超过 5 个 Deps 的模块都是同一命令事务内的协调边界：每个字段是一个独立能力接口（命令生命周期、各领域事实、事件），不是服务定位器；拆开只会把同一事务协调挪到别处。task-commands 只做任务命令，13 项都是这些命令在自己事务内写入或检查的能力；成员目录与变化补拉是与任务命令无关的只读能力，已分别归 directory 与 changes。其中 Placer、Assigner 只为让创建、放置与分配成为一个原子命令，放置与分配规则仍只在 plan、execution 模块；新增执行/验收/拆分能力都放入独立命令模块，不再向它堆积。执行中的 Agent 拆分本任务没有新增字段：原有的执行进展依赖改为 `executor`（execution.Executor），由执行模块检查调用者持有当前执行（Hold）并在其自己的计划变更后让执行跟随新依据（Follow），执行规则仍只在执行模块。flow 增加的关系读取是同一完成规则的事实输入，提交检查和父任务事件也复用它，命令模块因此无需各自读取关系。ownership 的 8 项都是移交这一个事务内写入或检查的事实（负责人、新负责人成员资格、原负责人参与、时间线、新验收人下的完成、事件）加命令生命周期与它自己的授权（让做出移交的原负责人能重试已生效的移交），拆开只会把同一事务挪到别处。files 的 6 项是上传命令（命令生命周期、文件登记、字节存储）与读取（事务、认证、授权）共用的同一授权边界。skills 与 skill-query 的 6 项沿用 files 的理由：上传前预检（事务、认证）、先写字节再登记、事务外派生向量；读取共用同一认证与可见性检查，再在事务外读字节或编码查询。skills 的第 7 项是授权：谁拥有或协作某个 skill 由它自己经命令的 Authorize 步骤判断，只向 access 问租户角色，因此共用的 access 不知道 skill，也不读 skill 表。mcp-api 的 8 项是 Agent 可用能力各一个局部窄接口（留言与拆分、读取、认领与改派、提交、提问、成员目录、文件、标签表），与 work-api 一样只做协议转换；标签表只用于把 Agent 给的标签名称解析为 ID 和在 read_task 中显示名称，标签规则仍在创建命令中。task-query 的 13 项都是只读读取器、没有写能力：视图与列表行的每个推导字段各需一种事实，最新的 agents 只为给调用者的列表行标出名下参与的 Agent（名下没有 Agent 时不逐行读取，有时每行一次 `AgentParticipants`），读取时推导、不存储。评论与结果引用文件时不新增依赖：文件属于本任务这一引用完整性由 commit 仓储在追加时检查，与 RefID 相同。
 
@@ -77,7 +77,8 @@ GORM v1.31.1，SQLite/MySQL/PostgreSQL 驱动 v1.6.0（SQLite 驱动需 CGO）�
 ## 身份、凭据与审计
 
 - 人和 Agent 是稳定主体；Agent 的所属人只用于归属，不向 Agent 传递权限；反过来所属人可代其跟进和接手，见[权限](api.md#权限)。主体可有昵称，仅用于显示，规则见[会话、身份与管理](api.md#会话身份与管理)。
-- 人和 Agent 都可持有签发凭据（`Authorization: Bearer`，管理员签发，最长 360 天），调用同一套 API 与 MCP；人另外可以用密码登录。凭据是 256 位随机秘密，库中只存 SHA-256 摘要、有效期与撤销状态，每次请求查询当前状态。认证结果带上所用凭据 ID：一张 Agent 凭据即一个运行实例，执行绑定认领时的凭据；人不是实例，人的凭据只用于认证与审计，人工执行不绑定凭据。
+- 人和 Agent 都可持有签发凭据（`Authorization: Bearer`，最长 360 天），调用同一套 API 与 MCP；人另外可以用密码登录。凭据是 256 位随机秘密，库中只存 SHA-256 摘要、有效期与撤销状态，每次请求查询当前状态。认证结果带上所用凭据 ID：一张 Agent 凭据即一个运行实例，执行绑定认领时的凭据；人不是实例，人的凭据只用于认证与审计，人工执行不绑定凭据。
+- **一主体一张签发凭据**：每个主体（人或 Agent）同一时刻最多一张有效的签发凭据；任何签发路径（管理员、Agent 所属人、本人为自己、离线 `enroll-agent`）都在保存新凭据的同一事务里作废该主体原有的签发凭据，登录会话不受影响（会话与签发凭据分别由改密码、登出管理）。同 `Idempotency-Key` 的重放不再作废、也不返回明文。后果：Agent 不能同时运行两个实例；重新签发后旧执行端下一次请求即被拒绝（401），而不只是在下次认领时被隔离（执行隔离见[核心契约](core-contracts.md)）；人在用自己的签发凭据调用时重签个人凭证，这次调用所用的凭据随即被作废，需用登录会话重试。本规则上线前已存在的凭据不做迁移，仍然有效，直到该主体下一次签发才被替换。人本人签发或作废个人凭证见 [`/account/credential`](api.md#会话身份与管理)。
 - 人用用户名和密码登录（PBKDF2-SHA256，600000 次，随机盐），登录得到会话凭据（时长见 [API](api.md#通用约定)），HttpOnly、SameSite Cookie 直接持有它，登出即吊销；浏览器不能用签发凭据换会话（外部登录见下文），管理员初始密码由 `taskloom-admin` 设置；按来源 IP 每分钟限 20 次尝试。修改或重置密码撤销该人全部登录会话，已签发凭据保持有效（凭据记录是否为登录会话；升级前的旧会话按签发凭据对待，一小时内自然过期）；怀疑泄露时撤销具体凭据，或用离线恢复一次撤销该人全部凭据与会话。
 - 首个管理员初始化、离线恢复和 Agent 登记只能用本地 `taskloom-admin` CLI，记录操作者与原因；没有匿名初始化 API。人有密码、Agent 没有，由命令层保证；初始化与恢复只设置密码，不签发凭据。
 - 已核实主体：`identity/vouched` 让可信集成（飞书通知）为已核实的人类成员换取只存在于进程内存的 60 秒令牌，用完即释放；令牌不入库、不是凭据、重启失效。认证出的主体带 `via`（来源名），命令审计把它写进原因字段（`via:lark`）；成员资格、权限、依据与幂等仍照常由 access 与命令判断，通知模块没有授权旁路。

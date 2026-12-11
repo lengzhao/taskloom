@@ -19,6 +19,15 @@ type Config struct {
 	APIBase     string `json:"apiBase"`     // default https://open.feishu.cn
 	AppURL      string `json:"appURL"`      // workbench; task link = AppURL + "#/task/<id>"
 	PollSeconds int    `json:"pollSeconds"` // default 3
+	// Topics keeps one topic group per project and one topic per task.
+	Topics bool `json:"topics"`
+	// CallbackMode is how card actions reach Taskloom: "http" (default, the
+	// callback route, signed with encryptKey) or "websocket" (long connection).
+	CallbackMode string `json:"callbackMode"`
+	// IDType is the Feishu ID a subject carries after "<provider>:", used
+	// wherever a Feishu call names a person: "user_id" (default) or
+	// "open_id" (per app: the login must use the same Feishu app).
+	IDType string `json:"idType"`
 }
 
 var providerRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -31,17 +40,35 @@ func (c *Config) SetDefaults() {
 	if c.PollSeconds == 0 {
 		c.PollSeconds = 3
 	}
+	if c.CallbackMode == "" {
+		c.CallbackMode = "http"
+	}
+	if c.IDType == "" {
+		c.IDType = "user_id"
+	}
 }
 
 // Validate checks the configuration after SetDefaults.
 func (c Config) Validate() error {
 	for name, v := range map[string]string{
 		"tenant": c.Tenant, "provider": c.Provider, "appID": c.AppID,
-		"appSecret": c.AppSecret, "encryptKey": c.EncryptKey,
+		"appSecret": c.AppSecret,
 	} {
 		if v == "" {
 			return fmt.Errorf("notify/lark: %s is required", name)
 		}
+	}
+	switch c.CallbackMode {
+	case "http":
+		if c.EncryptKey == "" {
+			return errors.New("notify/lark: encryptKey is required")
+		}
+	case "websocket":
+	default:
+		return errors.New("notify/lark: callbackMode must be http or websocket")
+	}
+	if c.IDType != "user_id" && c.IDType != "open_id" {
+		return errors.New("notify/lark: idType must be user_id or open_id")
 	}
 	if !providerRE.MatchString(c.Provider) {
 		return errors.New("notify/lark: provider must match ^[a-z][a-z0-9-]{0,31}$")

@@ -26,7 +26,7 @@ func (taskLookup) GetTask(_ context.Context, tenant, id string) (task.Task, erro
 	return task.Task{Tenant: tenant, ID: id, Owner: "owner"}, nil
 }
 func TestReadOnlyProvidersAreSufficient(t *testing.T) {
-	s, e := access.New(access.Deps{Store: relations{}, Tasks: taskLookup{}, Projects: projects{}})
+	s, e := access.New(access.Deps{Store: relations{}, Tasks: taskLookup{}, Projects: projects{}, Principals: people{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -83,7 +83,7 @@ func TestTaskWritesImplyRead(t *testing.T) {
 		for _, participant := range []bool{false, true} {
 			for _, assigned := range []bool{false, true} {
 				for _, assigner := range []string{"", "owner", "other"} {
-					s, e := access.New(access.Deps{Store: fixedRelations{role, participant, assigned, assigner}, Tasks: taskLookup{}, Projects: projects{}})
+					s, e := access.New(access.Deps{Store: fixedRelations{role, participant, assigned, assigner}, Tasks: taskLookup{}, Projects: projects{}, Principals: people{}})
 					if e != nil {
 						t.Fatal(e)
 					}
@@ -91,7 +91,7 @@ func TestTaskWritesImplyRead(t *testing.T) {
 						for _, id := range []string{"owner", "other"} {
 							p := identity.Principal{Tenant: "t", ID: id, Kind: kind, CredentialID: "c"}
 							read := s.Check(ctx, p, "task.read", "task")
-							for _, op := range []string{"task.edit", "commit.append", "participant.set", "execution.assign", "execution.open", "result.submit", "result.review", "task.cancel", "task.restart", "task.project", "task.owner"} {
+							for _, op := range []string{"task.edit", "commit.append", "participant.set", "execution.assign", "execution.open", "result.submit", "result.review", "task.cancel", "task.restart", "task.owner"} {
 								if s.Check(ctx, p, op, "task") == nil && read != nil {
 									t.Fatalf("%s allowed without task.read: role=%s participant=%v assigned=%v assigner=%s kind=%s id=%s", op, role, participant, assigned, assigner, kind, id)
 								}
@@ -124,7 +124,7 @@ func (filedTask) GetTask(_ context.Context, tenant, id string) (task.Task, error
 // project owner may also hand the task to another handler.
 func TestProjectMembersActAsParticipants(t *testing.T) {
 	ctx := context.Background()
-	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}})
+	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}, Principals: people{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -134,7 +134,7 @@ func TestProjectMembersActAsParticipants(t *testing.T) {
 				t.Fatal(p.ID, op, e)
 			}
 		}
-		for _, op := range []string{"task.edit", "participant.set", "execution.assign", "task.cancel", "task.restart", "task.plan", "task.project", "task.owner", "result.review"} {
+		for _, op := range []string{"task.edit", "participant.set", "execution.assign", "task.cancel", "task.restart", "task.plan", "task.owner", "result.review"} {
 			// The project's owner (a person) may change who handles a filed task.
 			if op == "execution.assign" && p.ID == "lead" {
 				if e := s.Check(ctx, p, op, "task"); e != nil {
@@ -150,17 +150,12 @@ func TestProjectMembersActAsParticipants(t *testing.T) {
 	if e := s.Check(ctx, identity.Principal{Tenant: "t", ID: "outsider", Kind: "human"}, "task.read", "task"); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("non-member reads a filed task", e)
 	}
-	// A participant may comment but no longer re-file the task.
-	s, _ = access.New(access.Deps{Store: fixedRelations{"member", true, false, ""}, Tasks: taskLookup{}, Projects: projects{}})
-	if e := s.Check(ctx, identity.Principal{Tenant: "t", ID: "other", Kind: "human"}, "task.project", "task"); !errors.Is(e, az.ErrForbidden) {
-		t.Fatal("participant files the task", e)
-	}
 }
 
 // Filing into a project is for its people and administrators.
 func TestProjectFiling(t *testing.T) {
 	ctx := context.Background()
-	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}})
+	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}, Principals: people{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -172,7 +167,7 @@ func TestProjectFiling(t *testing.T) {
 	if e := s.Check(ctx, identity.Principal{Tenant: "t", ID: "lead", Kind: "human"}, "project.file", "missing"); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("unknown project", e)
 	}
-	admin, _ := access.New(access.Deps{Store: fixedRelations{"admin", false, false, ""}, Tasks: filedTask{}, Projects: projects{}})
+	admin, _ := access.New(access.Deps{Store: fixedRelations{"admin", false, false, ""}, Tasks: filedTask{}, Projects: projects{}, Principals: people{}})
 	if e := admin.Check(ctx, identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}, "project.file", "p"); e != nil {
 		t.Fatal("administrator", e)
 	}
@@ -182,8 +177,8 @@ func TestProjectFiling(t *testing.T) {
 // active member, person or Agent, is a tenant member; only an active human
 // administrator is a tenant administrator; neither reaches another tenant.
 func TestTenantRoles(t *testing.T) {
-	member, _ := access.New(access.Deps{Store: fixedRelations{"member", false, false, ""}, Tasks: taskLookup{}, Projects: projects{}})
-	admin, _ := access.New(access.Deps{Store: fixedRelations{"admin", false, false, ""}, Tasks: taskLookup{}, Projects: projects{}})
+	member, _ := access.New(access.Deps{Store: fixedRelations{"member", false, false, ""}, Tasks: taskLookup{}, Projects: projects{}, Principals: people{}})
+	admin, _ := access.New(access.Deps{Store: fixedRelations{"admin", false, false, ""}, Tasks: taskLookup{}, Projects: projects{}, Principals: people{}})
 	cases := []struct {
 		s       *access.Service
 		p       identity.Principal
@@ -209,7 +204,7 @@ func TestTenantRoles(t *testing.T) {
 // Any active member, person or Agent, may create a task in its own tenant.
 func TestTaskCreate(t *testing.T) {
 	ctx := context.Background()
-	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}})
+	s, e := access.New(access.Deps{Store: relations{}, Tasks: filedTask{}, Projects: projects{}, Principals: people{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -236,7 +231,7 @@ func (inactive) GetMember(context.Context, string, string) (az.Member, error) {
 func TestIdentityRename(t *testing.T) {
 	ctx := context.Background()
 	check := func(store az.Relations, p identity.Principal, target string) error {
-		s, e := access.New(access.Deps{Store: store, Tasks: taskLookup{}, Projects: projects{}})
+		s, e := access.New(access.Deps{Store: store, Tasks: taskLookup{}, Projects: projects{}, Principals: people{}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -315,9 +310,9 @@ func TestOwnerActsForOwnAgents(t *testing.T) {
 	ctx := context.Background()
 	boss := identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}
 	participantOps := []string{"task.read", "commit.append", "file.upload"}
-	never := []string{"task.edit", "participant.set", "task.cancel", "task.restart", "task.plan", "task.split", "task.project", "task.owner", "task.tag", "result.review", "result.submit", "execution.open"}
+	never := []string{"task.edit", "participant.set", "task.cancel", "task.restart", "task.plan", "task.split", "task.owner", "task.tag", "result.review", "result.submit", "execution.open"}
 	check := func(w agentWorld, tasks task.Reader, p identity.Principal, op string) error {
-		s, e := access.New(access.Deps{Store: w, Tasks: tasks, Projects: botProjects{}})
+		s, e := access.New(access.Deps{Store: w, Tasks: tasks, Projects: botProjects{}, Principals: people{}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -355,6 +350,78 @@ func TestOwnerActsForOwnAgents(t *testing.T) {
 	for _, p := range []identity.Principal{{Tenant: "t", ID: "stranger", Kind: "human"}, {Tenant: "t", ID: "boss", Kind: "agent", CredentialID: "c"}} {
 		if e := check(w, taskLookup{}, p, "task.read"); !errors.Is(e, az.ErrForbidden) {
 			t.Errorf("%s/%s reads through someone else's Agent", p.ID, p.Kind)
+		}
+	}
+}
+
+type people struct{}
+
+func (people) Resolve(_ context.Context, tenant, subject string) (identity.Principal, error) {
+	switch subject {
+	case "agent-own":
+		return identity.Principal{Tenant: tenant, ID: subject, Kind: "agent", OwnerID: "zs"}, nil
+	case "agent-other":
+		return identity.Principal{Tenant: tenant, ID: subject, Kind: "agent", OwnerID: "ls"}, nil
+	case "ls", "zs", "boss":
+		return identity.Principal{Tenant: tenant, ID: subject, Kind: "human"}, nil
+	}
+	return identity.Principal{}, fault.ErrNotFound
+}
+
+func TestAgentOwnerSelfService(t *testing.T) {
+	ctx := context.Background()
+	human := func(id string) identity.Principal { return identity.Principal{Tenant: "t", ID: id, Kind: "human"} }
+	agent := identity.Principal{Tenant: "t", ID: "agent-own", Kind: "agent", OwnerID: "zs", CredentialID: "c"}
+	member, admin := fixedRelations{role: "member"}, fixedRelations{role: "admin"}
+	type tc struct {
+		name   string
+		store  az.Relations
+		p      identity.Principal
+		op     string
+		target string
+		ok     bool
+	}
+	var cases []tc
+	cases = append(cases,
+		tc{"member creates own", member, human("zs"), "agent.create", "zs", true},
+		tc{"member creates for other", member, human("zs"), "agent.create", "ls", false},
+		tc{"admin creates own", admin, human("boss"), "agent.create", "boss", true},
+		tc{"agent creates", member, agent, "agent.create", "agent-own", false},
+		tc{"agent renames self", member, agent, "identity.rename", "agent-own", true},
+		tc{"agent issues self", member, agent, "agent.issue", "agent-own", false},
+	)
+	for _, op := range []string{"agent.issue", "agent.revoke", "agent.activate", "agent.rename", "identity.rename"} {
+		cases = append(cases,
+			tc{"owner " + op, member, human("zs"), op, "agent-own", true},
+			tc{"other's agent " + op, member, human("zs"), op, "agent-other", false},
+			tc{"human target " + op, member, human("zs"), op, "ls", false},
+			tc{"missing target " + op, member, human("zs"), op, "ghost", false},
+			tc{"inactive owner " + op, inactive{}, human("zs"), op, "agent-own", false},
+		)
+	}
+	for _, op := range []string{"agent.issue", "agent.revoke", "agent.activate", "agent.rename"} {
+		cases = append(cases, tc{"admin " + op, admin, human("boss"), op, "agent-other", true})
+	}
+	cases = append(cases, tc{"inactive create", inactive{}, human("zs"), "agent.create", "zs", false})
+	for _, op := range []string{"credential.self.issue", "credential.self.revoke"} {
+		cases = append(cases,
+			tc{op + " own", member, human("zs"), op, "zs", true},
+			tc{op + " admin own", admin, human("boss"), op, "boss", true},
+			tc{op + " other", member, human("zs"), op, "ls", false},
+			tc{op + " admin other", admin, human("boss"), op, "zs", false},
+			tc{op + " agent", member, agent, op, "agent-own", false},
+			tc{op + " inactive", inactive{}, human("zs"), op, "zs", false},
+		)
+	}
+	cases = append(cases, tc{"legacy credential.self denied", member, human("zs"), "credential.self", "zs", false})
+	for _, c := range cases {
+		s, e := access.New(access.Deps{Store: c.store, Tasks: taskLookup{}, Projects: projects{}, Principals: people{}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		err := s.Check(ctx, c.p, c.op, c.target)
+		if (err == nil) != c.ok || (err != nil && !errors.Is(err, az.ErrForbidden)) {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 }

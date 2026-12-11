@@ -31,8 +31,22 @@ const (
 // Sync handles the events after the saved cursor, or builds the baseline on
 // the first run (or when the cursor fell below pruned events). Run calls it
 // every PollSeconds. Only storage errors are returned; then the cursor stays
-// and the batch is handled again. Feishu failures are logged and not retried.
+// and the batch is handled again. Feishu failures are logged and not retried
+// (topic replies are retried a few times first). With topics on, the due
+// group creates are retried (retryGroups) and the root cards held back by the
+// refresh interval are flushed at the end.
 func (n *Notifier) Sync(ctx context.Context) error {
+	n.names, n.active = nil, nil
+	if err := n.syncEvents(ctx); err != nil || !n.c.Topics {
+		return err
+	}
+	if err := n.retryGroups(ctx); err != nil {
+		return err
+	}
+	return n.flushDirty(ctx)
+}
+
+func (n *Notifier) syncEvents(ctx context.Context) error {
 	tenant := n.c.Tenant
 	seq, ok, err := n.d.Store.NotifyCursor(ctx, tenant)
 	if err != nil {
@@ -43,14 +57,20 @@ func (n *Notifier) Sync(ctx context.Context) error {
 		return err
 	}
 	if !ok || seq < floor {
-		return n.baseline(ctx, floor)
+		if seq, err = n.baseline(ctx, floor); err != nil {
+			return err
+		}
+		return n.markTopicsStart(ctx, seq)
+	}
+	if err = n.markTopicsStart(ctx, seq); err != nil {
+		return err
 	}
 	for {
 		events, err := n.d.Events.ReadEvents(ctx, tenant, seq, eventBatch)
 		if err != nil || len(events) == 0 {
 			return err
 		}
-		ids, access := map[string]bool{}, false
+		ids, projects, access, groups := map[string]bool{}, map[string]bool{}, false, false
 		for _, e := range events {
 			switch e.Kind {
 			case record.EventTaskChanged:
@@ -59,16 +79,39 @@ func (n *Notifier) Sync(ctx context.Context) error {
 				// A change of one task's people (a question to a new
 				// participant, a participant added, leaving a project)
 				// touches that task only; any other resource (membership,
-				// project, a first login) may touch every task.
+				// project, a first login) may touch every task. A project
+				// resyncs its own group; anything else (a member activated
+				// or deactivated, a first login) every group.
 				_, err := n.d.Tasks.GetTask(ctx, tenant, e.Resource)
 				switch {
 				case err == nil:
 					ids[e.Resource] = true
 				case errors.Is(err, fault.ErrNotFound):
 					access = true
+					if n.c.Topics && !groups {
+						isProject, err := n.addProject(ctx, projects, e.Resource)
+						if err != nil {
+							return err
+						}
+						groups = !isProject
+					}
 				default:
 					return err
 				}
+			}
+		}
+		if groups {
+			chats, err := n.d.Store.ProjectChats(ctx, tenant)
+			if err != nil {
+				return err
+			}
+			for _, c := range chats {
+				projects[c.ProjectID] = true
+			}
+		}
+		for _, id := range sorted(projects) {
+			if _, _, err = n.syncGroup(ctx, id); err != nil {
+				return err
 			}
 		}
 		if access {
@@ -76,7 +119,15 @@ func (n *Notifier) Sync(ctx context.Context) error {
 				return err
 			}
 		}
+		// With topics on, the topic comes first: it is opened (moving
+		// existing cards into it) and new commits are replied before a new
+		// action card lands in it.
 		for _, id := range sorted(ids) {
+			if n.c.Topics {
+				if err = n.topic(ctx, id); err != nil {
+					return err
+				}
+			}
 			if err = n.reconcile(ctx, id); err != nil {
 				return err
 			}
@@ -91,24 +142,70 @@ func (n *Notifier) Sync(ctx context.Context) error {
 	}
 }
 
-// baseline moves the cursor to the newest event and records every task each
-// Feishu member already waits on as known but not pushed: no backlog is sent.
-func (n *Notifier) baseline(ctx context.Context, floor int64) error {
-	latest, err := n.d.Events.LastEventSequence(ctx, n.c.Tenant)
+// addProject adds resource to projects when it names a project that already
+// has a topic group: its name and members are synced. A project without a
+// group gets one when its first task is pushed. isProject says resource
+// names a project.
+func (n *Notifier) addProject(ctx context.Context, projects map[string]bool, resource string) (isProject bool, err error) {
+	_, err = n.d.Projects.GetProject(ctx, n.c.Tenant, resource)
+	switch {
+	case err == nil:
+	case errors.Is(err, fault.ErrNotFound):
+		return false, nil
+	default:
+		return false, err
+	}
+	_, err = n.d.Store.ProjectChat(ctx, n.c.Tenant, resource)
+	switch {
+	case err == nil:
+		projects[resource] = true
+		return true, nil
+	case errors.Is(err, fault.ErrNotFound):
+		return true, nil
+	}
+	return true, err
+}
+
+// markTopicsStart records, with topics on and only the first time, the cursor
+// topics start from: tasks created after it are new to the group and mirrored
+// from their first commit. It is read once per Notifier.
+func (n *Notifier) markTopicsStart(ctx context.Context, cursor int64) error {
+	if !n.c.Topics || n.topicsStart != nil {
+		return nil
+	}
+	seq, ok, err := n.d.Store.TopicsStart(ctx, n.c.Tenant)
 	if err != nil {
 		return err
+	}
+	if !ok {
+		if err = n.d.Store.SetTopicsStart(ctx, n.c.Tenant, cursor); err != nil {
+			return err
+		}
+		seq = cursor
+	}
+	n.topicsStart = &seq
+	return nil
+}
+
+// baseline moves the cursor to the newest event, which it returns, and
+// records every task each Feishu member already waits on as known but not
+// pushed: no backlog is sent.
+func (n *Notifier) baseline(ctx context.Context, floor int64) (int64, error) {
+	latest, err := n.d.Events.LastEventSequence(ctx, n.c.Tenant)
+	if err != nil {
+		return 0, err
 	}
 	latest = max(latest, floor)
 	people, err := n.larkMembers(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, subject := range people {
 		// The whole list, not only the person's work: tasks they already
 		// take part in are known too, so no backlog of invitations is pushed.
 		rows, err := n.list(ctx, subject, taskview.ListFilter{})
 		if err != nil {
-			return err
+			return 0, err
 		}
 		for _, r := range rows {
 			if !r.ForMe && !r.Joined {
@@ -120,13 +217,13 @@ func (n *Notifier) baseline(ctx context.Context, floor int64) error {
 				continue // a card from before keeps its message
 			}
 			if !errors.Is(err, fault.ErrNotFound) {
-				return err
+				return 0, err
 			}
 			rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: roleJoined}
 			if r.ForMe {
 				w, err := n.waitingFor(ctx, subject, id)
 				if err != nil {
-					return err
+					return 0, err
 				}
 				if w.waiting() {
 					rec.Role, rec.Object = string(w.role), w.object
@@ -135,11 +232,11 @@ func (n *Notifier) baseline(ctx context.Context, floor int64) error {
 				}
 			}
 			if err = n.d.Store.SaveDelivery(ctx, rec); err != nil {
-				return err
+				return 0, err
 			}
 		}
 	}
-	return n.d.Store.SetNotifyCursor(ctx, n.c.Tenant, latest)
+	return latest, n.d.Store.SetNotifyCursor(ctx, n.c.Tenant, latest)
 }
 
 // addAccessTasks widens a batch with an access change to every task pushed
@@ -254,34 +351,48 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 	return nil
 }
 
-// push sends the card for the role the person now waits in and records it.
+// push sends the card for the role the person now waits in (deliver picks
+// the topic or a DM) and records it.
 // Their own action, an unrenderable role or a failed send is recorded as
 // known but not pushed, and never retried. Once a send was attempted the
 // record is saved even if ctx was cancelled: delivery is then uncertain, and
 // a missed card beats a duplicate one.
 func (n *Notifier) push(ctx context.Context, subject, taskID string, w wait) error {
+	rec, err := n.sendCard(ctx, subject, taskID, w)
+	if err != nil {
+		return err
+	}
+	return n.record(ctx, rec)
+}
+
+// sendCard sends the card push records, and returns the record to save:
+// MessageID "" when nothing was sent (their own action, an unrenderable role
+// or a failed send). Only storage faults are returned, before any send.
+func (n *Notifier) sendCard(ctx context.Context, subject, taskID string, w wait) (notify.Delivery, error) {
 	rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: taskID, Role: string(w.role), Object: w.object}
 	by := ""
 	if w.role == taskview.ActorAssignee {
 		var err error
 		if by, err = n.d.Tasks.AssignedBy(ctx, n.c.Tenant, taskID); err != nil {
-			return err
+			return rec, err
 		}
 	}
 	if ownAction(w.view, by) {
-		return n.d.Store.SaveDelivery(ctx, rec)
+		return rec, nil
 	}
-	body := renderCard(n.cardFor(ctx, w.view, subject, w.role))
-	if body == nil {
-		return n.d.Store.SaveDelivery(ctx, rec)
+	in := n.cardFor(ctx, w.view, subject, w.role)
+	if renderCard(in) == nil {
+		return rec, nil
 	}
-	id, err := n.api.send(ctx, strings.TrimPrefix(subject, n.c.Provider+":"), body)
-	if err != nil {
-		slog.Default().Warn("lark notify: send failed; not retried", slog.String("task", taskID),
-			slog.String("subject", subject), slog.String("error", err.Error()))
-	}
+	id, err := n.deliver(ctx, subject, taskID, in)
 	rec.MessageID = id
-	if err = n.d.Store.SaveDelivery(context.WithoutCancel(ctx), rec); err != nil {
+	return rec, err
+}
+
+// record saves a delivery whose send was attempted, even if ctx was
+// cancelled, then reports the cancellation.
+func (n *Notifier) record(ctx context.Context, rec notify.Delivery) error {
+	if err := n.d.Store.SaveDelivery(context.WithoutCancel(ctx), rec); err != nil {
 		return err
 	}
 	return ctx.Err()
@@ -500,8 +611,13 @@ func (n *Notifier) larkMembers(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// isLark says the subject is a Feishu member Taskloom can name to Feishu:
+// it carries the provider prefix and, under idType open_id, an open_id
+// ("ou_..."). A lark:<user_id> identity left from before a switch to open_id
+// gets no cards and is in no group.
 func (n *Notifier) isLark(subject string) bool {
-	return strings.HasPrefix(subject, n.c.Provider+":") && len(subject) > len(n.c.Provider)+1
+	return strings.HasPrefix(subject, n.c.Provider+":") && len(subject) > len(n.c.Provider)+1 &&
+		(n.c.IDType != "open_id" || strings.HasPrefix(n.feishuID(subject), "ou_"))
 }
 
 func (n *Notifier) link(taskID string) string { return n.c.AppURL + "#/task/" + taskID }

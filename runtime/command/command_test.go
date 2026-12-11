@@ -37,7 +37,7 @@ func fixture(t *testing.T) (*store.Store, *command.Runner, *security.Service, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s})
+	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Principals: s})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func fixture(t *testing.T) (*store.Store, *command.Runner, *security.Service, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, _ := security.New(security.Config{}, security.Deps{Passwords: s, Commands: runner, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s})
+	svc, _ := security.New(security.Config{}, security.Deps{Passwords: s, Commands: runner, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s, Agents: s})
 	if err := svc.Bootstrap(context.Background(), security.AdminInput{Tenant: "t", Subject: "admin", Operator: "test-operator", Reason: "initial setup", Password: "AdminPassword123!"}); err != nil {
 		t.Fatal(err)
 	}
@@ -286,18 +286,18 @@ func TestAgentBindingsAreCredentialScopedAndDoNotInheritOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	auth, _ := local.New(local.Deps{Store: s})
-	a, err := auth.Authenticate(ctx, first.Secret)
-	if err != nil {
-		t.Fatal(err)
+	// Issuing again replaces the first credential: only the newest binds the Agent.
+	if _, err = auth.Authenticate(ctx, first.Secret); err == nil {
+		t.Fatal("replaced credential still authenticates")
 	}
 	b, err := auth.Authenticate(ctx, second.Secret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.ID != b.ID || a.CredentialID != first.ID || b.CredentialID != second.ID || a.CredentialID == b.CredentialID {
+	if b.ID != "agent" || b.CredentialID != second.ID || second.ID == first.ID {
 		t.Fatal("runtime binding drift")
 	}
-	req := capcommand.Request{Token: first.Secret, Operation: "identity.issue", Key: "forbidden", Resource: "t"}
+	req := capcommand.Request{Token: second.Secret, Operation: "identity.issue", Key: "forbidden", Resource: "t"}
 	if _, err = command.Run(ctx, r, req, 1, func(context.Context, identity.Principal) ([]byte, error) {
 		t.Fatal("inherited owner permission")
 		return nil, nil
@@ -305,7 +305,6 @@ func TestAgentBindingsAreCredentialScopedAndDoNotInheritOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req.Token = second.Secret
 	req.Operation = "identity.create"
 	req.Resource = "t"
 	if _, err = command.Run(ctx, r, req, 1, func(context.Context, identity.Principal) ([]byte, error) {
@@ -329,7 +328,7 @@ func TestOutboxFailureRollsBackFactsAndReceipt(t *testing.T) {
 	ctx := context.Background()
 
 	auth, _ := local.New(local.Deps{Store: s})
-	az, _ := access.New(access.Deps{Store: s, Tasks: s, Projects: s})
+	az, _ := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Principals: s})
 	runner, _ := command.New(command.Deps{Transactions: s, Requests: s, Identity: auth, Authorization: az, Audit: s})
 	events := failingEvents{s}
 	before, err := s.ReadEvents(ctx, "t", 0, 100)
@@ -394,7 +393,7 @@ func (viaIdentity) Authenticate(context.Context, string) (identity.Principal, er
 
 func TestAuditRecordsVia(t *testing.T) {
 	s, _, _, _ := fixture(t)
-	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s})
+	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Principals: s})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -44,7 +44,7 @@ func newEnv(t testing.TB) env {
 	if e != nil {
 		t.Fatal(e)
 	}
-	az, e := access.New(access.Deps{Store: s, Tasks: s, Projects: s})
+	az, e := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Principals: s})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -52,7 +52,7 @@ func newEnv(t testing.TB) env {
 	if e != nil {
 		t.Fatal(e)
 	}
-	sec, _ := security.New(security.Config{}, security.Deps{Passwords: s, Commands: r, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s})
+	sec, _ := security.New(security.Config{}, security.Deps{Passwords: s, Commands: r, Transactions: s, Principals: s, Credentials: s, Bootstrap: s, Members: s, Audit: s, Events: s, Agents: s})
 	if e = sec.Bootstrap(ctx, security.AdminInput{Tenant: "t", Subject: "u", Operator: "test", Reason: "test", Password: testPassword}); e != nil {
 		t.Fatal(e)
 	}

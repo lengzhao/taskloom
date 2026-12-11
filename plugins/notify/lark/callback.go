@@ -38,6 +38,9 @@ const (
 // Routes serves the card callback. Feishu calls it cross-origin and signs it,
 // so the route authenticates the caller itself.
 func (n *Notifier) Routes() []httpapi.Route {
+	if n.c.CallbackMode == "websocket" {
+		return nil
+	}
 	return []httpapi.Route{{
 		Method: "POST", Path: "/integrations/lark/callback", Operation: "notify.lark.callback",
 		Handler: http.HandlerFunc(n.serveCallback), External: true,
@@ -65,6 +68,19 @@ type callback struct {
 			OpenMessageID string `json:"open_message_id"`
 		} `json:"context"`
 	} `json:"event"`
+}
+
+// action is a card click independent of how it arrived: the HTTP callback
+// and the long connection both convert to it before act.
+type action struct {
+	EventID, OperatorUserID, OpenMessageID string
+	Value                                  cbValue
+	FormValue                              map[string]any
+}
+
+func (cb callback) action() action {
+	return action{EventID: cb.Header.EventID, OperatorUserID: cb.Event.Operator.UserID,
+		OpenMessageID: cb.Event.Context.OpenMessageID, Value: cb.Event.Action.Value, FormValue: cb.Event.Action.FormValue}
 }
 
 // serveCallback verifies and decrypts the request, then acts as the person who
@@ -101,7 +117,7 @@ func (n *Notifier) serveCallback(w http.ResponseWriter, r *http.Request) {
 	case cb.Header.EventType == "card.action.trigger":
 		ctx, cancel := context.WithTimeout(r.Context(), callbackBudget)
 		defer cancel()
-		kind, text := n.act(ctx, cb)
+		kind, text := n.act(ctx, cb.action())
 		reply(w, map[string]any{"toast": map[string]string{"type": kind, "content": text}})
 	default:
 		reply(w, map[string]any{})
@@ -126,15 +142,15 @@ func (n *Notifier) open(raw []byte) (callback, error) {
 
 // act checks the clicker is the card's recipient and runs the button's
 // command as them; it returns the toast type and text.
-func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
-	v, ev := cb.Event.Action.Value, cb.Event
-	if ev.Operator.UserID == "" || v.T == "" || ev.Context.OpenMessageID == "" || cb.Header.EventID == "" {
+func (n *Notifier) act(ctx context.Context, a action) (string, string) {
+	v := a.Value
+	if a.OperatorUserID == "" || v.T == "" || a.OpenMessageID == "" || a.EventID == "" {
 		return "error", toastStale
 	}
-	subject := n.c.Provider + ":" + ev.Operator.UserID
+	subject := n.c.Provider + ":" + a.OperatorUserID
 	d, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, v.T)
-	if errors.Is(err, fault.ErrNotFound) || (err == nil && (d.MessageID == "" || d.MessageID != ev.Context.OpenMessageID)) {
-		return n.notMine(ctx, v, ev.Context.OpenMessageID)
+	if errors.Is(err, fault.ErrNotFound) || (err == nil && (d.MessageID == "" || d.MessageID != a.OpenMessageID)) {
+		return n.notMine(ctx, v, a.OpenMessageID)
 	}
 	if err != nil {
 		return n.failed(v, err)
@@ -142,9 +158,9 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 	var body string
 	switch v.A {
 	case "answer":
-		body = formText(ev.Action.FormValue, "answer")
+		body = formText(a.FormValue, "answer")
 	case "reject":
-		body = formText(ev.Action.FormValue, "reason")
+		body = formText(a.FormValue, "reason")
 	case "approve", "assign":
 	default:
 		return "error", toastStale
@@ -172,7 +188,7 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 		return n.failed(v, err)
 	}
 	defer release()
-	key := "lark:" + cb.Header.EventID
+	key := "lark:" + a.EventID
 	switch v.A {
 	case "answer":
 		_, err = n.d.Questions.Answer(ctx, token, key, question.Answer{TaskID: v.T, QuestionID: v.Q, Body: body})

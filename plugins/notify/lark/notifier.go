@@ -72,6 +72,9 @@ type Notifier struct {
 	names map[string]string
 	sleep func(context.Context, time.Duration) error
 	now   func() time.Time
+	// startWS runs the long connection until ctx ends (callbackMode
+	// "websocket"); tests replace it.
+	startWS func(context.Context) error
 
 	mu      sync.Mutex
 	started bool
@@ -94,8 +97,10 @@ func New(c Config, d Deps) (*Notifier, error) {
 	if c.Topics && (d.Projects == nil || d.Commits == nil) {
 		return nil, errors.New("notify/lark: projects and commits are required when topics is on")
 	}
-	return &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{}),
-		sleep: sleepCtx, now: time.Now}, nil
+	n := &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{}),
+		sleep: sleepCtx, now: time.Now}
+	n.startWS = n.runWS
+	return n, nil
 }
 
 // Run syncs at once, then every PollSeconds, backing off up to a minute while
@@ -118,6 +123,29 @@ func (n *Notifier) Run(parent context.Context) error {
 	defer close(n.done)
 	defer cancel()
 
+	// In websocket mode Run owns the long connection: it starts it here,
+	// cancels it on the way out and waits for it. A connection that ends on
+	// its own (not by cancel) is fatal: Run stops and returns its error.
+	var wsErr error
+	wsDone := make(chan struct{})
+	if n.c.CallbackMode == "websocket" {
+		go func() {
+			defer close(wsDone)
+			if err := n.startWS(ctx); err != nil && ctx.Err() == nil {
+				wsErr = err
+				cancel()
+			}
+		}()
+	} else {
+		close(wsDone)
+	}
+	n.poll(ctx)
+	cancel()
+	<-wsDone
+	return wsErr
+}
+
+func (n *Notifier) poll(ctx context.Context) {
 	base := time.Duration(n.c.PollSeconds) * time.Second
 	wait := base
 	timer := time.NewTimer(0)
@@ -125,12 +153,12 @@ func (n *Notifier) Run(parent context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-timer.C:
 		}
 		if err := n.Sync(ctx); err != nil {
 			if ctx.Err() != nil {
-				return nil
+				return
 			}
 			wait = min(wait*2, maxBackoff)
 			slog.Default().Warn("lark notify sync failed", slog.String("tenant", n.c.Tenant), slog.String("error", err.Error()), slog.Duration("retry", wait))

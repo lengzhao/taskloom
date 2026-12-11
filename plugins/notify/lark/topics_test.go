@@ -845,16 +845,15 @@ func TestTopicCardClickedByOtherMember(t *testing.T) {
 	e.w.ask("t1", "q1", "lark:u1")
 	n := e.notifier(t, true, stubEvents{})
 	mustSync(t, n)
-	var cb callback
-	cb.Header.EventID, cb.Header.EventType = "ev1", "card.action.trigger"
-	cb.Event.Operator.UserID = "owner"
-	cb.Event.Action.Value = cbValue{A: "answer", T: "t1", Q: "q1"}
-	cb.Event.Action.FormValue = map[string]any{"answer": "好"}
-	cb.Event.Context.OpenMessageID = e.st.rows["lark:u1/t1"].MessageID
+	var cb action
+	cb.EventID, cb.OperatorUserID = "ev1", "owner"
+	cb.Value = cbValue{A: "answer", T: "t1", Q: "q1"}
+	cb.FormValue = map[string]any{"answer": "好"}
+	cb.OpenMessageID = e.st.rows["lark:u1/t1"].MessageID
 	if kind, toast := n.act(context.Background(), cb); kind != "error" || toast != "这张卡片是给 小明 的" {
 		t.Fatalf("toast %s %q", kind, toast)
 	}
-	cb.Event.Context.OpenMessageID = "om_unknown"
+	cb.OpenMessageID = "om_unknown"
 	if _, toast := n.act(context.Background(), cb); toast != toastStale {
 		t.Fatalf("unknown card toast %q", toast)
 	}

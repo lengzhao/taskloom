@@ -113,96 +113,130 @@ route('agents', async r => { plainPage(renderAgents); await list() });
 // one credential each, deactivates and renames them; administrators manage everyone's
 // in 成员与 Agent. An issued secret is kept only for the visit: leaving the
 // page drops it.
-let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map(), pendingSelfIssue = null, selfView = null;
+let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map(), pendingSelfIssue = new Map(), selfView = null;
 async function loadOwnAgents() { ownAgents = await api('/agents') }
 async function refreshOwnAgents() {
   const page = activeList; // the setup page that triggered this; the user may leave while we await
   await loadOwnAgents(); people = null; await directory();
   if (page && activeList === page && page.root.isConnected) page.paint();
 }
-// ownCredentialPanel: the viewer's own personal credential (POST /account/
-// credential), one per person; issuing replaces the old one and never touches
-// the browser login. The secret is kept only for the visit.
-function ownCredentialPanel() {
-  const days = el('select');
+// The setup page is two compact lists: your personal credential, then your
+// Agents. Each row keeps its name on the left and its actions on the right:
+// one primary 签发新凭证, the rest as links or in the ⋯ menu. An issued secret
+// shows under its row and is kept only for the visit.
+let creatingAgent = false;
+function daysSelect() {
+  const days = el('select', null, 'days');
   for (const n of [1, 7, 30, 90, 180, 360]) { const o = el('option', n + ' 天'); o.value = n; days.append(o) }
   days.value = '30';
-  const slot = h('div', null);
-  if (selfView) slot.append(selfView);
-  const actions = h('div', 'actions', field('有效期', days), button('签发新凭证', async () => {
-    if (!await confirmDialog('签发新凭证会立即作废你原有的个人凭证（登录不受影响）。继续？')) return;
+  return days;
+}
+// issueControls: 有效期 + 签发新凭证 for one subject. pending holds the last
+// unanswered request per subject, so retrying with the same days reuses one
+// ExpiresAt (and so one idempotency key). show(view) stores the issued view.
+function issueControls({ confirm, path, subject, pending, show, slot }) {
+  const days = daysSelect();
+  const issue = button('签发新凭证', async () => {
+    if (!await confirmDialog(confirm)) return;
     const page = activeList; // the setup page this request belongs to; a repaint may detach slot
-    // The same days, retried, reuses one ExpiresAt, so the request keeps its idempotency key.
-    const input = pendingSelfIssue && pendingSelfIssue.days === days.value ? pendingSelfIssue.input : { ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
-    pendingSelfIssue = { days: days.value, input };
-    const issued = await api('/account/credential', 'POST', input);
-    pendingSelfIssue = null;
+    const last = pending.get(subject);
+    const input = last && last.days === days.value ? last.input : { ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
+    pending.set(subject, { days: days.value, input });
+    const issued = await api(path, 'POST', input);
+    pending.delete(subject);
     const here = !!page && activeList === page && page.root.isConnected;
     if (!slot.isConnected && !here) return; // the visit ended while the request ran: keep no secret
-    selfView = issuedCredentialView(issued, { Subject: viewer.Subject, ...input }, null);
-    if (slot.isConnected) slot.replaceChildren(selfView); else page.paint(); // repainted meanwhile: show it in the new panel
-  }, 'primary'), button('作废我的凭证', async () => {
+    const view = issuedCredentialView(issued, { Subject: subject, ...input }, null);
+    show(view);
+    if (slot.isConnected) slot.replaceChildren(view); else page.paint(); // repainted meanwhile: show it in the new row
+  }, 'primary');
+  return [h('label', 'inline-field', '有效期', days), issue];
+}
+// moreMenu: secondary actions behind ⋯; closes after a choice.
+function moreMenu(items) {
+  const menu = h('details', 'more-menu', el('summary', '⋯'));
+  menu.querySelector('summary').title = '更多操作';
+  const list = h('div', 'more-list');
+  for (const [text, fn, cls] of items) list.append(button(text, async () => { menu.open = false; await fn() }, cls || ''));
+  menu.append(list);
+  return menu;
+}
+function setupRow(title, meta, actions, slot) {
+  return h('div', 'setup-row', h('div', 'setup-line', h('div', 'setup-name', title, ...meta), h('div', 'setup-actions', ...actions)), slot);
+}
+// ownCredentialRow: the viewer's own personal credential (POST /account/
+// credential), one per person; issuing replaces the old one and never touches
+// the browser login.
+function ownCredentialRow() {
+  const slot = h('div', 'setup-slot');
+  if (selfView) slot.append(selfView);
+  const controls = issueControls({
+    confirm: '签发新凭证会立即作废你原有的个人凭证（登录不受影响）。继续？',
+    path: '/account/credential', subject: viewer.Subject, pending: pendingSelfIssue, slot,
+    show: v => { selfView = v },
+  });
+  const revoke = button('作废', async () => {
     if (!await confirmDialog('作废后，使用它的脚本或客户端会在下次请求时被拒绝。登录不受影响。')) return;
     await api('/account/credential/revoke', 'POST', {});
-    selfView = null; pendingSelfIssue = null;
-    if (slot.isConnected) slot.replaceChildren(el('p', '我的凭证已作废。', 'muted'));
-  }, 'danger'));
-  return h('section', 'panel', el('h3', '我的凭证'), el('p', '每人只保留一张个人凭证，签发新凭证会立即作废旧的。登录不受影响。', 'muted small'), actions, slot);
+    selfView = null; pendingSelfIssue.clear();
+    if (slot.isConnected) slot.replaceChildren(el('p', '我的凭证已作废。', 'muted small'));
+  }, 'link danger-link');
+  return setupRow(el('strong', '个人凭证'), [el('span', '给你自己的脚本或 MCP 客户端用', 'muted small')], [...controls, revoke], slot);
 }
-function renderAgentSetup(root) {
-  root.append(pageHead('凭证与 Agent'), el('p', '管理你自己的凭证，以及你名下的 Agent：新建后签发凭证，粘贴到执行端（AgentDock/AgentKit）即可接入。它参与的任务在「我的 Agent」里查看。', 'muted'), ownCredentialPanel());
-  const name = el('input'); name.required = true; name.maxLength = 64; name.placeholder = '例如 我的写作助手';
-  const create = h('form', 'panel', el('h3', '新建 Agent'), field('名称', name), h('div', 'actions', el('button', '新建 Agent', 'primary')));
-  create.onsubmit = handle(async () => {
+function createAgentRow() {
+  const name = el('input'); name.required = true; name.maxLength = 64; name.placeholder = 'Agent 名称，例如 我的写作助手';
+  const form = h('form', 'setup-row setup-create', name, el('button', '新建', 'primary'), button('取消', () => { creatingAgent = false; activeList.paint() }, 'link'));
+  form.onsubmit = handle(async () => {
     await api('/agents', 'POST', { Name: name.value.trim() });
-    notice('Agent 已新建，请签发凭据。');
+    creatingAgent = false;
+    notice('Agent 已新建，请签发凭证。');
     await refreshOwnAgents();
   });
-  root.append(create);
-  if (!ownAgents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent，可以新建一个，签发凭据后粘贴到执行端（AgentDock/AgentKit）。'))); return }
-  for (const a of ownAgents) root.append(h('div', 'panel', el('h3', '🤖 ' + (a.Name || a.Subject) + (a.Active ? '' : ' · 已停用')), agentControls(a)));
+  setTimeout(() => name.focus());
+  return form;
 }
-// agentControls: the owner's actions on one Agent. Issuing a new credential,
+function renderAgentSetup(root) {
+  root.append(pageHead('凭证与 Agent'), el('p', '个人凭证给你自己的脚本或 MCP 客户端用；Agent 凭证粘贴到执行端（AgentDock/AgentKit）即可接入，它参与的任务在「我的 Agent」里查看。每人、每个 Agent 只保留一张凭证，签发新的会立即作废旧的。', 'muted'));
+  root.append(h('section', 'setup-section', h('div', 'setup-head', el('h3', '我的凭证')), h('div', 'panel setup-list', ownCredentialRow())));
+  const add = button('+ 新建 Agent', () => { creatingAgent = true; activeList.paint() });
+  const list = h('div', 'panel setup-list');
+  if (creatingAgent) list.append(createAgentRow());
+  for (const a of ownAgents) list.append(agentRow(a));
+  if (!ownAgents.length && !creatingAgent) list.append(el('p', '你名下还没有 Agent。新建一个，签发凭证后粘贴到执行端即可接入。', 'muted setup-empty'));
+  root.append(h('section', 'setup-section', h('div', 'setup-head', el('h3', '我的 Agent'), add), list));
+}
+// agentRow: the owner's actions on one Agent. Issuing a new credential,
 // revoking and deactivating make the old execution side fail on its next
 // request, so all three ask first.
-function agentControls(a) {
-  const box = h('div', 'actions'); box.style.marginTop = '0';
-  const subject = a.Subject, path = '/agents/' + encodeURIComponent(subject);
-  if (a.Active) {
-    const days = el('select');
-    for (const n of [1, 7, 30, 90, 180, 360]) { const o = el('option', n + ' 天'); o.value = n; days.append(o) }
-    days.value = '30';
-    const slot = h('div', null);
-    if (issuedViews.has(subject)) slot.append(issuedViews.get(subject));
-    box.append(field('有效期', days), button('签发新凭证', async () => {
-      if (!await confirmDialog('签发新凭证会立即作废「' + (a.Name || subject) + '」原有的凭证，正在运行的执行端下次请求即被拒绝。继续？')) return;
-      const page = activeList; // the setup page this request belongs to; a repaint may detach slot
-      // The same Agent and days, retried, reuses one ExpiresAt, so the request keeps its idempotency key.
-      const pending = pendingAgentIssue.get(subject);
-      const input = pending && pending.days === days.value ? pending.input : { ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
-      pendingAgentIssue.set(subject, { days: days.value, input });
-      const issued = await api(path + '/credentials', 'POST', input);
-      pendingAgentIssue.delete(subject);
-      const here = !!page && activeList === page && page.root.isConnected;
-      if (!slot.isConnected && !here) return; // the visit ended while the request ran: keep no secret
-      const view = issuedCredentialView(issued, { Subject: subject, ...input }, null);
-      issuedViews.set(subject, view);
-      if (slot.isConnected) slot.replaceChildren(view); else page.paint(); // repainted meanwhile: show it in the new card
-    }, 'primary'));
-    box.append(button('作废凭证', async () => {
-      if (!await confirmDialog('作废「' + (a.Name || subject) + '」的凭证？执行端会在下次请求时被拒绝。')) return;
-      await api(path + '/credentials/revoke', 'POST', {});
-      issuedViews.delete(subject); slot.replaceChildren(el('p', '凭证已作废。', 'muted'));
-    }, 'danger'));
-    box.append(button('停用', async () => {
-      if (!await confirmDialog('停用「' + (a.Name || subject) + '」？执行端会在下次请求时被拒绝。')) return;
-      await api(path + '/active', 'POST', { Active: false }); issuedViews.delete(subject); await refreshOwnAgents();
-    }, 'danger'));
-    box.append(button('改名', () => renameAgent(a, path)));
-    return h('div', null, box, el('p', '每个 Agent 只保留一张凭证：签发新凭证会立即作废旧的，旧执行端下次请求即被拒绝。', 'muted small'), slot);
+function agentRow(a) {
+  const subject = a.Subject, path = '/agents/' + encodeURIComponent(subject), label = a.Name || subject;
+  const title = el('strong', '🤖 ' + label);
+  const state = el('span', a.Active ? '有效' : '已停用', a.Active ? 'pill done' : 'pill stopped');
+  const rename = ['改名', () => renameAgent(a, path)];
+  if (!a.Active) {
+    const enable = button('启用', async () => { await api(path + '/active', 'POST', { Active: true }); await refreshOwnAgents() });
+    return setupRow(title, [state], [enable, moreMenu([rename])], null);
   }
-  box.append(button('启用', async () => { await api(path + '/active', 'POST', { Active: true }); await refreshOwnAgents() }, 'primary'), button('改名', () => renameAgent(a, path)));
-  return box;
+  const slot = h('div', 'setup-slot');
+  if (issuedViews.has(subject)) slot.append(issuedViews.get(subject));
+  const controls = issueControls({
+    confirm: '签发新凭证会立即作废「' + label + '」原有的凭证，正在运行的执行端下次请求即被拒绝。继续？',
+    path: path + '/credentials', subject, pending: pendingAgentIssue, slot,
+    show: v => issuedViews.set(subject, v),
+  });
+  const menu = moreMenu([
+    rename,
+    ['作废凭证', async () => {
+      if (!await confirmDialog('作废「' + label + '」的凭证？执行端会在下次请求时被拒绝。')) return;
+      await api(path + '/credentials/revoke', 'POST', {});
+      issuedViews.delete(subject); if (slot.isConnected) slot.replaceChildren(el('p', '凭证已作废。', 'muted small'));
+    }, 'danger-link'],
+    ['停用', async () => {
+      if (!await confirmDialog('停用「' + label + '」？执行端会在下次请求时被拒绝。')) return;
+      await api(path + '/active', 'POST', { Active: false }); issuedViews.delete(subject); await refreshOwnAgents();
+    }, 'danger-link'],
+  ]);
+  return setupRow(title, [state], [...controls, menu], slot);
 }
 async function renameAgent(a, path) {
   const name = await promptDialog({ title: '改名', label: '「' + a.Subject + '」的名称（最多 64 个字符）', value: a.Name || '', required: true, maxlength: 64 });
@@ -210,7 +244,7 @@ async function renameAgent(a, path) {
   await api(path + '/rename', 'POST', { Name: name.trim() }); await refreshOwnAgents();
 }
 route('agent-setup', async r => {
-  issuedViews = new Map(); pendingAgentIssue = new Map(); pendingSelfIssue = null; selfView = null;
+  issuedViews = new Map(); pendingAgentIssue = new Map(); pendingSelfIssue = new Map(); selfView = null; creatingAgent = false;
   await loadOwnAgents();
   r.onLeave(() => { issuedViews = new Map(); selfView = null }); // drops issued secrets
   plainPage(renderAgentSetup); await list();

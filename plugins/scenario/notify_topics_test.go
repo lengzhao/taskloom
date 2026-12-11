@@ -180,3 +180,85 @@ func TestTopicsEndToEnd(t *testing.T) {
 		t.Fatal("group created again", f.lark.createdChats())
 	}
 }
+
+// The migration runbook enables topics before handing projects and tasks to
+// the Feishu identity: the handover events then arrive after the baseline,
+// open the topics and push the new owner's waits into them. A question
+// addressed to the old password account cannot move and gets no card.
+func TestTopicsMigrationHandover(t *testing.T) {
+	f := setupNotifyWith(t, map[string]any{"topics": true})
+	project, e := f.catalog(t).SaveProject(f.ctx, f.owner, "project", catalog.ProjectEdit{Name: "gochainkit", Owner: "owner", Members: []string{"agent"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	inProject := func(key string) string {
+		v, e := f.tasks.Create(f.ctx, f.owner, key, taskcommand.Create{Title: key, Goal: "goal", Criteria: "criteria", ProjectID: project})
+		if e != nil {
+			t.Fatal(e)
+		}
+		f.assign(t, f.owner, key+"-agent", v.Task.ID, "agent")
+		return v.Task.ID
+	}
+	reviewed := inProject("reviewed")
+	s, e := f.ex.Open(f.ctx, f.agent, "reviewed-open", execution.Open{TaskID: reviewed, BasisVersion: f.basis(t, reviewed)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.results.Submit(f.ctx, f.agent, "reviewed-submit", delivery.Submit{TaskID: reviewed, ExecutionID: s.Execution.ID, Body: "结果"}); e != nil {
+		t.Fatal(e)
+	}
+	asked := inProject("asked")
+	if s, e = f.ex.Open(f.ctx, f.agent, "asked-open", execution.Open{TaskID: asked, BasisVersion: f.basis(t, asked)}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.questions().Ask(f.ctx, f.agent, "asked-ask", question.Ask{TaskID: asked, RoundID: s.Position.RoundID, Body: "问 admin", Addressee: "owner"}); e != nil {
+		t.Fatal(e)
+	}
+	f.larkUser(t, "lark:owner") // steps 2–4: the Feishu identity signs in
+	f.sync(t)                   // step 5 enables topics first: baseline
+	if len(f.lark.sends()) != 0 {
+		t.Fatal("baseline pushed", f.lark.sends())
+	}
+
+	// Steps 5–6: hand the project and the open tasks to the Feishu identity.
+	if _, e = f.catalog(t).SaveProject(f.ctx, f.owner, "project-handover", catalog.ProjectEdit{ID: project, Name: "gochainkit", Owner: "lark:owner", Members: []string{"agent"}, ExpectedVersion: 1}); e != nil {
+		t.Fatal(e)
+	}
+	for _, id := range []string{reviewed, asked} {
+		if _, e = f.ownership(t).Handover(f.ctx, f.owner, "handover-"+id, taskcommand.Handover{TaskID: id, Owner: "lark:owner", SeenOwner: "owner"}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	f.sync(t)
+
+	chats := f.lark.createdChats()
+	if len(chats) != 1 || strings.Join(chats[0].Users, ",") != "owner" {
+		t.Fatal("want one group with the new owner", chats)
+	}
+	roots := map[string]string{}
+	for _, m := range f.lark.sends() {
+		title := cardTitle(t, m.Content)
+		roots[title[strings.Index(title, "] ")+2:]] = m.ID
+	}
+	if len(f.lark.sends()) != 2 || roots["reviewed"] == "" || roots["asked"] == "" {
+		t.Fatal("want a topic per handed-over task", f.lark.sends())
+	}
+	cards := func(root string) (out []larkReply) {
+		for _, r := range f.lark.threadReplies(root) {
+			if r.MsgType == "interactive" {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	review := cards(roots["reviewed"])
+	if len(review) != 1 || buttons(t, review[0].Content)["approve"] == nil {
+		t.Fatal("want the new owner's review card in the topic", review)
+	}
+	if got := f.click(t, "ev-approve", "owner", review[0].ID, buttons(t, review[0].Content)["approve"], nil); got.Type != "success" {
+		t.Fatal("approve from the topic", got)
+	}
+	if c := cards(roots["asked"]); len(c) != 0 {
+		t.Fatal("a question to the password account got a card", c)
+	}
+}

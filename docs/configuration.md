@@ -57,7 +57,7 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 - `tenant`：被通知的租户（单个）：一个节点只服务一个租户。回调路径固定，一个进程只能装配一个 notify 节点占用它。`provider`：外部登录来源 id，Subject `<provider>:<user_id>` 的前缀；须匹配 `^[a-z][a-z0-9-]{0,31}$`。
 - `appID`、`appSecret`、`encryptKey`：飞书企业自建应用凭据与 Encrypt Key，只写在 config 文件里，不进日志。`encryptKey` 只在 `callbackMode: http` 时必填。
 - `callbackMode`：卡片回调怎样到达 Taskloom，默认 `http`。`http`：飞书调用[回调地址](api.md#飞书回调)，须能从公网访问 Taskloom，并设置 Encrypt Key。`websocket`：Taskloom 主动连上飞书长连接接收回调（连到 `apiBase` 所在的域），飞书访问不到 Taskloom（如本机 docker）时也能用，不需要 Encrypt Key，也不注册 HTTP 回调路由；长连接随通知组件启停，断线由 SDK 重连，期间的点击由飞书向点击人报错，不补偿。同一飞书应用只能选一种：用 `websocket` 时，开发者后台的回调订阅方式要改为「使用长连接接收回调」。
-- `topics`：默认 `false`，只发单聊处理卡片。`true` 时，属于项目的任务进项目话题群：项目第一次有任务要推送时以应用身份建群（群名为项目名、群模式为话题），群成员严格跟随项目负责人和成员里的飞书身份（Agent 不进群），项目改名同步群名；进行中的任务在通知组件第一次处理到它时（通常是它有新变化时）开一个话题，首卡片标题为 `[状态] 任务标题` 并随任务刷新（同一任务至少间隔 10 秒），之后的每条时间线 commit 按序回复进话题。启用前的历史不回放，只发首卡片；已完成和已取消的任务不开话题。不属于项目的任务、以及等待的人不在项目群里时，仍发单聊卡片。完整规则见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#设计)。
+- `topics`：默认 `false`，只发单聊处理卡片。`true` 时，属于项目的任务改推到项目的飞书话题群：每个项目一个群（以应用身份创建，成员跟随项目负责人和成员里的飞书身份，Agent 不进群），每个进行中的任务一个话题，时间线逐条回复进话题，处理卡片也发在话题里；不属于项目的任务、以及等待的人不在项目群里时仍发单聊。开启前的历史不回放，任务在通知组件第一次处理到它时（通常是它有新变化时）才开话题。完整规则见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#设计)。
 - `apiBase`：默认 `https://open.feishu.cn`，Lark 国际版改为 `https://open.larksuite.com`。`appURL`：工作台页面地址，即 `<origin>/v1/app`（不是站点根路径，根路径没有页面），卡片链接为 `<appURL>#/task/<id>`。二者须为 https（回环主机可用 http）。
 - `pollSeconds`：事件轮询间隔，默认 3，范围 1 到 60；任务不再等某人后，其卡片通常在下一次同步时改为静态；更新失败时旧卡片留着，但它的按钮会被拒绝。
 - 收件人身份：飞书 user_id 就是 Subject 去掉 `<provider>:` 前缀，没有绑定表。因此外部登录来源的 `subject` 路径必须是 `data.user_id`（企业内唯一），不能是 `open_id`（每个应用不同）；登录与通知可以使用不同的飞书应用，仅因为两者都用 user_id。密码账号和其他来源的账号不推送，仍可在工作台看到。
@@ -71,14 +71,14 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 
 ## 迁移到飞书身份
 
-把原来用密码账号（如 `admin`）负责的项目和任务交给飞书身份，再开启话题推送。这是运维步骤，按顺序执行；以本机 docker（`http://localhost:8899`）为例。
+把原来用密码账号（如 `admin`）负责的项目和任务交给飞书身份，并开启话题推送。这是运维步骤，按顺序执行；以本机 docker（`http://localhost:8899`）为例。顺序要紧：话题推送必须在移交之前启用。通知组件第一次启动只建基线（游标跳到最新、不推积压），之后的移交变化才会开话题并把等待发进话题；先移交再首次启用，这些任务要等下一次变化才出现在群里。
 
-1. **先处理挂着的问题**：问题的被提问人不能转移。问给 `admin` 的未答问题，切换前用 `admin` 在工作台回答（或切换后仍用 `admin` 回答）。
+1. **先处理挂着的问题**：问题的被提问人不能转移，问给 `admin` 的问题永远不会出现飞书处理卡片（`admin` 不是飞书身份），话题首卡片只显示「等 admin 回答」。切换前用 `admin` 在工作台回答（或之后仍用 `admin` 回答）。
 2. **配置飞书登录**：按[外部登录](#外部登录)和 [examples/login/oauth.config.yaml](../examples/login/oauth.config.yaml) 配置 `lark` 来源，`subject: data.user_id`。本机 docker 的 `redirectURL` 用 `http://localhost:8899/v1/session/oauth/lark/callback`，并加进飞书应用的重定向 URL 白名单。
 3. **用飞书登录一次**：生成成员 `lark:<user_id>`。
 4. **授予管理员角色**：用 `admin` 调 `POST /admin/members`，把 `lark:<user_id>` 设为 `Role=admin`（见 [API](api.md#会话身份与管理)）。
-5. **移交项目**：用 `admin` 对每个项目（如 `test01`、`gochainkit`）调 `PATCH /projects/{id}`（见 [API](api.md#空间项目与任务)），把 Owner 改为 `lark:<user_id>`。这是整项替换：原样带上 Name、Description、Members 和当前 ExpectedVersion，省略 Members 会清空成员。
-6. **移交任务**：用 `admin` 读 `GET /tasks`，挑出负责人为 `admin` 且 `Position.Status` 为 `active` 的任务，逐个调 `POST /tasks/{id}/owner`（Owner 为 `lark:<user_id>`，SeenOwner 为 `admin`）。每个任务多一条「移交负责人」时间线记录；已完成和已取消的任务不移交，它们不会再产生待办。
-7. **Agent 的所属人**：暂不处理，Agent 仍归 `admin`。影响见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#已决定)。
-8. **启用话题推送**：按[飞书通知](#飞书通知)合并 `notify-lark`，设 `topics: true`、`callbackMode: websocket`，在飞书后台完成长连接与权限设置，重启 Taskloom。进行中的项目任务在通知组件下一次处理到它时（通常是它有新变化时）开话题，不回放历史；已推过的单聊处理卡片随之改为「已移到项目群」并在话题里重发。
+5. **启用话题推送**：按[飞书通知](#飞书通知)合并 `notify-lark`，设 `topics: true`、`callbackMode: websocket`，在飞书后台完成长连接与权限设置，重启 Taskloom。启动后第一次同步只建基线：此时还不会建群，群里看不到任何东西。
+6. **移交项目**：用 `admin` 对每个项目（如 `test01`、`gochainkit`）调 `PATCH /projects/{id}`（见 [API](api.md#空间项目与任务)），把 Owner 改为 `lark:<user_id>`。这是整项替换：原样带上 Name、Description、Members 和当前 ExpectedVersion，省略 Members 会清空成员。此时还没有群，也不会建群。
+7. **移交任务**：用 `admin` 读 `GET /tasks`，挑出负责人为 `admin` 且 `Position.Status` 为 `active` 的任务，逐个调 `POST /tasks/{id}/owner`（Owner 为 `lark:<user_id>`，SeenOwner 为 `admin`）。每个任务多一条「移交负责人」时间线记录；已完成和已取消的任务不移交，它们不会再产生待办。几秒内（一个 `pollSeconds`）你会看到：第一个移交的项目任务触发以项目名建话题群，你是群成员；每个移交的任务一个话题，首卡片 @ 你；等你验收或安排的任务，话题里另有一张 @ 你的处理卡片，可以直接验收、退回或转交；Agent 正在执行的任务只有首卡片，之后的进度逐条回复进来。
+8. **Agent 的所属人**：暂不处理，Agent 仍归 `admin`。影响见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#已决定)。
 9. **保留 `admin`**：作为本地应急账号，不停用。

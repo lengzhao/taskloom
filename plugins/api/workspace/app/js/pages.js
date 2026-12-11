@@ -66,6 +66,8 @@ route('goals', async r => { plainPage(renderGoals); await list() });
 // it over from the task page; managing and accepting stay with the owner.
 // An issued secret is kept only for the visit: leaving the page drops it.
 let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map();
+// The viewer's active Agents from the member directory (also used by the task page).
+const myAgents = () => (people || []).filter(m => m.Kind === 'agent' && m.OwnerID === viewer.Subject);
 function syncAgentNav() { const n = $('nav-agents'); if (n) n.hidden = !viewer || viewer.Kind !== 'human' }
 async function loadOwnAgents() { ownAgents = await api('/agents') }
 async function refreshOwnAgents() { await loadOwnAgents(); people = null; await directory(); activeList.paint() }
@@ -133,7 +135,7 @@ function agentControls(a) {
       pendingAgentIssue.set(subject, { days: days.value, input });
       const issued = await api(path + '/credentials', 'POST', input);
       pendingAgentIssue.delete(subject);
-      if (!activeList) return; // the visit ended while the request ran
+      if (!slot.isConnected) return; // the visit ended while the request ran: keep no secret
       const view = issuedCredentialView(issued, { Subject: subject, ...input }, null);
       issuedViews.set(subject, view);
       slot.replaceChildren(view);

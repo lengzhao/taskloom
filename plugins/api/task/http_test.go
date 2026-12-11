@@ -126,8 +126,16 @@ func TestErrorsExplainTheFix(t *testing.T) {
 		t.Fatalf("submit without execution %d %s", status, raw)
 	}
 	// An edit on a stale basis says the requirements changed.
-	if status, raw = call("PATCH", "/tasks/"+id, "e0", map[string]any{"Title": "x", "BasisVersion": 9}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "basis_changed" {
+	if status, raw = call("PATCH", "/tasks/"+id, "e0", map[string]any{"Goal": "x", "BasisVersion": 9}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "basis_changed" {
 		t.Fatalf("stale edit %d %s", status, raw)
+	}
+	// The title is renamed on its own route, pinned to the title the caller saw.
+	var renamed struct{ Task struct{ Title string } }
+	if status, raw = call("POST", "/tasks/"+id+"/rename", "n0", map[string]any{"Title": "写周报草稿", "SeenTitle": "写周报"}); status != 200 || json.Unmarshal(raw, &renamed) != nil || renamed.Task.Title != "写周报草稿" {
+		t.Fatalf("rename %d %s", status, raw)
+	}
+	if status, raw = call("POST", "/tasks/"+id+"/rename", "n1", map[string]any{"Title": "再改", "SeenTitle": "写周报"}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "version_changed" {
+		t.Fatalf("stale rename %d %s", status, raw)
 	}
 	// Reusing a key for a different request is not a state conflict to refresh away.
 	if status, raw = call("POST", "/tasks", "create", map[string]any{"Title": "另一个", "Goal": "g"}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "idempotency_key_reused" {

@@ -53,7 +53,7 @@ func TestBasisChangePreservesIdentityAndOwner(t *testing.T) {
 		t.Fatal(e)
 	}
 	if e := s.Do(ctx, func(tx context.Context) error {
-		updated, e := s.UpdateBasis(tx, task.BasisChange{Tenant: "t", TaskID: "a", Title: "new", Goal: "goal", Criteria: "criteria"})
+		updated, e := s.UpdateBasis(tx, task.BasisChange{Tenant: "t", TaskID: "a", Goal: "goal", Criteria: "criteria"})
 		if e != nil {
 			return e
 		}

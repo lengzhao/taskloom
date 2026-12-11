@@ -60,6 +60,8 @@
 | Submit | ExecutionID | 执行可写、轮次与依据版本仍为当前、必需子任务已完成 |
 | Review | 结果 CommitID | 仍为当前交付且依据未变 |
 | Restart / Ask | RoundID | 仍为当前轮 |
+| Edit（修改依据） | BasisVersion | 任务 active、授权；只含期望结果与标准 |
+| Rename（改名） | 所见标题 SeenTitle | 任务 active、与修改依据相同的授权；不改依据版本，见[标识与版本](core-contracts.md#标识与版本) |
 | Assign / Cancel | 无 | 阶段与授权 |
 | Place（子任务放置） | 所见原父任务与 Required | 父任务 active、子任务比父任务新、授权；不要求同项目 |
 | Create 子任务（Agent） | 无 | 父任务 active，调用实例持有父任务当前轮、当前依据的可写执行；负责人为有效人类成员 |

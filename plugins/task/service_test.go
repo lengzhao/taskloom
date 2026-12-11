@@ -146,15 +146,15 @@ func TestCreateReadCommitEditAndRevoke(t *testing.T) {
 	if e != nil || len(got.Commits) != 3 || got.Task.BasisVersion != 1 {
 		t.Fatalf("get %+v %v", got, e)
 	}
-	edited, e := s.Edit(ctx, token, "edit", api.Edit{TaskID: d.Task.ID, Title: "目标", Goal: "交付", Criteria: "通过", BasisVersion: 1})
+	edited, e := s.Edit(ctx, token, "edit", api.Edit{TaskID: d.Task.ID, Goal: "交付", Criteria: "通过", BasisVersion: 1})
 	if e != nil || edited.Task.BasisVersion != 2 || edited.Position.RoundID != d.Position.RoundID {
 		t.Fatal("edit", e)
 	}
-	if _, e = s.Edit(ctx, token, "stale", api.Edit{TaskID: d.Task.ID, Title: "stale", BasisVersion: 1}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = s.Edit(ctx, token, "stale", api.Edit{TaskID: d.Task.ID, Goal: "stale", BasisVersion: 1}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("stale", e)
 	}
 	// Saving the same text is a no-op: no new version and no timeline entry.
-	same, e := s.Edit(ctx, token, "same", api.Edit{TaskID: d.Task.ID, Title: "目标", Goal: "交付", Criteria: "通过", BasisVersion: 2})
+	same, e := s.Edit(ctx, token, "same", api.Edit{TaskID: d.Task.ID, Goal: "交付", Criteria: "通过", BasisVersion: 2})
 	if e != nil || same.Task.BasisVersion != 2 || len(same.Commits) != len(edited.Commits) {
 		t.Fatal("unchanged edit advanced the basis", same.Task.BasisVersion, len(same.Commits), len(edited.Commits), e)
 	}
@@ -325,8 +325,11 @@ func TestMembershipOwnerParticipantsAndImmediateRemoval(t *testing.T) {
 	if _, e = s.Comment(ctx, participant, "comment", comment); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Edit(ctx, participant, "edit", api.Edit{TaskID: d.Task.ID, Title: "steal", BasisVersion: 1}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = s.Edit(ctx, participant, "edit", api.Edit{TaskID: d.Task.ID, Goal: "steal", BasisVersion: 1}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant edited", e)
+	}
+	if _, e = s.Service.Rename(ctx, participant, "rename", api.Rename{TaskID: d.Task.ID, Title: "steal", SeenTitle: d.Task.Title}); !errors.Is(e, az.ErrForbidden) {
+		t.Fatal("participant renamed", e)
 	}
 	if e = s.SetParticipant(ctx, participant, "self-add", api.Participation{TaskID: d.Task.ID, Subject: "outsider", Present: true}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant delegated", e)
@@ -385,7 +388,10 @@ func TestReplayReturnsSameRefAndReceiptStoresNoFacts(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Service.Edit(ctx, token, "edit", api.Edit{TaskID: first.TaskID, Title: "新标题", Goal: "goal", Criteria: "criteria", BasisVersion: 1}); e != nil {
+	if _, e = s.Service.Edit(ctx, token, "edit", api.Edit{TaskID: first.TaskID, Goal: "goal2", Criteria: "criteria", BasisVersion: 1}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Service.Rename(ctx, token, "rename", api.Rename{TaskID: first.TaskID, Title: "新标题", SeenTitle: "旧标题"}); e != nil {
 		t.Fatal(e)
 	}
 	replayed, e := s.Service.Create(ctx, token, "create", in)
@@ -399,7 +405,7 @@ func TestReplayReturnsSameRefAndReceiptStoresNoFacts(t *testing.T) {
 	if e != nil || comment.CommitID == "" || comment.TaskID != first.TaskID {
 		t.Fatal("comment ref", comment, e)
 	}
-	for op, key := range map[string]string{"task.create": "create", "task.edit": "edit", "commit.append": "comment"} {
+	for op, key := range map[string]string{"task.create": "create", "task.edit": "edit", "task.rename": "rename", "commit.append": "comment"} {
 		stored, e := db.FindReceipt(ctx, record.RequestKey{Tenant: "t", Subject: "u", Operation: op, Key: key})
 		if e != nil {
 			t.Fatal(op, e)

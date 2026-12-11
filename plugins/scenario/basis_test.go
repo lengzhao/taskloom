@@ -21,9 +21,12 @@ func TestTitleEditKeepsBasis(t *testing.T) {
 		t.Fatal("submit", s.Position, e)
 	}
 	submitted := *s.Result
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "rename", taskcommand.Edit{TaskID: d.Task.ID, Title: "renamed", Goal: "goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Rename(f.ctx, f.owner, "rename", taskcommand.Rename{TaskID: d.Task.ID, Title: "renamed", SeenTitle: d.Task.Title})
 	if e != nil {
 		t.Fatal("rename", e)
+	}
+	if last := edited.Commits[len(edited.Commits)-1]; last.Kind != "task.renamed" || last.Body != "renamed" {
+		t.Fatal("rename not on the timeline as its own kind", last)
 	}
 	if edited.Task.Title != "renamed" || edited.Task.BasisVersion != d.Task.BasisVersion {
 		t.Fatal("rename changed the basis", edited.Task)
@@ -51,7 +54,7 @@ func TestGoalEditBumpsBasis(t *testing.T) {
 		t.Fatal("submit", e)
 	}
 	submitted := *s.Result
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "regoal", taskcommand.Edit{TaskID: d.Task.ID, Title: "task", Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "regoal", taskcommand.Edit{TaskID: d.Task.ID, Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal("edit", e)
 	}
@@ -76,5 +79,36 @@ func TestCreateRequiresGoal(t *testing.T) {
 		if !errors.Is(e, fault.ErrInput) || !errors.As(e, &in) || in.Field != "Goal" {
 			t.Fatalf("goal %q: %v", goal, e)
 		}
+	}
+}
+
+// Criteria are part of the basis as well.
+func TestCriteriaEditBumpsBasis(t *testing.T) {
+	f := setup(t, nil)
+	d := f.create(t)
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "recriteria", taskcommand.Edit{TaskID: d.Task.ID, Goal: "goal", Criteria: "stricter", BasisVersion: d.Task.BasisVersion})
+	if e != nil || edited.Task.BasisVersion != d.Task.BasisVersion+1 || edited.Task.Criteria != "stricter" {
+		t.Fatal("criteria edit", edited.Task, e)
+	}
+}
+
+// Two people start from the same page: a rename made from a stale title is
+// refused, and a requirements edit never carries a title, so it cannot
+// revert a rename.
+func TestConcurrentRenameAndEdit(t *testing.T) {
+	f := setup(t, nil)
+	d := f.create(t)
+	if _, e := f.tasks.Rename(f.ctx, f.owner, "first", taskcommand.Rename{TaskID: d.Task.ID, Title: "first", SeenTitle: d.Task.Title}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := f.tasks.Rename(f.ctx, f.owner, "second", taskcommand.Rename{TaskID: d.Task.ID, Title: "second", SeenTitle: d.Task.Title}); !errors.Is(e, fault.ErrConflict) {
+		t.Fatal("stale rename accepted", e)
+	}
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "goal", taskcommand.Edit{TaskID: d.Task.ID, Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
+	if e != nil || edited.Task.Title != "first" || edited.Task.Goal != "new goal" {
+		t.Fatal("goal edit reverted the rename", edited.Task, e)
+	}
+	if _, e = f.tasks.Rename(f.ctx, f.owner, "blank", taskcommand.Rename{TaskID: d.Task.ID, Title: "  ", SeenTitle: "first"}); !errors.Is(e, fault.ErrInput) {
+		t.Fatal("blank title accepted", e)
 	}
 }

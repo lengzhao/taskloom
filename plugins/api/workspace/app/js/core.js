@@ -7,7 +7,7 @@ const OUTCOME_LABEL = { pending: '待验收', approved: '已通过', rejected: '
 // Acceptance is fixed when a task is created: manual waits for the owner's
 // verdict, none completes on a submitted result.
 const ACCEPTANCE_LABEL = { manual: '需负责人验收', none: '免验收：提交结果即完成' };
-const KIND_LABEL = { 'task.owner': '移交负责人', comment: '留言', result: '结果', question: '提问', answer: '回答', 'review.approved': '验收通过', 'review.rejected': '验收退回', 'task.created': '创建任务', 'task.basis': '修改要求', 'plan.changed': '调整子任务', 'question.closed': '关闭问题' };
+const KIND_LABEL = { 'task.owner': '移交负责人', comment: '留言', result: '结果', question: '提问', answer: '回答', 'review.approved': '验收通过', 'review.rejected': '验收退回', 'task.created': '创建任务', 'task.basis': '修改要求', 'task.renamed': '改名', 'plan.changed': '调整子任务', 'question.closed': '关闭问题' };
 
 // ---------- State ----------
 const $ = id => document.getElementById(id);

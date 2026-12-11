@@ -77,11 +77,13 @@ func (s *Store) listTasks(ctx context.Context, tenant, after string, limit int) 
 // commands check the client's pinned basis version before writing.
 func (s *Store) UpdateBasis(ctx context.Context, change task.BasisChange) (task.Task, error) {
 	return s.updateTask(ctx, change.Tenant, change.TaskID, func(t *task.Task) {
-		if t.Goal != change.Goal || t.Criteria != change.Criteria {
-			t.BasisVersion++
-		}
-		t.Title, t.Goal, t.Criteria = change.Title, change.Goal, change.Criteria
+		t.Goal, t.Criteria = change.Goal, change.Criteria
+		t.BasisVersion++
 	})
+}
+
+func (s *Store) Rename(ctx context.Context, tenant, taskID, title string) (task.Task, error) {
+	return s.updateTask(ctx, tenant, taskID, func(t *task.Task) { t.Title = title })
 }
 
 func (s *Store) AdvanceBasis(ctx context.Context, tenant, taskID string) (task.Task, error) {

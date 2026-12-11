@@ -207,7 +207,7 @@ func TestBasisEditDuringWorkRequiresNewClaim(t *testing.T) {
 	if e != nil || first.Position.State != "accepting" {
 		t.Fatal("first result", first.Position, e)
 	}
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit-running", taskcommand.Edit{TaskID: d.Task.ID, Title: "task", Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit-running", taskcommand.Edit{TaskID: d.Task.ID, Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal("basis edit rejected", e)
 	}
@@ -391,7 +391,7 @@ func TestSameRoundRetryFencesOldExecutionAndReopenAdoptsBasis(t *testing.T) {
 	if s.Position.RoundID == oldRound || s.Result != nil {
 		t.Fatal("reopen did not isolate round")
 	}
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "adopt-basis", taskcommand.Edit{TaskID: d.Task.ID, Title: "new goal", Goal: "new", Criteria: "new", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "adopt-basis", taskcommand.Edit{TaskID: d.Task.ID, Goal: "new", Criteria: "new", BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal("new round could not adopt basis", e)
 	}

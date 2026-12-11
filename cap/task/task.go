@@ -27,11 +27,10 @@ type Task struct {
 	Sequence int64 `json:"-"`
 }
 
-// BasisChange contains only fields the named basis update may change. The
-// basis version advances only when Goal or Criteria differ; a new Title alone
-// renames the task.
+// BasisChange contains only fields the named basis update may change; it
+// always advances the basis version.
 type BasisChange struct {
-	Tenant, TaskID, Title, Goal, Criteria string
+	Tenant, TaskID, Goal, Criteria string
 }
 
 // Reader is used by access checks without write authority.
@@ -105,4 +104,6 @@ type Store interface {
 	Lister
 	CreateTask(ctx context.Context, value Task) error
 	UpdateBasis(ctx context.Context, change BasisChange) (Task, error)
+	// Rename replaces the title; it alters no basis.
+	Rename(ctx context.Context, tenant, taskID, title string) (Task, error)
 }

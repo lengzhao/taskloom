@@ -224,7 +224,7 @@ func TestPlacementGuards(t *testing.T) {
 		t.Fatal("placement on an unseen relation", e)
 	}
 	// Only the child's relation is pinned: a parent whose basis moved meanwhile does not conflict.
-	if _, e := f.tasks.Edit(f.ctx, f.owner, "retitle-b", taskcommand.Edit{TaskID: b.Task.ID, Title: "b2", Goal: "goal", Criteria: "criteria", BasisVersion: f.basis(t, b.Task.ID)}); e != nil {
+	if _, e := f.tasks.Edit(f.ctx, f.owner, "regoal-b", taskcommand.Edit{TaskID: b.Task.ID, Goal: "goal2", Criteria: "criteria", BasisVersion: f.basis(t, b.Task.ID)}); e != nil {
 		t.Fatal(e)
 	}
 	if e := place("after-edit", plan.Placement{ChildID: c.Task.ID, ParentID: b.Task.ID, Required: true, SeenParentID: b.Task.ID}); e != nil {

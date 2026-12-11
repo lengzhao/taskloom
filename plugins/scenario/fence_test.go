@@ -120,7 +120,7 @@ func TestFenceSparesCurrentInstancesPeopleAndBystanders(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	f.open(t, d)
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit", taskcommand.Edit{TaskID: d.Task.ID, Title: "t2", Goal: "g2", Criteria: "c2", BasisVersion: d.Task.BasisVersion})
+	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit", taskcommand.Edit{TaskID: d.Task.ID, Goal: "g2", Criteria: "c2", BasisVersion: d.Task.BasisVersion})
 	if e != nil {
 		t.Fatal(e)
 	}

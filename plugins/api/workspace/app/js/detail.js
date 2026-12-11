@@ -455,7 +455,7 @@ function resultLink(taskID, rid) {
 function basisText(c) {
   let v;
   try { v = JSON.parse(c.Body) } catch { return c.Body }
-  return ['标题：' + (v.Title || ''), '期望结果：' + (v.Goal || '（空）'), '验收标准：' + (v.Criteria || '（空）')].join('\n');
+  return ['期望结果：' + (v.Goal || '（空）'), '验收标准：' + (v.Criteria || '（空）')].join('\n');
 }
 
 // ownerText turns a task.owner body into words.
@@ -569,21 +569,26 @@ function renderBasisView(container, view, { editable = false, onDone } = {}) {
     el('p', d.Task.Goal || '未填写', d.Task.Goal ? '' : 'muted'),
     el('p', '验收标准：' + (d.Task.Criteria || '未填写：由负责人验收时判断'), 'muted small'));
   // The basis can change while work runs: a claim or result on the old basis
-// must be redone. The title is outside the basis, so renaming keeps both.
+  // must be redone. The title is outside the basis: renaming is its own
+  // command, pinned to the title seen, and keeps work and results.
   if (editable && d.CanEdit && active) {
+    const rename = el('form');
+    const title = el('input'); title.name = 'Title'; title.required = true; title.maxLength = 200; title.value = d.Task.Title;
+    rename.append(field('标题', title), h('div', 'actions', el('button', '改名', 'primary')));
+    rename.onsubmit = handle(async () => { await done(await api(path + '/rename', 'POST', { Title: title.value, SeenTitle: d.Task.Title })) });
+    box.append(h('details', null, el('summary', '改名'), rename));
     const f = el('form');
-    for (const [name, text] of [['Title', '标题'], ['Goal', '期望结果'], ['Criteria', '验收标准']]) {
-      const input = name === 'Title' ? el('input') : el('textarea');
+    for (const [name, text] of [['Goal', '期望结果'], ['Criteria', '验收标准']]) {
+      const input = el('textarea');
       input.name = name;
-      input.required = name !== 'Criteria';
+      input.required = name === 'Goal';
       input.value = d.Task[name];
       f.append(field(text, input));
     }
-    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', '处理已开始：改期望结果或验收标准后，处理人需要按新要求重新开始，已提交的结果不再算数；只改标题不受影响。', 'muted small'));
+    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', '处理已开始：保存后处理人需要按新要求重新开始，已提交的结果不再算数。', 'muted small'));
     f.append(h('div', 'actions', el('button', '保存要求', 'primary')));
     f.onsubmit = handle(async () => { await done(await api(path, 'PATCH', { ...formdata(f), BasisVersion: d.Task.BasisVersion })) });
-    const edit = h('details', null, el('summary', '修改要求'), f);
-    box.append(edit);
+    box.append(h('details', null, el('summary', '修改要求'), f));
   }
   container.append(box);
   return box;

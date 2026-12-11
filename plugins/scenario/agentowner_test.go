@@ -48,7 +48,7 @@ func TestOwnerFollowsAndTakesOverOwnAgentsWork(t *testing.T) {
 	if !v.CanAssign || v.CanManage || v.CanEdit {
 		t.Fatal("owner hands on the work but does not manage the task", v.CanAssign, v.CanManage, v.CanEdit)
 	}
-	if _, e = f.tasks.Edit(f.ctx, boss, "boss-edit", taskcommand.Edit{TaskID: id, Title: "x", BasisVersion: v.Task.BasisVersion}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.tasks.Edit(f.ctx, boss, "boss-edit", taskcommand.Edit{TaskID: id, Goal: "x", BasisVersion: v.Task.BasisVersion}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("owner of the Agent edited the task", e)
 	}
 

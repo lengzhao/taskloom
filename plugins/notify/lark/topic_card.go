@@ -107,7 +107,7 @@ var replyLabels = map[string]string{
 
 var systemKinds = map[string]string{
 	"task.created": "创建了任务", "task.project": "归入项目", "task.owner": "移交负责人",
-	"plan.changed": "调整了子任务", "task.basis": "修改了任务要求",
+	"plan.changed": "调整了子任务", "task.basis": "修改了任务要求", "task.renamed": "改了任务名称",
 }
 
 // replyLine is the one-line text of a timeline commit, its body cut to

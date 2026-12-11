@@ -3,6 +3,7 @@ package taskview
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 
 	"github.com/lengzhao/pluginkit"
@@ -310,6 +311,11 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 					row.Agents = in
 				}
 			}
+			joined, e := s.d.Participants.ListParticipants(tx, t.Tenant, t.ID)
+			if e != nil {
+				return e
+			}
+			row.Joined = slices.Contains(joined, p.ID)
 			l, e := s.d.Plan.Parent(tx, t.Tenant, t.ID)
 			if e == nil {
 				row.ParentID = l.ParentID

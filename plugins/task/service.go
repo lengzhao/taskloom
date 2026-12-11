@@ -424,7 +424,7 @@ func (s *Service) SetParticipant(ctx context.Context, token, key string, in api.
 				return nil, az.ErrForbidden
 			}
 		}
-		if e = s.d.Participants.SetParticipant(tx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: in.Subject}, in.Present); e != nil {
+		if e = s.d.Participants.SetParticipant(tx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: in.Subject, By: p.ID}, in.Present); e != nil {
 			return nil, e
 		}
 		// Participation changes who may read the task, so every viewer refreshes access.

@@ -181,6 +181,7 @@ func (s worldTasks) GetTask(_ context.Context, _, id string) (task.Task, error) 
 	return t, nil
 }
 func (worldTasks) AssignedBy(context.Context, string, string) (string, error) { return "", nil }
+func (worldTasks) InvitedBy(context.Context, az.Participant) (string, error) { return "", nil }
 
 type worldQueries struct {
 	taskview.Queries

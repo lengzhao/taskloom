@@ -82,6 +82,8 @@ func (stubTasks) AssignedBy(context.Context, string, string) (string, error) {
 	return "lark:owner", nil
 }
 
+func (stubTasks) InvitedBy(context.Context, az.Participant) (string, error) { return "", nil }
+
 // stubQueries: lark:u1 waits on t1 as assignee unless err is set, which
 // fails every read.
 type stubQueries struct {

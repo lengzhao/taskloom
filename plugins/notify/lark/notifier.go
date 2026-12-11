@@ -67,15 +67,18 @@ type Directory interface {
 }
 
 // TaskFacts is what the notifier reads about a task before reading as anyone:
-// its owner and title, and who made its current assignment (an assignment
-// writes no commit, so this is how a self-assignment is told apart).
+// its owner and title, who made its current assignment (an assignment writes
+// no commit, so this is how a self-assignment is told apart), and who
+// explicitly added a participant (so only an invitation is announced).
 type TaskFacts interface {
 	task.Reader
 	AssignedBy(ctx context.Context, tenant, taskID string) (string, error)
+	az.Inviter
 }
 
 // Notifier follows one tenant's change events and pushes a Lark card to each
-// Feishu member a task starts waiting on. It owns its poll loop.
+// Feishu member a task starts waiting on, and a one-time note to each one
+// someone else explicitly adds as a participant. It owns its poll loop.
 type Notifier struct {
 	c   Config
 	d   Deps

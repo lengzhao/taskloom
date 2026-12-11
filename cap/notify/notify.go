@@ -13,6 +13,8 @@ import (
 // addressee, the result commit ID for a reviewer, "" otherwise), and the chat
 // message carrying it ("" when known but not pushed: a baseline, their own
 // action, or a failed send). A new object in the same role is a new waiting.
+// The role "participant" records someone taking part whom the task does not
+// wait on: told once if explicitly added, with no message kept.
 type Delivery struct{ Tenant, Subject, TaskID, Role, Object, MessageID string }
 
 // ProjectChat is the topic group kept for one project: its chat, its display

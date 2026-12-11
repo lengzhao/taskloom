@@ -19,6 +19,17 @@ type participantRow struct {
 	Tenant, TaskID, Subject string
 }
 
+// participantRecord is the current participant model; participantRow stays
+// frozen as the membership/001 definition. AddedBy is added by membership/002:
+// who explicitly added the participant, "" for every other way of joining.
+type participantRecord struct {
+	Key                     string `gorm:"primaryKey;size:64;column:row_key"`
+	Tenant, TaskID, Subject string
+	AddedBy                 string `gorm:"size:128"`
+}
+
+func (participantRecord) TableName() string { return "participant_rows" }
+
 func (s *Store) GetMember(ctx context.Context, tenant, subject string) (az.Member, error) {
 	var row memberRow
 	e := s.use(ctx, false, func(db *gorm.DB) error { return db.First(&row, "row_key = ?", key(tenant, subject)).Error })
@@ -45,12 +56,22 @@ func (s *Store) ListParticipants(ctx context.Context, tenant, taskID string) ([]
 }
 func (s *Store) SetParticipant(ctx context.Context, p az.Participant, present bool) error {
 	return s.use(ctx, true, func(db *gorm.DB) error {
-		row := participantRow{Key: key(p.Tenant, p.TaskID, p.Subject), Tenant: p.Tenant, TaskID: p.TaskID, Subject: p.Subject}
+		row := participantRecord{Key: key(p.Tenant, p.TaskID, p.Subject), Tenant: p.Tenant, TaskID: p.TaskID, Subject: p.Subject, AddedBy: p.By}
 		if !present {
-			return db.Delete(&participantRow{}, "row_key = ?", row.Key).Error
+			return db.Delete(&participantRecord{}, "row_key = ?", row.Key).Error
 		}
+		// Someone already taking part stays as they joined: adding them again
+		// is not a new invitation.
 		return db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error
 	})
+}
+
+func (s *Store) InvitedBy(ctx context.Context, p az.Participant) (string, error) {
+	var r participantRecord
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.Where("row_key = ?", key(p.Tenant, p.TaskID, p.Subject)).Limit(1).Find(&r).Error
+	})
+	return r.AddedBy, e
 }
 
 // ownedAgents is the one definition of a person's own Agents: active members

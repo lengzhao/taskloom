@@ -85,12 +85,12 @@
 | GET/POST /tags/recommended | 推荐标签：GET 返回配置中推荐、而空间里按名称（忽略大小写，含已归档）还没有的标签 `[{Name, Description}]`，任一有效成员可读；POST 由人类管理员把它们一次导入为普通标签（无请求体），响应为当前标签表；超过空间上限 409，回执只存新建的标签 ID。规则见[层级与标签](core-contracts.md#层级与标签) |
 | GET /tags、POST /tags、PATCH /tags/{id} | 标签表：任一有效成员（含 Agent）可读，按名称排序，含已归档的；人类管理员新建（Name 1–40 字、可选 Description）或编辑/归档（另带 Archived、ExpectedVersion，整项替换）；名称在空间内唯一（忽略大小写），重名 409，最多 200 个；写入响应为该标签当前状态。列表总含内置的目标标签（ID `goal`，`BuiltIn: true`），编辑它返回 409 `tag_builtin`。规则见[层级与标签](core-contracts.md#层级与标签) |
 | GET /people | 有效成员目录（Subject、Name、Kind、OwnerID），任一有效成员（含 Agent）可读；`?q=` 按 Subject 或昵称片段搜索、`kind=human\|agent`、按 Subject 分页（`after`，`limit` 默认 50、最多 200），返回 `{Items, Next}`；供选项目负责人、处理人、参与者和被提问人，不按任务过滤 |
-| GET /tasks | 任务列表，每行是推导出的 `{Task, Position, Assignee, ParentID, NextActor, ForMe, Agents, UpdatedAt}`（UpdatedAt 为时间线最后一条 commit 的时间；Agents 只对人有值，是调用者名下正参与该任务的有效 Agent，空时省略），不保存，读取时推导；`?mine=true` 只列调用者的工作：先是 NextActor 指向自己的任务（`ForMe`），再是自己负责或处理、正在等待必需子任务的任务（`Position.WaitingOnSubtasks`）；可重复 `?id=`（最多 100 个，空值 400）只返回这些任务中可读的部分，不存在与不可读一样不出现；`?limit=N`（1–200）分页：响应体仍是数组，还有下一页时响应头 `X-Next-Cursor` 给出游标，用 `?cursor=` 续读，页按任务 ID 排序（`mine` 时页内先 ForMe 后阻塞），`limit` 不与 `id` 同用；不带 `limit` 返回全表（兼容旧客户端）；`?q=` 按空白拆词（最多 8 个，超出 400），每个词都须出现在标题或期望结果（Goal）中（不区分大小写的子串），可与 `mine`、`id`、`limit` 组合，不按状态过滤 |
+| GET /tasks | 任务列表，每行是推导出的 `{Task, Position, Assignee, ParentID, NextActor, ForMe, Agents, Joined, UpdatedAt}`（UpdatedAt 为时间线最后一条 commit 的时间；Joined 表示调用者是该任务的直接参与者，经项目或名下 Agent 取得的等同资格不算，假时省略；Agents 只对人有值，是调用者名下正参与该任务的有效 Agent，空时省略），不保存，读取时推导；`?mine=true` 只列调用者的工作：先是 NextActor 指向自己的任务（`ForMe`），再是自己负责或处理、正在等待必需子任务的任务（`Position.WaitingOnSubtasks`）；可重复 `?id=`（最多 100 个，空值 400）只返回这些任务中可读的部分，不存在与不可读一样不出现；`?limit=N`（1–200）分页：响应体仍是数组，还有下一页时响应头 `X-Next-Cursor` 给出游标，用 `?cursor=` 续读，页按任务 ID 排序（`mine` 时页内先 ForMe 后阻塞），`limit` 不与 `id` 同用；不带 `limit` 返回全表（兼容旧客户端）；`?q=` 按空白拆词（最多 8 个，超出 400），每个词都须出现在标题或期望结果（Goal）中（不区分大小写的子串），可与 `mine`、`id`、`limit` 组合，不按状态过滤 |
 | POST /tasks | 创建（Title 必填，Goal、Criteria 可选、可后补；可选 ProjectID：按它归入项目，须有归入资格且项目未归档；带 ParentID 而 ProjectID 留空或与父任务相同时，子任务归属父任务的项目，不需要归入资格（父任务项目已归档也照样归属）；项目创建后不再改变；人和 Agent 都可调用，顶层任务与子任务只差是否带 ParentID；可选 ParentID 与 Required 直接建为子任务，同一事务内创建并放置，需父任务调整子任务的资格，Agent 则需持有父任务当前可写执行，任一步失败都不留下任务；只传 Required 不传 ParentID 返回 400；可选 Owner 为空间内有效人类成员，空时人为本人，Agent 建子任务为父任务负责人、建顶层任务为其所属人（所属人已停用时 400 `owner_ambiguous`），Owner 不是有效人类成员返回 400；创建者不是负责人时成为参与者；可选 Acceptance（`manual`/`none`，其他值 400，空时的默认见[核心契约](core-contracts.md#标识与版本)）；可选 Tags（标签 ID，最多 10 个，须是未归档的标签，否则 400）；可选 Assignee 同事务分配，人的资格同分配命令，Agent 可填的范围由部署配置决定，超出返回 403，缺少期望结果时 409，见[任务拆分](core-contracts.md#任务拆分)） |
 | GET /tasks/{id} | 任务视图：任务、调用者的流程快照（见[执行、交付与验收](#执行交付与验收)）、`CanEdit`/`CanComment` 与一页时间线：默认是最新的 100 条（页内按时间正序），`Earlier: true` 表示前面还有，用 `?before=<页内最早一条的 Sequence>` 往前翻；`?after=<已读 Sequence>` 返回其后最早的 100 条（`after=0` 从头开始），`More: true` 时继续用本页最后的 Sequence 作为 after；两参数互斥，均须非负整数。增量读取仍返回完整当前快照并重新鉴权 |
 | PATCH /tasks/{id} | 修改任务要求（Title、Goal、Criteria、BasisVersion） |
 | POST /tasks/{id}/commits | 评论或更正（Body、可选 RefID，只能引用自己的评论；可选 Files、Links，见[文件](#文件)，三者至少一项）；已失效执行的 Agent 实例返回 409，见[写入隔离](core-contracts.md#执行与写入隔离) |
-| POST /tasks/{id}/participants | 负责人或管理员加入/移出参与者（Subject、Present） |
+| POST /tasks/{id}/participants | 负责人或管理员加入/移出参与者（Subject、Present）；加入时记录加入人（认证主体），只用于判断是否[通知被加入的人](configuration.md#飞书通知)，其他加入方式（被分配、被提问、创建、移交后留任）不记；对方已是参与者时不改变原记录 |
 | POST /tasks/{id}/tags | 任务负责人或管理员增删标签：Add、Remove（标签 ID 列表）；按差量合并，不固定版本，不改变依据；Add 中未知或已归档的标签 400，结果超过 10 个 400；Remove 中不在任务上的忽略；没有实际变化时不写事件；发 `task.changed` |
 | POST /tasks/{id}/owner | 当前负责人或管理员移交负责人：Owner（有效人类成员）、SeenOwner（所见当前负责人，不符即 409）、可选 Reason；任何状态都可移交；写 `task.owner` commit（正文为 `{From, To, Reason}`），原负责人保留为参与者，处理人与执行不变；发 `task.changed`（没有人失去读取）；做出移交的原负责人仍可读任务且所见移交已生效时，可用同一幂等键重试，新请求因所见负责人不符返回 409 `owner_changed` |
 | POST /tasks/{id}/parent | 放置子任务 {id}：ParentID（必填，不支持解除；子任务须比父任务新，否则冲突）、Required、SeenParentID、SeenRequired（所见当前关系，命令只固定它；父任务的其他变化不冲突）。挂接、切换必需、重挂需要父任务和子任务的负责人或管理员资格，只切换必需只需父任务资格；规则见[任务拆分](core-contracts.md#任务拆分)。新建子任务用带 ParentID 的 POST /tasks |
@@ -176,7 +176,7 @@
 | 地址 | 页面 |
 |---|---|
 | `#/inbox`（默认） | 收件箱：按待验收、待我处理、等待子任务分组，右侧预览选中的任务并可直接操作；宽度低于 1100px 不显示预览，点击进入详情 |
-| `#/owned`、`#/assigned` | 我负责的、我处理的 |
+| `#/owned`、`#/assigned`、`#/joined` | 我负责的、我处理的、我参与的（列表行 `Joined` 为真且自己既非负责人也非处理人的任务） |
 | `#/agents` | 我的 Agent：名下有有效 Agent 时出现；每个有效 Agent 下按列表行的 `Agents` 列出它参与的任务，分为等我处理、在处理、参与过（默认最近 10 条）；任务页里所属人可留言，Agent 正在处理时可"我来接手"（改派给自己） |
 | `#/agent-setup` | 凭证与 Agent（导航「管理」分组）：有效人类成员始终可见；「我的凭证」可签发新凭证（替换旧的）或作废自己的凭证；新建 Agent，列出名下全部 Agent（含已停用），可签发新凭证、作废凭证、停用/启用、改名（路由见[我的 Agent](#我的-agent)）；明文只在本次访问内显示 |
 | `#/goals`、`#/projects`、`#/projects/{id}` | 目标、项目列表、项目任务 |

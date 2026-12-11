@@ -52,7 +52,7 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 
 ## 飞书通知
 
-`notify/lark` 与 `identity/vouched` 不在 base 中，按 [examples/notify/lark.config.yaml](../examples/notify/lark.config.yaml) 与[外部登录](#外部登录)示例一起合并进 config.yaml（`identity` 节点整体换为 `identity/vouched`，并把 `notify-lark` 加进 `server.deps.components` 与 `http.deps.modules`，列表整体替换）。启用后，任务开始等某个飞书成员（处理人、负责人、验收人、被提问人）时给他推一张处理卡片，等待结束后把卡片改为静态；卡片按钮以点击人的身份执行现有命令。开启 `topics` 后，每个项目一个飞书话题群、每个任务一个话题，任务时间线逐条回复进话题，项目任务的处理卡片也发在话题里。行为见[设计](superpowers/specs/2026-12-05-human-notify-design.md)与[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md)，回调见 [API](api.md#飞书回调)，模块与 Deps 见[架构](architecture.md#模块装配)。
+`notify/lark` 与 `identity/vouched` 不在 base 中，按 [examples/notify/lark.config.yaml](../examples/notify/lark.config.yaml) 与[外部登录](#外部登录)示例一起合并进 config.yaml（`identity` 节点整体换为 `identity/vouched`，并把 `notify-lark` 加进 `server.deps.components` 与 `http.deps.modules`，列表整体替换）。启用后，任务开始等某个飞书成员（处理人、负责人、验收人、被提问人）时给他推一张处理卡片，等待结束后把卡片改为静态；卡片按钮以点击人的身份执行现有命令。另外，负责人或管理员把某个飞书成员显式加入参与者时，给他推一张只带任务链接的说明卡片（谁加入的、期望结果），每次加入只推一次：自己加入自己、其他加入方式、启用前已有的参与者和任务后续进展都不推，任务正在等他时只推等待卡片，移出后再次加入算新的一次；该卡片没有按钮，之后不更新。开启 `topics` 后，每个项目一个飞书话题群、每个任务一个话题，任务时间线逐条回复进话题，项目任务的处理卡片也发在话题里。行为见[设计](superpowers/specs/2026-12-05-human-notify-design.md)与[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md)，回调见 [API](api.md#飞书回调)，模块与 Deps 见[架构](architecture.md#模块装配)。
 
 - `tenant`：被通知的租户（单个）：一个节点只服务一个租户。回调路径固定，一个进程只能装配一个 notify 节点占用它。`provider`：外部登录来源 id，Subject `<provider>:<飞书 ID>` 的前缀；须匹配 `^[a-z][a-z0-9-]{0,31}$`。
 - `appID`、`appSecret`、`encryptKey`：飞书企业自建应用凭据与 Encrypt Key，只写在 config 文件里，不进日志。`encryptKey` 只在 `callbackMode: http` 时必填。

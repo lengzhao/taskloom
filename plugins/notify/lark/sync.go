@@ -14,6 +14,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/record"
+	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
@@ -22,6 +23,9 @@ const (
 	via        = "lark"
 	noteMoved  = "已变化"
 	noteDone   = "已处理"
+	// roleJoined records someone who takes part in a task that does not wait
+	// on them: told about it once if they were explicitly added, never again.
+	roleJoined = "participant"
 )
 
 // Sync handles the events after the saved cursor, or builds the baseline on
@@ -197,11 +201,17 @@ func (n *Notifier) baseline(ctx context.Context, floor int64) (int64, error) {
 		return 0, err
 	}
 	for _, subject := range people {
-		waiting, err := n.waitingOn(ctx, subject)
+		// The whole list, not only the person's work: tasks they already
+		// take part in are known too, so no backlog of invitations is pushed.
+		rows, err := n.list(ctx, subject, taskview.ListFilter{})
 		if err != nil {
 			return 0, err
 		}
-		for _, id := range sorted(waiting) {
+		for _, r := range rows {
+			if !r.ForMe && !r.Joined {
+				continue
+			}
+			id := r.Task.ID
 			_, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, id)
 			if err == nil {
 				continue // a card from before keeps its message
@@ -209,14 +219,19 @@ func (n *Notifier) baseline(ctx context.Context, floor int64) (int64, error) {
 			if !errors.Is(err, fault.ErrNotFound) {
 				return 0, err
 			}
-			w, err := n.waitingFor(ctx, subject, id)
-			if err != nil {
-				return 0, err
+			rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: roleJoined}
+			if r.ForMe {
+				w, err := n.waitingFor(ctx, subject, id)
+				if err != nil {
+					return 0, err
+				}
+				if w.waiting() {
+					rec.Role, rec.Object = string(w.role), w.object
+				} else if !r.Joined {
+					continue
+				}
 			}
-			if !w.waiting() {
-				continue
-			}
-			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: string(w.role), Object: w.object}); err != nil {
+			if err = n.d.Store.SaveDelivery(ctx, rec); err != nil {
 				return 0, err
 			}
 		}
@@ -258,7 +273,7 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		return err
 	}
 	had := map[string]notify.Delivery{}
-	candidates := map[string]bool{}
+	candidates, joined := map[string]bool{}, map[string]bool{}
 	// waits holds the views already read: the owner's, read to find the
 	// candidates, also says whether the task waits on the owner.
 	waits := map[string]wait{}
@@ -276,7 +291,7 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 			candidates[view.Task.Owner] = true
 			waits[view.Task.Owner] = waitOf(view)
 			for _, p := range view.Participants {
-				candidates[p] = true
+				candidates[p], joined[p] = true, true
 			}
 		case !refused(err):
 			return err
@@ -308,11 +323,27 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 			if err = n.push(ctx, subject, taskID, w); err != nil {
 				return err
 			}
+		case has && joined[subject]:
+			// No longer waited on but still taking part: keep them known, so
+			// the end of a waiting is never taken for an invitation.
+			if d.Role == roleJoined {
+				continue
+			}
+			if d.MessageID != "" {
+				n.expire(ctx, d.MessageID, title, link, noteDone)
+			}
+			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: tenant, Subject: subject, TaskID: taskID, Role: roleJoined}); err != nil {
+				return err
+			}
 		case has:
 			if d.MessageID != "" {
 				n.expire(ctx, d.MessageID, title, link, noteDone)
 			}
 			if err = n.d.Store.DeleteDelivery(ctx, tenant, subject, taskID); err != nil {
+				return err
+			}
+		case joined[subject]:
+			if err = n.invite(ctx, subject, t); err != nil {
 				return err
 			}
 		}
@@ -369,6 +400,45 @@ func (n *Notifier) record(ctx context.Context, rec notify.Delivery) error {
 
 // expire turns a sent card static; a failure only leaves its buttons, which
 // the callback refuses once the record no longer names that message.
+// invite tells a participant the task does not wait on that someone added
+// them, once: only an explicit addition by someone else is pushed, every
+// other way of joining is just recorded. The card has no buttons and is never
+// updated, so its message ID is not kept.
+func (n *Notifier) invite(ctx context.Context, subject string, t task.Task) error {
+	rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: t.ID, Role: roleJoined}
+	by, err := n.d.Tasks.InvitedBy(ctx, az.Participant{Tenant: n.c.Tenant, TaskID: t.ID, Subject: subject})
+	if err != nil {
+		return err
+	}
+	if by == "" || by == subject {
+		return n.d.Store.SaveDelivery(ctx, rec)
+	}
+	body := renderJoined(t.Title, t.Goal, n.nameOf(ctx, by), n.link(t.ID))
+	if _, err = n.api.send(ctx, strings.TrimPrefix(subject, n.c.Provider+":"), body); err != nil {
+		slog.Default().Warn("lark notify: send failed; not retried", slog.String("task", t.ID),
+			slog.String("subject", subject), slog.String("error", err.Error()))
+	}
+	// As in push: a cancelled send may have arrived, so it is still recorded.
+	if err = n.d.Store.SaveDelivery(context.WithoutCancel(ctx), rec); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+// nameOf is a member's display name, or the subject when it has none.
+func (n *Notifier) nameOf(ctx context.Context, subject string) string {
+	found, err := n.d.Members.ListActiveMembers(ctx, n.c.Tenant, az.MemberQuery{Subject: subject})
+	if err != nil {
+		slog.Default().Warn("lark notify: member unreadable", slog.String("error", err.Error()))
+	}
+	for _, m := range found {
+		if m.Subject == subject && m.Name != "" {
+			return m.Name
+		}
+	}
+	return subject
+}
+
 func (n *Notifier) expire(ctx context.Context, messageID, title, link, note string) {
 	if err := n.api.update(ctx, messageID, renderDone(title, link, note)); err != nil {
 		slog.Default().Warn("lark notify: card update failed", slog.String("message", messageID), slog.String("error", err.Error()))
@@ -495,14 +565,9 @@ func resultOf(v taskview.View) string {
 // waitingOn is every task waiting on the person, from their own work list.
 func (n *Notifier) waitingOn(ctx context.Context, subject string) (map[string]bool, error) {
 	out := map[string]bool{}
-	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
+	rows, err := n.list(ctx, subject, taskview.ListFilter{Mine: true})
 	if err != nil {
-		return out, notRefused(err)
-	}
-	defer release()
-	rows, _, err := n.d.Queries.List(ctx, token, taskview.ListFilter{Mine: true})
-	if err != nil {
-		return out, notRefused(err)
+		return out, err
 	}
 	for _, r := range rows {
 		if r.ForMe {
@@ -513,6 +578,17 @@ func (n *Notifier) waitingOn(ctx context.Context, subject string) (map[string]bo
 }
 
 // notRefused drops a refusal, which only means not waiting.
+// list reads the task list as subject; a refused read is an empty list.
+func (n *Notifier) list(ctx context.Context, subject string, f taskview.ListFilter) ([]taskview.Summary, error) {
+	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
+	if err != nil {
+		return nil, notRefused(err)
+	}
+	defer release()
+	rows, _, err := n.d.Queries.List(ctx, token, f)
+	return rows, notRefused(err)
+}
+
 func notRefused(err error) error {
 	if refused(err) {
 		return nil

@@ -45,6 +45,8 @@ function listMatches(d, f, preset, kids, search) {
   if (preset.owner && d.Task.Owner !== preset.owner) return false;
   if (preset.assignee && (o.Assignee || '') !== preset.assignee) return false;
   if (preset.project && d.Task.ProjectID !== preset.project) return false;
+  // Joined: tasks the viewer only takes part in; their own work has its own pages.
+  if (preset.joined && !(o.Joined && d.Task.Owner !== viewer.Subject && o.Assignee !== viewer.Subject)) return false;
   if (f.project && !preset.project && (f.project === 'none' ? d.Task.ProjectID : d.Task.ProjectID !== f.project)) return false;
   if (f.owner && d.Task.Owner !== me(f.owner)) return false;
   if (f.assignee && (f.assignee === 'none' ? o.Assignee : (o.Assignee || '') !== me(f.assignee))) return false;
@@ -286,6 +288,7 @@ const heading = text => () => h('div', 'page-head', el('h2', text));
 listPage('tasks', () => ({ head: heading('全部任务') }));
 listPage('owned', () => ({ preset: { owner: viewer.Subject }, head: heading('我负责的') }));
 listPage('assigned', () => ({ preset: { assignee: viewer.Subject }, head: heading('我处理的') }));
+listPage('joined', () => ({ preset: { joined: true }, head: heading('我参与的') }));
 listPage('project', r => ({ preset: { project: r.id }, hideProject: true, head: () => projectHead(r.id) }));
 
 function projectHead(id) {

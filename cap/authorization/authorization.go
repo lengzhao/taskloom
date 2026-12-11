@@ -14,7 +14,11 @@ type Member struct {
 	Tenant, Subject, Role string
 	Active                bool
 }
-type Participant struct{ Tenant, TaskID, Subject string }
+
+// Participant is one subject taking part in a task. By, on a write, is who
+// explicitly added them (the participant command); every other way of joining
+// (assigned, asked, creating, a former owner) leaves it empty.
+type Participant struct{ Tenant, TaskID, Subject, By string }
 type MemberReader interface {
 	GetMember(ctx context.Context, tenant, subject string) (Member, error)
 }
@@ -54,6 +58,12 @@ type AgentParticipation interface {
 // question may be addressed to besides the owner.
 type ParticipantLister interface {
 	ListParticipants(ctx context.Context, tenant, taskID string) ([]string, error)
+}
+
+// Inviter says who explicitly added a current participant: "" when they
+// joined another way, were added before this was kept, or do not take part.
+type Inviter interface {
+	InvitedBy(ctx context.Context, value Participant) (string, error)
 }
 type ParticipantWriter interface {
 	SetParticipant(ctx context.Context, value Participant, present bool) error

@@ -61,11 +61,12 @@ func TestAppUploadsSkill(t *testing.T) {
 	}
 }
 
-// The My Agent page lets owners manage their Agents and shares the issued
-// credential view with the administrator page.
+// Agent setup (under 管理) lets owners manage their Agents and shares the
+// issued credential view with the administrator page; 我的 Agent only lists
+// their tasks.
 func TestAppManagesOwnAgents(t *testing.T) {
 	s := string(page)
-	for _, want := range []string{"新建 Agent", "'/agents'", "/credentials/revoke", "作废全部凭据", "issuedCredentialView", "你名下还没有 Agent"} {
+	for _, want := range []string{"新建 Agent", "'/agents'", "/credentials/revoke", "作废全部凭据", "issuedCredentialView", "你名下还没有 Agent", "nav-agent-setup", "'agent-setup'", "renderAgentSetup"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("page lacks %q", want)
 		}

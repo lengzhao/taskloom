@@ -29,7 +29,7 @@ type TaskTopic struct {
 	Status                                           string    // the task's status text last seen (see the root card title); a change into done or cancelled is announced once
 	Mirrored                                         int64     // highest commit sequence already replied into the topic
 	Skipped                                          int       // commits given up on and not yet announced
-	RefreshedAt                                      time.Time // last successful refresh of the root card
+	RefreshedAt                                      time.Time // last refresh of the root card, or failed attempt (spaces the next one)
 	Dirty                                            bool      // changes not yet refreshed (held back by the refresh interval)
 	Frozen                                           bool      // Feishu refused updates: the root card is no longer refreshed
 }

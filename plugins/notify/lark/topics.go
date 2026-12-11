@@ -475,8 +475,8 @@ func timedOut(err error) bool {
 // once per refreshInterval unless force; a held-back refresh marks the topic
 // Dirty for flushDirty. A lasting refusal from Feishu (a message over 14 days
 // old) freezes the card for good; a rejected token, rate limiting and other
-// failures leave it Dirty. The topic is
-// saved either way.
+// failures leave it Dirty, retried no sooner than refreshInterval after the
+// attempt. The topic is saved either way.
 func (n *Notifier) refreshRoot(ctx context.Context, tp notify.TaskTopic, force bool) (notify.TaskTopic, error) {
 	save := func() (notify.TaskTopic, error) {
 		return tp, n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp)
@@ -518,8 +518,10 @@ func (n *Notifier) refreshRoot(ctx context.Context, tp notify.TaskTopic, force b
 		n.warn("topic root refused; no longer refreshed", tp.TaskID, err)
 		tp.Frozen, tp.Dirty = true, false
 	default:
+		// The attempt counts as a refresh for spacing: flushDirty retries
+		// it refreshInterval later, not on every poll.
 		n.warn("topic root update failed; retried later", tp.TaskID, err)
-		tp.Dirty = true
+		tp.RefreshedAt, tp.Dirty = now, true
 	}
 	return save()
 }

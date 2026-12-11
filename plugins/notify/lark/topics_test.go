@@ -1014,3 +1014,37 @@ func TestTopicMoveKeepsDirectCardOnPushFault(t *testing.T) {
 		t.Fatalf("order %v", order)
 	}
 }
+
+// A failed (not lasting) root update is retried no sooner than
+// refreshInterval after the attempt, not on every poll.
+func TestTopicRootFailedUpdateRetrySpaced(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	e.f.setFail(func(c feishuCall, _ int) int {
+		if c.Op == "update" {
+			return 230020
+		}
+		return 0
+	})
+	e.clock = e.clock.Add(time.Minute)
+	e.w.addCommit("t1", "comment", "x")
+	mustTopic(t, n, "t1")
+	for range 3 {
+		e.clock = e.clock.Add(3 * time.Second)
+		if err := n.flushDirty(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(e.f.ops("update")); got != 1 {
+		t.Fatalf("%d update attempts within %s", got, refreshInterval)
+	}
+	e.clock = e.clock.Add(time.Second)
+	if err := n.flushDirty(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(e.f.ops("update")); got != 2 || !e.st.topics["t1"].Dirty {
+		t.Fatalf("%d update attempts after %s, topic %+v", got, refreshInterval, e.st.topics["t1"])
+	}
+}

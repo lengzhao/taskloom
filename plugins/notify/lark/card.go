@@ -11,6 +11,7 @@ type cardInput struct {
 	ResultID                  string        // reviewer: the result commit ID
 	Agents                    []agentOption // the person's own active Agents, at most 3
 	Self                      string        // owner role: "我来处理" assigns to this subject
+	Mention                   string        // Feishu user_id @'d at the top; set only for a card in a topic
 }
 
 type agentOption struct{ Subject, Name string }
@@ -140,6 +141,9 @@ func renderCard(in cardInput) []byte {
 		return nil
 	}
 	els = append(els, linkButton(in.Link))
+	if in.Mention != "" {
+		els = append([]any{markdown("<at id=" + in.Mention + "></at>")}, els...)
+	}
 	return card(in.Title, "blue", els)
 }
 

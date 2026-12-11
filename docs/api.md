@@ -171,4 +171,4 @@
 
 ## 飞书回调
 
-`POST /v1/integrations/lark/callback` 仅在启用[飞书通知](configuration.md#飞书通知)时存在，是 `External` 路由：由飞书用签名认证，不做浏览器的 Origin 与 `X-Taskloom-Request` 检查（其余检查不变）。未签名的 `url_verification` 仅在能用 Encrypt Key 解密时才回应 challenge，卡片操作一律要求有效的 `X-Lark-Signature` 校验并解密；带签名的请求时间戳偏差超过 5 分钟即丢弃。操作人取自回调的 `operator.user_id`，且必须是该卡片的收件人，之后以其身份走与工作台相同的命令与授权。
+`POST /v1/integrations/lark/callback` 仅在启用[飞书通知](configuration.md#飞书通知)且 `callbackMode` 为 `http`（默认）时存在；`websocket` 模式经飞书长连接接收卡片回调，不注册任何 HTTP 路由，操作人核对与命令执行与下述相同。该路由是 `External` 路由：由飞书用签名认证，不做浏览器的 Origin 与 `X-Taskloom-Request` 检查（其余检查不变）。未签名的 `url_verification` 仅在能用 Encrypt Key 解密时才回应 challenge，卡片操作一律要求有效的 `X-Lark-Signature` 校验并解密；带签名的请求时间戳偏差超过 5 分钟即丢弃。操作人取自回调的 `operator.user_id`，且必须是该卡片的收件人，之后以其身份走与工作台相同的命令与授权。

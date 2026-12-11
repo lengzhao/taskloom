@@ -3,7 +3,10 @@
 // been handled.
 package notify
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Delivery is what was pushed to one person about one task: the role they
 // were waited on as, the object that role acts on (the question ID for an
@@ -11,6 +14,25 @@ import "context"
 // message carrying it ("" when known but not pushed: a baseline, their own
 // action, or a failed send). A new object in the same role is a new waiting.
 type Delivery struct{ Tenant, Subject, TaskID, Role, Object, MessageID string }
+
+// ProjectChat is the topic group kept for one project: its chat, its display
+// name when created, and the Subjects already synced into it (sorted).
+type ProjectChat struct {
+	Tenant, ProjectID, ChatID, Name string
+	Members                         []string
+}
+
+// TaskTopic is the topic kept for one task inside its project's chat: the root
+// message (the task card) and how far the task has been mirrored into it.
+type TaskTopic struct {
+	Tenant, TaskID, ProjectID, ChatID, RootMessageID string
+	Status                                           string    // the task's status text last seen (see the root card title); a change into done or cancelled is announced once
+	Mirrored                                         int64     // highest commit sequence already replied into the topic
+	Skipped                                          int       // commits given up on and not yet announced
+	RefreshedAt                                      time.Time // last refresh of the root card, or failed attempt (spaces the next one)
+	Dirty                                            bool      // changes not yet refreshed (held back by the refresh interval)
+	Frozen                                           bool      // Feishu refused updates: the root card is no longer refreshed
+}
 
 type Store interface {
 	Delivery(ctx context.Context, tenant, subject, taskID string) (Delivery, error) // fault.ErrNotFound
@@ -22,4 +44,17 @@ type Store interface {
 	// false before the first run.
 	NotifyCursor(ctx context.Context, tenant string) (seq int64, ok bool, err error)
 	SetNotifyCursor(ctx context.Context, tenant string, seq int64) error
+	// TopicsStart is the event sequence a tenant's topics started from,
+	// recorded once: a task created after it is mirrored from its first
+	// commit, an older one from when its topic opens. ok is false before.
+	TopicsStart(ctx context.Context, tenant string) (seq int64, ok bool, err error)
+	SetTopicsStart(ctx context.Context, tenant string, seq int64) error
+	ProjectChat(ctx context.Context, tenant, projectID string) (ProjectChat, error) // fault.ErrNotFound
+	SaveProjectChat(ctx context.Context, c ProjectChat) error                       // upsert by (tenant, project)
+	// ProjectChats are all the tenant's project groups, by project ID.
+	ProjectChats(ctx context.Context, tenant string) ([]ProjectChat, error)
+	TaskTopic(ctx context.Context, tenant, taskID string) (TaskTopic, error) // fault.ErrNotFound
+	SaveTaskTopic(ctx context.Context, t TaskTopic) error                    // upsert by (tenant, task)
+	// DirtyTopics are the tenant's topics with Dirty && !Frozen, by task ID.
+	DirtyTopics(ctx context.Context, tenant string) ([]TaskTopic, error)
 }

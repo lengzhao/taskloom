@@ -10,7 +10,10 @@ import (
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/execution"
+	"github.com/lengzhao/taskloom/cap/file"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
@@ -19,23 +22,41 @@ import (
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
-// maxBackoff bounds the poll interval after failed syncs.
-const maxBackoff = 60 * time.Second
+// maxBackoff bounds the poll interval after failed syncs and the wait before
+// restarting the long connection, whose first wait is wsBackoff.
+const (
+	maxBackoff = 60 * time.Second
+	wsBackoff  = time.Second
+)
 
-// Deps are the capabilities the notifier reads and acts through. Nine fields:
-// following events, reading as a person (vouch + queries), finding Feishu
-// members and their Agents, the task owner to start from, the dedup store,
-// and the three commands a card button may run (used by the callback route).
+// Deps are the capabilities the notifier reads and acts through. Twelve
+// fields: following events, reading as a person (vouch + queries), finding
+// Feishu members and their Agents, the task owner to start from, the dedup
+// store, the three commands a card button may run (used by the callback
+// route), and, for topics only, the project catalog, commit timeline and the
+// names of the files its commits attach.
+// Projects, Commits and Files are read-only facts; they are not a second notifier:
+// the group, topic and action cards share one cursor, one client and one
+// callback (design doc section 9), so they stay in this plugin's Deps.
 type Deps struct {
-	Events     record.EventLog     `json:"events"`
-	Vouch      identity.Voucher    `json:"vouch"`
-	Members    Directory           `json:"members"`
-	Tasks      TaskFacts           `json:"tasks"`
-	Queries    taskview.Queries    `json:"queries"`
-	Store      notify.Store        `json:"store"`
-	Executions execution.Commands  `json:"executions"`
-	Reviews    acceptance.Commands `json:"reviews"`
-	Questions  question.Commands   `json:"questions"`
+	Events     record.EventLog       `json:"events"`
+	Vouch      identity.Voucher      `json:"vouch"`
+	Members    Directory             `json:"members"`
+	Tasks      TaskFacts             `json:"tasks"`
+	Queries    taskview.Queries      `json:"queries"`
+	Store      notify.Store          `json:"store"`
+	Executions execution.Commands    `json:"executions"`
+	Reviews    acceptance.Commands   `json:"reviews"`
+	Questions  question.Commands     `json:"questions"`
+	Projects   catalog.ProjectReader `json:"projects"`
+	Commits    commit.Reader         `json:"commits"`
+	Files      TaskFiles             `json:"files"`
+}
+
+// TaskFiles lists a task's files, for the names of a mirrored commit's
+// attachments (topics only).
+type TaskFiles interface {
+	ListFiles(ctx context.Context, tenant, taskID, viewer string) ([]file.File, error)
 }
 
 // Directory finds the Feishu members and, for the card's buttons, each
@@ -59,6 +80,20 @@ type Notifier struct {
 	c   Config
 	d   Deps
 	api *client
+	// names and active cache the active members' display names and
+	// subjects for one Sync (topics only); sleep and now
+	// are the backoff wait (replies, long connection restarts) and the clock,
+	// replaced in tests.
+	names  map[string]string
+	active map[string]bool
+	// topicsStart is the recorded sequence topics started from (nil until
+	// the first Sync with topics on reads it).
+	topicsStart *int64
+	sleep       func(context.Context, time.Duration) error
+	now         func() time.Time
+	// startWS runs the long connection until ctx ends (callbackMode
+	// "websocket"); tests replace it.
+	startWS func(context.Context) error
 
 	mu      sync.Mutex
 	started bool
@@ -78,11 +113,18 @@ func New(c Config, d Deps) (*Notifier, error) {
 		d.Store == nil || d.Executions == nil || d.Reviews == nil || d.Questions == nil {
 		return nil, errors.New("notify/lark: events, vouch, members, tasks, queries, store, executions, reviews and questions are required")
 	}
-	return &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{})}, nil
+	if c.Topics && (d.Projects == nil || d.Commits == nil || d.Files == nil) {
+		return nil, errors.New("notify/lark: projects, commits and files are required when topics is on")
+	}
+	n := &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{}),
+		sleep: sleepCtx, now: time.Now}
+	n.startWS = n.runWS
+	return n, nil
 }
 
 // Run syncs at once, then every PollSeconds, backing off up to a minute while
-// syncs fail. It returns nil when ctx is cancelled or Stop is called.
+// syncs fail. It returns nil when ctx is cancelled or Stop is called, and
+// for nothing else.
 func (n *Notifier) Run(parent context.Context) error {
 	n.mu.Lock()
 	if n.started {
@@ -101,6 +143,54 @@ func (n *Notifier) Run(parent context.Context) error {
 	defer close(n.done)
 	defer cancel()
 
+	// In websocket mode Run owns the long connection: it starts it here,
+	// restarts it whenever it ends on its own, cancels it on the way out and
+	// waits for it. A broken connection never stops Run (or the server).
+	wsDone := make(chan struct{})
+	if n.c.CallbackMode == "websocket" {
+		go func() {
+			defer close(wsDone)
+			n.keepWS(ctx)
+		}()
+	} else {
+		close(wsDone)
+	}
+	n.poll(ctx)
+	cancel()
+	<-wsDone
+	return nil
+}
+
+// keepWS runs the long connection until ctx ends. Each time it ends on its
+// own (a refused app secret, long connection not enabled, reconnects used up)
+// the error is logged and the connection started again after a wait that
+// doubles from wsBackoff to maxBackoff; a connection that lasted maxBackoff
+// starts the wait over.
+func (n *Notifier) keepWS(ctx context.Context) {
+	wait := wsBackoff
+	for {
+		began := n.now()
+		err := n.startWS(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if n.now().Sub(began) >= maxBackoff {
+			wait = wsBackoff
+		}
+		msg := "connection ended"
+		if err != nil {
+			msg = err.Error()
+		}
+		slog.Default().Error("lark notify: long connection ended; restarting", slog.String("tenant", n.c.Tenant),
+			slog.String("error", msg), slog.Duration("retry", wait))
+		if n.sleep(ctx, wait) != nil {
+			return
+		}
+		wait = min(wait*2, maxBackoff)
+	}
+}
+
+func (n *Notifier) poll(ctx context.Context) {
 	base := time.Duration(n.c.PollSeconds) * time.Second
 	wait := base
 	timer := time.NewTimer(0)
@@ -108,12 +198,12 @@ func (n *Notifier) Run(parent context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-timer.C:
 		}
 		if err := n.Sync(ctx); err != nil {
 			if ctx.Err() != nil {
-				return nil
+				return
 			}
 			wait = min(wait*2, maxBackoff)
 			slog.Default().Warn("lark notify sync failed", slog.String("tenant", n.c.Tenant), slog.String("error", err.Error()), slog.Duration("retry", wait))

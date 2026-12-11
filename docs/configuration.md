@@ -52,13 +52,33 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 
 ## 飞书通知
 
-`notify/lark` 与 `identity/vouched` 不在 base 中，按 [examples/notify/lark.config.yaml](../examples/notify/lark.config.yaml) 与[外部登录](#外部登录)示例一起合并进 config.yaml（`identity` 节点整体换为 `identity/vouched`，并把 `notify-lark` 加进 `server.deps.components` 与 `http.deps.modules`，列表整体替换）。启用后，任务开始等某个飞书成员（处理人、负责人、验收人、被提问人）时给他单聊推一张卡片，等待结束后把卡片改为静态；卡片按钮以点击人的身份执行现有命令。行为见[设计](superpowers/specs/2026-12-05-human-notify-design.md)，回调见 [API](api.md#飞书回调)，模块与 Deps 见[架构](architecture.md#模块装配)。
+`notify/lark` 与 `identity/vouched` 不在 base 中，按 [examples/notify/lark.config.yaml](../examples/notify/lark.config.yaml) 与[外部登录](#外部登录)示例一起合并进 config.yaml（`identity` 节点整体换为 `identity/vouched`，并把 `notify-lark` 加进 `server.deps.components` 与 `http.deps.modules`，列表整体替换）。启用后，任务开始等某个飞书成员（处理人、负责人、验收人、被提问人）时给他推一张处理卡片，等待结束后把卡片改为静态；卡片按钮以点击人的身份执行现有命令。开启 `topics` 后，每个项目一个飞书话题群、每个任务一个话题，任务时间线逐条回复进话题，项目任务的处理卡片也发在话题里。行为见[设计](superpowers/specs/2026-12-05-human-notify-design.md)与[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md)，回调见 [API](api.md#飞书回调)，模块与 Deps 见[架构](architecture.md#模块装配)。
 
 - `tenant`：被通知的租户（单个）：一个节点只服务一个租户。回调路径固定，一个进程只能装配一个 notify 节点占用它。`provider`：外部登录来源 id，Subject `<provider>:<user_id>` 的前缀；须匹配 `^[a-z][a-z0-9-]{0,31}$`。
-- `appID`、`appSecret`、`encryptKey`：飞书企业自建应用凭据与 Encrypt Key，只写在 config 文件里，不进日志。
+- `appID`、`appSecret`、`encryptKey`：飞书企业自建应用凭据与 Encrypt Key，只写在 config 文件里，不进日志。`encryptKey` 只在 `callbackMode: http` 时必填。
+- `callbackMode`：卡片回调怎样到达 Taskloom，默认 `http`。`http`：飞书调用[回调地址](api.md#飞书回调)，须能从公网访问 Taskloom，并设置 Encrypt Key。`websocket`：Taskloom 主动连上飞书长连接接收回调（连到 `apiBase` 所在的域），飞书访问不到 Taskloom（如本机 docker）时也能用，不需要 Encrypt Key，也不注册 HTTP 回调路由；长连接随通知组件启停，断线由 SDK 重连，期间的点击由飞书向点击人报错，不补偿。同一飞书应用只能选一种：用 `websocket` 时，开发者后台的回调订阅方式要改为「使用长连接接收回调」。
+- `topics`：默认 `false`，只发单聊处理卡片。`true` 时，属于项目的任务进项目话题群：项目第一次有任务要推送时以应用身份建群（群名为项目名、群模式为话题），群成员严格跟随项目负责人和成员里的飞书身份（Agent 不进群），项目改名同步群名；进行中的任务在通知组件第一次处理到它时（通常是它有新变化时）开一个话题，首卡片标题为 `[状态] 任务标题` 并随任务刷新（同一任务至少间隔 10 秒），之后的每条时间线 commit 按序回复进话题。启用前的历史不回放，只发首卡片；已完成和已取消的任务不开话题。不属于项目的任务、以及等待的人不在项目群里时，仍发单聊卡片。完整规则见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#设计)。
 - `apiBase`：默认 `https://open.feishu.cn`，Lark 国际版改为 `https://open.larksuite.com`。`appURL`：工作台页面地址，即 `<origin>/v1/app`（不是站点根路径，根路径没有页面），卡片链接为 `<appURL>#/task/<id>`。二者须为 https（回环主机可用 http）。
 - `pollSeconds`：事件轮询间隔，默认 3，范围 1 到 60；任务不再等某人后，其卡片通常在下一次同步时改为静态；更新失败时旧卡片留着，但它的按钮会被拒绝。
 - 收件人身份：飞书 user_id 就是 Subject 去掉 `<provider>:` 前缀，没有绑定表。因此外部登录来源的 `subject` 路径必须是 `data.user_id`（企业内唯一），不能是 `open_id`（每个应用不同）；登录与通知可以使用不同的飞书应用，仅因为两者都用 user_id。密码账号和其他来源的账号不推送，仍可在工作台看到。
-- 飞书应用：开启机器人能力；权限 `im:message:send_as_bot`（以应用身份发卡片，也足以更新自己发的卡片）、`contact:user.employee_id:readonly`（用 user_id 发消息、回调里拿到 `operator.user_id` 都需要它）；可用范围覆盖要通知的人；「消息卡片请求网址」填 `<origin>/v1/integrations/lark/callback`，并设置 Encrypt Key。该地址须能被飞书访问，内网部署收不到回调。
+- 飞书应用：开启机器人能力；权限 `im:message:send_as_bot`（以应用身份发卡片，也足以更新自己发的卡片）、`contact:user.employee_id:readonly`（用 user_id 发消息、回调里拿到 `operator.user_id` 都需要它）；可用范围覆盖要通知的人。
+  - `callbackMode: http`：「消息卡片请求网址」填 `<origin>/v1/integrations/lark/callback`，并设置 Encrypt Key。该地址须能被飞书访问，内网部署收不到回调。
+  - `callbackMode: websocket`：在「事件与回调 → 回调配置」把订阅方式设为「使用长连接接收回调」，并添加卡片回传交互回调（`card.action.trigger`）。若后台保存时提示需要在线的长连接客户端，先用该配置启动 Taskloom 再保存。
+  - `topics: true` 另需：以应用身份创建群、管理群成员（拉人、移人）、更新群信息（改群名）、在群里发消息和回复消息的权限。权限名以开发者后台「权限管理」里的搜索结果为准，本仓库尚未在真实飞书应用上核对（见[开发说明](development.md#验证范围与已知限制)）。
 - 点击时命令只有 2.5 秒预算，以便在飞书的 3 秒内应答；按钮何时被拒见[设计](superpowers/specs/2026-12-05-human-notify-design.md#4-卡片与处理)。
-- 去重表与事件游标由 SQL 迁移 `notify/001` 创建；首次启动只建基线，不推积压。发送失败不重试，宁可漏推；工作台收件箱仍是权威来源。
+- 去重表与事件游标由 SQL 迁移 `notify/001` 创建，项目群与任务话题记录由 `notify/002` 创建；首次启动只建基线，不推积压。处理卡片发送失败不重试，宁可漏推；话题回复失败有限重试后跳过并在下一条回复前提示；工作台收件箱仍是权威来源。
+- 只支持一个 Taskloom 进程运行通知组件：建群、开话题、推进已同步序号都没有锁，多副本会重复建群、重复回复。
+
+## 迁移到飞书身份
+
+把原来用密码账号（如 `admin`）负责的项目和任务交给飞书身份，再开启话题推送。这是运维步骤，按顺序执行；以本机 docker（`http://localhost:8899`）为例。
+
+1. **先处理挂着的问题**：问题的被提问人不能转移。问给 `admin` 的未答问题，切换前用 `admin` 在工作台回答（或切换后仍用 `admin` 回答）。
+2. **配置飞书登录**：按[外部登录](#外部登录)和 [examples/login/oauth.config.yaml](../examples/login/oauth.config.yaml) 配置 `lark` 来源，`subject: data.user_id`。本机 docker 的 `redirectURL` 用 `http://localhost:8899/v1/session/oauth/lark/callback`，并加进飞书应用的重定向 URL 白名单。
+3. **用飞书登录一次**：生成成员 `lark:<user_id>`。
+4. **授予管理员角色**：用 `admin` 调 `POST /admin/members`，把 `lark:<user_id>` 设为 `Role=admin`（见 [API](api.md#会话身份与管理)）。
+5. **移交项目**：用 `admin` 对每个项目（如 `test01`、`gochainkit`）调 `PATCH /projects/{id}`（见 [API](api.md#空间项目与任务)），把 Owner 改为 `lark:<user_id>`。这是整项替换：原样带上 Name、Description、Members 和当前 ExpectedVersion，省略 Members 会清空成员。
+6. **移交任务**：用 `admin` 读 `GET /tasks`，挑出负责人为 `admin` 且 `Position.Status` 为 `active` 的任务，逐个调 `POST /tasks/{id}/owner`（Owner 为 `lark:<user_id>`，SeenOwner 为 `admin`）。每个任务多一条「移交负责人」时间线记录；已完成和已取消的任务不移交，它们不会再产生待办。
+7. **Agent 的所属人**：暂不处理，Agent 仍归 `admin`。影响见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#已决定)。
+8. **启用话题推送**：按[飞书通知](#飞书通知)合并 `notify-lark`，设 `topics: true`、`callbackMode: websocket`，在飞书后台完成长连接与权限设置，重启 Taskloom。进行中的项目任务在通知组件下一次处理到它时（通常是它有新变化时）开话题，不回放历史；已推过的单聊处理卡片随之改为「已移到项目群」并在话题里重发。
+9. **保留 `admin`**：作为本地应急账号，不停用。

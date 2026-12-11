@@ -68,7 +68,7 @@ AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… TASKLOOM_S3_TEST_ENDPOINT=127.0.
 
 真实 Agent 联调（AgentKit `platform/taskloom` + preset，单实例）：唤醒、认领、提交、验收与退回重交、运行中 steer、提问与回答、取消或改派后旧执行写入被拒并自行结束、Taskloom 停机退避与游标恢复、Agent 重启续用原执行、撤销凭据、拆分必需子任务后父任务重新唤醒并汇总提交。同一 Agent 的新旧两个凭据并存时会互相抢回执行：多实例须各用不同 Agent，或先停旧实例再换凭据。
 
-飞书通知：`notify/lark` 与 `identity/vouched` 只用假飞书服务端（`httptest`）测试了推送、去重、卡片更新、回调验签与操作；真实飞书应用未验收（含 `url_verification` 是否带签名、真实卡片回调与限频）。
+飞书通知：`notify/lark` 与 `identity/vouched` 只用假飞书服务端（`httptest`）测试了推送、去重、卡片更新、回调验签与操作，以及话题群（建群、成员同步、话题首卡片与刷新、时间线回复、话题内处理卡片经回调处理，场景测试 `TestTopicsEndToEnd`）；长连接只测了事件转换与生命周期，没有连真实飞书。真实飞书应用未验收（含 `url_verification` 是否带签名、真实卡片回调与限频、话题群所需权限名、长连接回调，以及[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#未核实实现时按飞书官方文档核对)列出的未核实项）。
 
 外部登录：`identity/oauth` 只用本地假来源（`httptest`）测试了授权跳转、PKCE、换 token、用户信息映射与各类失败；真实飞书或其他来源的联调须在部署环境完成。并发首次登录只在 SQLite 上测试；它依赖写事务串行执行（见 SQL 存储的协调锁），在 MySQL 上未验证。
 

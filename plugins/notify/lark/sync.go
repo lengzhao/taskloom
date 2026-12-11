@@ -28,11 +28,15 @@ const (
 // the first run (or when the cursor fell below pruned events). Run calls it
 // every PollSeconds. Only storage errors are returned; then the cursor stays
 // and the batch is handled again. Feishu failures are logged and not retried
-// (topic replies are retried a few times first). With topics on, the root
-// cards held back by the refresh interval are flushed at the end.
+// (topic replies are retried a few times first). With topics on, the due
+// group creates are retried (retryGroups) and the root cards held back by the
+// refresh interval are flushed at the end.
 func (n *Notifier) Sync(ctx context.Context) error {
 	n.names, n.active = nil, nil
 	if err := n.syncEvents(ctx); err != nil || !n.c.Topics {
+		return err
+	}
+	if err := n.retryGroups(ctx); err != nil {
 		return err
 	}
 	return n.flushDirty(ctx)

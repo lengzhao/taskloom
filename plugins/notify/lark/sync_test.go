@@ -150,7 +150,15 @@ func (s *memStore) TaskDeliveries(_ context.Context, _, id string) ([]notify.Del
 	}
 	return out, nil
 }
-func (s *memStore) DeliveryTasks(context.Context, string) ([]string, error) { return nil, nil }
+func (s *memStore) DeliveryTasks(context.Context, string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := map[string]bool{}
+	for _, d := range s.rows {
+		set[d.TaskID] = true
+	}
+	return sorted(set), nil
+}
 func (s *memStore) SaveDelivery(ctx context.Context, d notify.Delivery) error {
 	if ctx.Err() != nil {
 		return ctx.Err()

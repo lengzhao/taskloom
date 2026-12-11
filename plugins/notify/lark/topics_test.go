@@ -484,6 +484,7 @@ func TestTopicGroupCreateFailureRetriesNextSync(t *testing.T) {
 		t.Fatalf("cursor %d topics %v chats %v", e.st.cursor, e.st.topics, e.st.chats)
 	}
 	e.f.setFail(nil)
+	e.clock = e.clock.Add(groupRetryMin) // the next attempt waits groupRetryMin
 	mustTopic(t, n, "t1")
 	if len(e.f.ops("create")) != 2 || e.st.topics["t1"].RootMessageID == "" {
 		t.Fatalf("group not retried: %d creates, topic %+v", len(e.f.ops("create")), e.st.topics["t1"])

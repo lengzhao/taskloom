@@ -97,6 +97,8 @@ type MemberDirectory interface {
 	MemberReader
 	ListActiveMembers(ctx context.Context, tenant string, q MemberQuery) ([]MemberOption, error)
 	ListMembers(ctx context.Context, tenant string) ([]DirectoryMember, error)
+	// ListOwnedAgents lists every Agent the owner has, inactive ones included, by subject.
+	ListOwnedAgents(ctx context.Context, tenant, owner string) ([]DirectoryMember, error)
 }
 
 // DirectoryMember is administrative metadata; inactive members remain visible here.

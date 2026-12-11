@@ -62,6 +62,9 @@ func (m *Module) Routes() []httpapi.Route {
 		{"GET", "/admin/members", "members.list"}, {"POST", "/admin/members", "members.set"},
 		{"POST", "/admin/identities", "identity.create"}, {"POST", "/admin/identities/rename", "identity.rename"},
 		{"POST", "/admin/users/password", "identity.password"},
+		{"GET", "/agents", "agents.list"}, {"POST", "/agents", "agent.create"},
+		{"POST", "/agents/{id}/credentials", "agent.issue"}, {"POST", "/agents/{id}/credentials/revoke", "agent.revoke"},
+		{"POST", "/agents/{id}/active", "agent.activate"}, {"POST", "/agents/{id}/rename", "agent.rename"},
 		{"POST", "/admin/credentials", "identity.issue"}, {"POST", "/admin/credentials/revoke", "identity.revoke"},
 	} {
 		routes = append(routes, httpapi.Route{Method: r.method, Path: r.path, Operation: r.op, Handler: http.HandlerFunc(m.serve)})
@@ -86,6 +89,13 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	switch {
+	// First: Agent IDs are free-form, so "/agents/projects-bot/rename" must not
+	// match the "/projects" or "/credentials" cases below.
+	case strings.HasSuffix(path, "/agents"), strings.Contains(path, "/agents/"):
+		result, err = m.agents(w, r, token)
+		if err == errDecoded {
+			return
+		}
 	case strings.HasSuffix(path, "/space"):
 		if r.Method == "GET" {
 			result, err = m.d.Catalog.Space(ctx, token)

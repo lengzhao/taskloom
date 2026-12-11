@@ -1,3 +1,25 @@
+// ---------- Issued credential (shared with #/agents) ----------
+// issuedCredentialView shows a freshly issued credential: the plaintext once
+// (copy or download taskloom-credential.json) or, on an idempotent replay,
+// only its ID. onRevoke revokes this one credential; null hides the button
+// (an Agent's owner can only revoke all of its credentials).
+function issuedCredentialView(issued, input, onRevoke) {
+  const view = h('div', null);
+  if (!issued.Secret) view.append(el('p', onRevoke ? '这次请求已签发过凭据，明文不能重新读取。请先撤销该凭据，再生成新的凭据。' : '这次请求已签发过凭据，明文不能重新读取。请先作废全部凭据，再生成新的凭据。', 'muted'));
+  else {
+    const secret = el('textarea'); secret.readOnly = true; secret.value = issued.Secret; secret.autocomplete = 'off';
+    const download = () => {
+      const blob = new Blob([JSON.stringify({ ...input, ID: issued.ID, Secret: issued.Secret, Server: location.origin + prefix }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob), a = el('a'); a.href = url; a.download = 'taskloom-credential.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    view.append(el('p', '请立即复制或下载并妥善保管。离开本页后将不再展示明文；新增凭据不会自动撤销旧凭据。', 'muted'), field('本次生成的凭据', secret),
+      h('div', 'actions', button('复制凭据', async () => { await navigator.clipboard.writeText(issued.Secret); notice('凭据已复制') }), button('下载凭据文件', download)));
+  }
+  view.append(el('p', '凭据编号：' + issued.ID, 'muted small'));
+  if (onRevoke) view.append(button('撤销本次凭据', async () => { await onRevoke(); view.replaceChildren(el('p', '凭据已撤销')) }, 'danger'));
+  return view;
+}
+
 // ---------- Members and Agents (#/members) ----------
 // Administrators only. The page never keeps an issued credential beyond the
 // visit: leaving it (or any rebuild of the page) drops the secret and the
@@ -73,17 +95,7 @@ async function paintMembers(box, r, preselect = '') {
     const issued = await api('/admin/credentials', 'POST', input);
     pendingIssue = null;
     if (!result.isConnected) return; // the visit ended while the request ran
-    if (!issued.Secret) { result.append(el('p', '这次请求已签发过凭据，明文不能重新读取。请先撤销该凭据，再生成新的凭据。', 'muted')) }
-    else {
-      const secret = el('textarea'); secret.readOnly = true; secret.value = issued.Secret; secret.autocomplete = 'off';
-      const download = () => {
-        const blob = new Blob([JSON.stringify({ ...input, ID: issued.ID, Secret: issued.Secret, Server: location.origin + prefix }, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob), a = el('a'); a.href = url; a.download = 'taskloom-credential.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-      };
-      result.append(el('p', '请立即复制或下载并妥善保管。离开本页后将不再展示明文；新增凭据不会自动撤销旧凭据。', 'muted'), field('本次生成的凭据', secret),
-        h('div', 'actions', button('复制凭据', async () => { await navigator.clipboard.writeText(issued.Secret); notice('凭据已复制') }), button('下载凭据文件', download)));
-    }
-    result.append(el('p', '凭据编号：' + issued.ID, 'muted small'), button('撤销本次凭据', async () => { await api('/admin/credentials/revoke', 'POST', { CredentialID: issued.ID }); result.replaceChildren(el('p', '凭据已撤销')) }, 'danger'));
+    result.append(issuedCredentialView(issued, input, async () => { await api('/admin/credentials/revoke', 'POST', { CredentialID: issued.ID }) }));
   });
   if (active.length) box.append(credentialForm);
 

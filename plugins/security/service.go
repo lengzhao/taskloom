@@ -27,6 +27,9 @@ import (
 
 // Bootstrap needs five independent capabilities; normal administrative commands
 // additionally use the shared command lifecycle. No hidden service container.
+// Agents (the tenth field) stays here rather than in a new plugin: an owner's
+// Agent cap must be counted in the same transaction that creates the Agent,
+// and AgentLister is an existing read-only capability.
 type Deps struct {
 	Passwords    identity.Passwords        `json:"passwords"`
 	Commands     capcommand.Handler        `json:"commands"`
@@ -37,6 +40,7 @@ type Deps struct {
 	Members      authorization.MemberStore `json:"members"`
 	Audit        record.AuditWriter        `json:"audit"`
 	Events       record.EventWriter        `json:"events"`
+	Agents       authorization.AgentLister `json:"agents"`
 }
 
 // Config sets how long a person's login lasts. Deployments trust their

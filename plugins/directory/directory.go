@@ -119,3 +119,21 @@ func (m *Module) Members(ctx context.Context, token string) ([]az.DirectoryMembe
 	})
 	return out, e
 }
+
+// OwnAgents lists the caller's own Agents, stopped ones included. Agents may
+// not manage Agents, so only an active human member passes.
+func (m *Module) OwnAgents(ctx context.Context, token string) ([]az.DirectoryMember, error) {
+	out := []az.DirectoryMember{}
+	e := m.d.Transactions.View(ctx, func(tx context.Context) error {
+		p, e := m.actor(tx, token)
+		if e != nil {
+			return e
+		}
+		if p.Kind != "human" {
+			return az.ErrForbidden
+		}
+		out, e = m.d.Members.ListOwnedAgents(tx, p.Tenant, p.ID)
+		return e
+	})
+	return out, e
+}

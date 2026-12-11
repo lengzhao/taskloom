@@ -18,6 +18,8 @@ type Deps struct {
 	// Projects grants a project's owner and members what a participant has
 	// on every task filed under it.
 	Projects catalog.ProjectReader `json:"projects"`
+	// Principals resolves a subject's kind and owner for Agent self-service.
+	Principals identity.PrincipalReader `json:"principals"`
 }
 type Service struct{ d Deps }
 
@@ -25,8 +27,8 @@ func init() {
 	pluginkit.Register("access/default", func(_ struct{}, d Deps) (*Service, error) { return New(d) })
 }
 func New(d Deps) (*Service, error) {
-	if d.Store == nil || d.Tasks == nil || d.Projects == nil {
-		return nil, errors.New("membership, tasks and projects required")
+	if d.Store == nil || d.Tasks == nil || d.Projects == nil || d.Principals == nil {
+		return nil, errors.New("membership, tasks, projects and principals required")
 	}
 	return &Service{d}, nil
 }
@@ -61,7 +63,15 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		if resource == p.ID || (m.Role == "admin" && p.Kind == "human") {
 			return nil
 		}
+		return s.ownsAgent(ctx, p, m.Role == "admin", resource)
+	case "agent.create":
+		// Agents are created under the caller's own name; only a person does it.
+		if p.Kind == "human" && (resource == p.ID || m.Role == "admin") {
+			return nil
+		}
 		return az.ErrForbidden
+	case "agent.issue", "agent.revoke", "agent.activate", "agent.rename":
+		return s.ownsAgent(ctx, p, m.Role == "admin", resource)
 	case "tasks.list":
 		// Any active member may list; each task is still filtered by task.read.
 		if resource == p.Tenant {
@@ -247,4 +257,24 @@ func (s *Service) agentHandles(ctx context.Context, p identity.Principal, t task
 		}
 	}
 	return false, nil
+}
+
+// ownsAgent allows a person to manage an Agent they own, or an administrator
+// any Agent of the tenant. An unknown or non-Agent target is forbidden, so the
+// answer does not reveal whether a subject exists.
+func (s *Service) ownsAgent(ctx context.Context, p identity.Principal, admin bool, subject string) error {
+	if p.Kind != "human" {
+		return az.ErrForbidden
+	}
+	target, err := s.d.Principals.Resolve(ctx, p.Tenant, subject)
+	if errors.Is(err, fault.ErrNotFound) {
+		return az.ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	if target.Kind == "agent" && (admin || target.OwnerID == p.ID) {
+		return nil
+	}
+	return az.ErrForbidden
 }

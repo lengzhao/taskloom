@@ -459,3 +459,39 @@ func TestNotifyProjectChatAndTaskTopic(t *testing.T) {
 		t.Fatalf("DirtyTopics = %v, %v", ids, err)
 	}
 }
+
+func TestListOwnedAgentsIncludesInactive(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "t.db"))
+	if err := s.Do(ctx, func(tx context.Context) error {
+		for _, p := range []identity.Principal{
+			{Tenant: "t", ID: "zs", Kind: "human"},
+			{Tenant: "t", ID: "ls", Kind: "human"},
+			{Tenant: "t", ID: "b2", Kind: "agent", OwnerID: "zs", Name: "二号"},
+			{Tenant: "t", ID: "b1", Kind: "agent", OwnerID: "zs"},
+			{Tenant: "t", ID: "b3", Kind: "agent", OwnerID: "ls"},
+			{Tenant: "u", ID: "far", Kind: "agent", OwnerID: "zs"},
+		} {
+			if err := s.CreatePrincipal(tx, p); err != nil {
+				return err
+			}
+			if err := s.SetMember(tx, az.Member{Tenant: p.Tenant, Subject: p.ID, Role: "member", Active: p.ID != "b2"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListOwnedAgents(ctx, "t", "zs")
+	want := []az.DirectoryMember{
+		{Subject: "b1", Kind: "agent", OwnerID: "zs", Role: "member", Active: true},
+		{Subject: "b2", Name: "二号", Kind: "agent", OwnerID: "zs", Role: "member", Active: false},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("owned agents = %+v, %v", got, err)
+	}
+	if got, err = s.ListOwnedAgents(ctx, "t", ""); err != nil || len(got) != 0 {
+		t.Fatalf("owned by nobody = %+v, %v", got, err)
+	}
+}

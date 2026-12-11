@@ -57,7 +57,7 @@
 
 ## 我的 Agent
 
-有效人类成员管理自己名下的 Agent；人类管理员对本租户任一 Agent 同样可用。Agent 调用一律 403（Agent 只能经 `/account/profile` 改自己的昵称）；对别人的 Agent 或人类 Subject 返回 403，不泄露其是否存在。所有写请求都要 `Idempotency-Key`，同一个键重放返回同一结果；每次都经 `command.Run` 写审计，状态变化写 `access.changed`。
+有效人类成员管理自己名下的 Agent；人类管理员对本租户任一 Agent 同样可用，但 `GET /agents` 只列调用者自己名下的、`POST /agents` 只在调用者名下新建，管理员处理他人的 Agent 走 `/admin`。Agent 调用一律 403（Agent 只能经 `/account/profile` 改自己的昵称）；对别人的 Agent 或人类 Subject（含 `/rename` 指向本人）返回 403，不泄露其是否存在。所有写请求都要 `Idempotency-Key`，同一个键重放返回同一结果；每次都经 `command.Run` 写审计，状态变化写 `access.changed`。
 
 | 路径 | 说明 |
 | --- | --- |

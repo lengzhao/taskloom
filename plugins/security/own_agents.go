@@ -144,6 +144,28 @@ func (s *Service) RevokeOwnAgent(ctx context.Context, token, key, subject string
 	return err
 }
 
+// RenameOwnAgent renames an Agent the caller manages. Unlike Rename, a person
+// is never a valid target.
+func (s *Service) RenameOwnAgent(ctx context.Context, token, key, subject, name string) error {
+	name, ok := domain.ValidName(name)
+	if !ok {
+		return fault.Input(fault.CodeInvalid, "Name")
+	}
+	input := struct{ Subject, Name string }{subject, name}
+	req := capcommand.Request{Token: token, Key: key, Operation: "agent.rename", Resource: subject}
+	_, err := command.Run(ctx, s.d.Commands, req, input, func(tx context.Context, actor identity.Principal) ([]byte, error) {
+		p, err := s.ownAgent(tx, actor, subject)
+		if err != nil {
+			return nil, err
+		}
+		if err = s.d.Principals.RenamePrincipal(tx, p.Tenant, p.ID, name); err != nil {
+			return nil, err
+		}
+		return nil, s.d.Events.AppendEvent(tx, record.Event{Tenant: p.Tenant, Resource: p.ID, Kind: record.EventAccessChanged})
+	})
+	return err
+}
+
 // SetOwnAgentActive deactivates or re-enables an Agent the caller manages.
 // An Agent is always an ordinary member.
 func (s *Service) SetOwnAgentActive(ctx context.Context, token, key, subject string, active bool) error {

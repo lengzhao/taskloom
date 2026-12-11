@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	az "github.com/lengzhao/taskloom/cap/authorization"
-	"github.com/lengzhao/taskloom/cap/security"
 	"github.com/lengzhao/taskloom/runtime/httpx"
 )
 
@@ -61,14 +59,7 @@ func (m *Module) agents(w http.ResponseWriter, r *http.Request, token string) (a
 		if !httpx.Decode(w, r, &in) {
 			return nil, errDecoded
 		}
-		p, e := m.d.Identity.Authenticate(ctx, token)
-		if e != nil {
-			return nil, e
-		}
-		if p.Kind != "human" {
-			return nil, az.ErrForbidden // an Agent renames itself through /account/profile only
-		}
-		e = m.d.Security.Rename(ctx, token, key, security.RenameInput{Tenant: p.Tenant, Subject: id, Name: in.Name})
+		e := m.d.Security.RenameOwnAgent(ctx, token, key, id, in.Name)
 		return map[string]bool{"ok": e == nil}, e
 	}
 }

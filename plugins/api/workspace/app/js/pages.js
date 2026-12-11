@@ -70,7 +70,11 @@ let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map();
 const myAgents = () => (people || []).filter(m => m.Kind === 'agent' && m.OwnerID === viewer.Subject);
 function syncAgentNav() { const n = $('nav-agents'); if (n) n.hidden = !viewer || viewer.Kind !== 'human' }
 async function loadOwnAgents() { ownAgents = await api('/agents') }
-async function refreshOwnAgents() { await loadOwnAgents(); people = null; await directory(); activeList.paint() }
+async function refreshOwnAgents() {
+  const page = activeList; // the agents page that triggered this; the user may leave while we await
+  await loadOwnAgents(); people = null; await directory();
+  if (page && activeList === page && page.root.isConnected) page.paint();
+}
 const AGENT_RECENT = 10;
 let agentShowAll = new Set();
 function renderAgents(root) {

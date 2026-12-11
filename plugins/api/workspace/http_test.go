@@ -653,6 +653,26 @@ func TestOwnAgentRoutes(t *testing.T) {
 	must(request(alice.Secret, "POST", "/agents/"+id+"/credentials/revoke", "a-revoke", map[string]any{}), 200)
 	must(request(issued.Secret, "GET", "/me", "", nil), 401)
 
+	// Rename is Agent-only: a person is refused, admin included.
+	must(request(alice.Secret, "POST", "/agents/alice/rename", "a-rename-self", map[string]any{"Name": "me"}), 403)
+	must(request(admin.Secret, "POST", "/agents/bob/rename", "admin-rename-human", map[string]any{"Name": "me"}), 403)
+	must(request(admin.Secret, "POST", "/agents/"+id+"/rename", "admin-rename-agent", map[string]any{"Name": "by admin"}), 200)
+
+	// Free-form Agent IDs that contain another route's keyword still reach /agents.
+	for _, bot := range []string{"projects-bot", "tags-bot"} {
+		must(request(admin.Secret, "POST", "/admin/identities", "mk-"+bot, map[string]any{"Subject": bot, "Kind": "agent", "OwnerID": "alice"}), 200)
+		base := "/agents/" + bot
+		must(request(alice.Secret, "POST", base+"/rename", bot+"-rn", map[string]any{"Name": "named"}), 200)
+		must(request(alice.Secret, "POST", base+"/active", bot+"-off", map[string]any{"Active": false}), 200)
+		must(request(alice.Secret, "POST", base+"/active", bot+"-on", map[string]any{"Active": true}), 200)
+		must(request(alice.Secret, "POST", base+"/credentials", bot+"-is", map[string]any{"ExpiresAt": expires}), 200)
+		must(request(alice.Secret, "POST", base+"/credentials/revoke", bot+"-rv", map[string]any{}), 200)
+		must(request(bob.Secret, "POST", base+"/rename", bot+"-b", map[string]any{"Name": "x"}), 403)
+	}
+	// Deactivate the fixtures so they do not count toward the limit below.
+	must(request(alice.Secret, "POST", "/agents/projects-bot/active", "pb-off", map[string]any{"Active": false}), 200)
+	must(request(alice.Secret, "POST", "/agents/tags-bot/active", "tb-off", map[string]any{"Active": false}), 200)
+
 	// Limit: ten active Agents per owner; disabling one frees a slot.
 	ids := []string{id}
 	for i := 1; i < 10; i++ {

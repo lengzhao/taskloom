@@ -70,7 +70,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
-	case "agent.issue", "agent.revoke", "agent.activate":
+	case "agent.issue", "agent.revoke", "agent.activate", "agent.rename":
 		return s.ownsAgent(ctx, p, m.Role == "admin", resource)
 	case "tasks.list":
 		// Any active member may list; each task is still filtered by task.read.

@@ -33,6 +33,9 @@ type Administration interface {
 	RevokeOwnAgent(ctx context.Context, credential, idempotencyKey, subject string) error
 	// SetOwnAgentActive deactivates or re-enables an Agent the caller manages.
 	SetOwnAgentActive(ctx context.Context, credential, idempotencyKey, subject string, active bool) error
+	// RenameOwnAgent sets the display name of an Agent the caller manages;
+	// a person is never a valid target.
+	RenameOwnAgent(ctx context.Context, credential, idempotencyKey, subject, name string) error
 }
 
 // ExternalLogin admits a person an external provider has just verified. Only

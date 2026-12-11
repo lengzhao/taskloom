@@ -89,6 +89,13 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	switch {
+	// First: Agent IDs are free-form, so "/agents/projects-bot/rename" must not
+	// match the "/projects" or "/credentials" cases below.
+	case strings.HasSuffix(path, "/agents"), strings.Contains(path, "/agents/"):
+		result, err = m.agents(w, r, token)
+		if err == errDecoded {
+			return
+		}
 	case strings.HasSuffix(path, "/space"):
 		if r.Method == "GET" {
 			result, err = m.d.Catalog.Space(ctx, token)
@@ -143,12 +150,6 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 		result, err = m.d.Queries.Viewer(ctx, token)
 	case strings.HasSuffix(path, "/members") && r.Method == "GET":
 		result, err = m.d.Queries.Members(ctx, token)
-	// Before administration: "/agents/{id}/credentials" must not match its "/credentials" suffix.
-	case strings.HasSuffix(path, "/agents"), strings.Contains(path, "/agents/"):
-		result, err = m.agents(w, r, token)
-		if err == errDecoded {
-			return
-		}
 	case strings.HasSuffix(path, "/password"), strings.HasSuffix(path, "/identities"), strings.HasSuffix(path, "/account/profile"), strings.HasSuffix(path, "/identities/rename"), strings.HasSuffix(path, "/credentials"), strings.HasSuffix(path, "/credentials/revoke"):
 		result, err = m.administration(w, r, token)
 		if err == errDecoded {

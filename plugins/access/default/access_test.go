@@ -390,7 +390,7 @@ func TestAgentOwnerSelfService(t *testing.T) {
 		tc{"agent renames self", member, agent, "identity.rename", "agent-own", true},
 		tc{"agent issues self", member, agent, "agent.issue", "agent-own", false},
 	)
-	for _, op := range []string{"agent.issue", "agent.revoke", "agent.activate", "identity.rename"} {
+	for _, op := range []string{"agent.issue", "agent.revoke", "agent.activate", "agent.rename", "identity.rename"} {
 		cases = append(cases,
 			tc{"owner " + op, member, human("zs"), op, "agent-own", true},
 			tc{"other's agent " + op, member, human("zs"), op, "agent-other", false},
@@ -399,7 +399,7 @@ func TestAgentOwnerSelfService(t *testing.T) {
 			tc{"inactive owner " + op, inactive{}, human("zs"), op, "agent-own", false},
 		)
 	}
-	for _, op := range []string{"agent.issue", "agent.revoke", "agent.activate"} {
+	for _, op := range []string{"agent.issue", "agent.revoke", "agent.activate", "agent.rename"} {
 		cases = append(cases, tc{"admin " + op, admin, human("boss"), op, "agent-other", true})
 	}
 	cases = append(cases, tc{"inactive create", inactive{}, human("zs"), "agent.create", "zs", false})

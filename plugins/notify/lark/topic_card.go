@@ -129,12 +129,33 @@ func replyLine(c commit.Commit, author string) (line string, truncated bool) {
 
 // replyText renders a timeline commit as a post message. The body is always a
 // plain "text" node, so links and <at> in it stay literal. A body over
-// maxReplyRunes is cut and followed by a link to the full text.
-func replyText(c commit.Commit, author string, link string) (msgType string, content []byte) {
+// maxReplyRunes is cut and followed by a link to the full text. Attachments
+// follow on their own lines: the file names (files, in the commit's order) as
+// text, each http(s) link as a link titled by its title or URL.
+func replyText(c commit.Commit, author, link string, files []string) (msgType string, content []byte) {
 	line, truncated := replyLine(c, author)
 	para := []obj{{"tag": "text", "text": line}}
 	if truncated {
 		para = append(para, obj{"tag": "a", "text": "查看全文", "href": link})
+	}
+	if len(files) > 0 {
+		para = append(para, obj{"tag": "text", "text": "\n附件：" + strings.Join(files, "、")})
+	}
+	for i, l := range c.Links {
+		if i == 0 {
+			para = append(para, obj{"tag": "text", "text": "\n链接："})
+		} else {
+			para = append(para, obj{"tag": "text", "text": "、"})
+		}
+		title := l.Title
+		if title == "" {
+			title = l.URL
+		}
+		if strings.HasPrefix(l.URL, "https://") || strings.HasPrefix(l.URL, "http://") {
+			para = append(para, obj{"tag": "a", "text": title, "href": l.URL})
+		} else {
+			para = append(para, obj{"tag": "text", "text": title})
+		}
 	}
 	b, _ := json.Marshal(obj{"zh_cn": obj{"content": []any{para}}})
 	return "post", b

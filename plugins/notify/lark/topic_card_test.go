@@ -80,7 +80,7 @@ func TestTopicRootTitleAndMention(t *testing.T) {
 
 func replyParas(t *testing.T, c commit.Commit, link string) (string, []map[string]any) {
 	t.Helper()
-	mt, b := replyText(c, "bot", link)
+	mt, b := replyText(c, "bot", link, nil)
 	var m struct {
 		ZhCN struct{ Content [][]map[string]any } `json:"zh_cn"`
 	}
@@ -125,5 +125,32 @@ func TestReplyBodyIsPlainText(t *testing.T) {
 	_, p := replyParas(t, commit.Commit{Kind: "comment", Body: body}, "http://l")
 	if len(p) != 1 || p[0]["tag"] != "text" || !strings.HasSuffix(p[0]["text"].(string), body) {
 		t.Fatalf("%v", p)
+	}
+}
+
+// Attachments follow the line: file names as text, each link as a link
+// (titled when the author gave a title); the body is still cut at
+// maxReplyRunes.
+func TestReplyListsFilesAndLinks(t *testing.T) {
+	c := commit.Commit{Kind: "result", Body: strings.Repeat("字", maxReplyRunes+1), Files: []string{"f1", "f2"},
+		Links: []commit.Link{{URL: "https://a.example/x", Title: "设计稿"}, {URL: "https://b.example/y"}}}
+	_, b := replyText(c, "bot", "http://l", []string{"a.pdf", "b.png"})
+	var m struct {
+		ZhCN struct{ Content [][]map[string]any } `json:"zh_cn"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil || len(m.ZhCN.Content) != 1 {
+		t.Fatalf("bad content %s: %v", b, err)
+	}
+	p := m.ZhCN.Content[0]
+	if len(p) != 7 || p[1]["text"] != "查看全文" ||
+		p[2]["tag"] != "text" || p[2]["text"] != "\n附件：a.pdf、b.png" ||
+		p[3]["tag"] != "text" || p[3]["text"] != "\n链接：" ||
+		p[4]["tag"] != "a" || p[4]["text"] != "设计稿" || p[4]["href"] != "https://a.example/x" ||
+		p[5]["text"] != "、" ||
+		p[6]["tag"] != "a" || p[6]["text"] != "https://b.example/y" || p[6]["href"] != "https://b.example/y" {
+		t.Fatalf("%v", p)
+	}
+	if n := len([]rune(p[0]["text"].(string))); n != len([]rune("bot（提交结果）："))+maxReplyRunes {
+		t.Fatalf("len %d", n)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/execution"
+	"github.com/lengzhao/taskloom/cap/file"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
@@ -28,12 +29,13 @@ const (
 	wsBackoff  = time.Second
 )
 
-// Deps are the capabilities the notifier reads and acts through. Eleven
+// Deps are the capabilities the notifier reads and acts through. Twelve
 // fields: following events, reading as a person (vouch + queries), finding
 // Feishu members and their Agents, the task owner to start from, the dedup
 // store, the three commands a card button may run (used by the callback
-// route), and, for topics only, the project catalog and commit timeline.
-// Projects and Commits are read-only facts; they are not a second notifier:
+// route), and, for topics only, the project catalog, commit timeline and the
+// names of the files its commits attach.
+// Projects, Commits and Files are read-only facts; they are not a second notifier:
 // the group, topic and action cards share one cursor, one client and one
 // callback (design doc section 9), so they stay in this plugin's Deps.
 type Deps struct {
@@ -48,6 +50,13 @@ type Deps struct {
 	Questions  question.Commands     `json:"questions"`
 	Projects   catalog.ProjectReader `json:"projects"`
 	Commits    commit.Reader         `json:"commits"`
+	Files      TaskFiles             `json:"files"`
+}
+
+// TaskFiles lists a task's files, for the names of a mirrored commit's
+// attachments (topics only).
+type TaskFiles interface {
+	ListFiles(ctx context.Context, tenant, taskID, viewer string) ([]file.File, error)
 }
 
 // Directory finds the Feishu members and, for the card's buttons, each
@@ -104,8 +113,8 @@ func New(c Config, d Deps) (*Notifier, error) {
 		d.Store == nil || d.Executions == nil || d.Reviews == nil || d.Questions == nil {
 		return nil, errors.New("notify/lark: events, vouch, members, tasks, queries, store, executions, reviews and questions are required")
 	}
-	if c.Topics && (d.Projects == nil || d.Commits == nil) {
-		return nil, errors.New("notify/lark: projects and commits are required when topics is on")
+	if c.Topics && (d.Projects == nil || d.Commits == nil || d.Files == nil) {
+		return nil, errors.New("notify/lark: projects, commits and files are required when topics is on")
 	}
 	n := &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{}),
 		sleep: sleepCtx, now: time.Now}

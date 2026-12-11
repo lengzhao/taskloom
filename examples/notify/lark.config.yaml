@@ -55,6 +55,7 @@ notify-lark:
     questions: question-commands
     projects: sql
     commits: sql
+    files: sql
 
 server:
   deps:

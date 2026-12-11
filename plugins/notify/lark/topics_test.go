@@ -19,6 +19,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/file"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
@@ -133,6 +134,7 @@ type world struct {
 	projects map[string]catalog.Project
 	// questions are each task's open questions, asked by the owner.
 	questions map[string][]taskview.OpenQuestion
+	files     map[string]string // file ID -> name
 	seq       int64
 }
 
@@ -246,6 +248,18 @@ func (s worldCommits) Last(_ context.Context, _, taskID string) (commit.Commit, 
 
 // namedMembers lists the active members with names; a subject in inactive
 // is left out (deactivated), and extra adds more active subjects.
+// worldFiles names every file ID of the world's files; any other ID is
+// unknown.
+type worldFiles struct{ w *world }
+
+func (s worldFiles) ListFiles(_ context.Context, _, taskID, _ string) ([]file.File, error) {
+	var out []file.File
+	for id, name := range s.w.files {
+		out = append(out, file.File{TaskID: taskID, ID: id, Name: name})
+	}
+	return out, nil
+}
+
 type namedMembers struct {
 	stubMembers
 	inactive map[string]bool
@@ -289,7 +303,7 @@ func (e *topicEnv) notifier(t *testing.T, topics bool, ev stubEvents) *Notifier 
 		APIBase: e.f.srv.URL, AppURL: "http://127.0.0.1:8080/", Topics: topics},
 		Deps{Events: ev, Vouch: stubVouch{}, Members: namedMembers{inactive: e.inactive}, Tasks: worldTasks{e.w},
 			Queries: worldQueries{w: e.w}, Store: e.st, Executions: nopExec{}, Reviews: nopReview{}, Questions: nopQuestion{},
-			Projects: worldProjects{e.w}, Commits: worldCommits{w: e.w}})
+			Projects: worldProjects{e.w}, Commits: worldCommits{w: e.w}, Files: worldFiles{e.w}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -944,4 +958,23 @@ func TestTopicGroupDropsDeactivatedMember(t *testing.T) {
 	if c := e.st.chats["p2"]; len(c.Members) != 0 {
 		t.Fatalf("p2 chat %+v", c)
 	}
+}
+
+// A mirrored commit lists its files by name and its links.
+func TestTopicReplyListsAttachments(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.files = map[string]string{"f1": "设计.pdf"}
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	e.w.addCommit("t1", "result", "done")
+	cs := e.w.commits["t1"]
+	cs[len(cs)-1].Files = []string{"f1", "f9"}
+	cs[len(cs)-1].Links = []commit.Link{{URL: "https://x.example/doc", Title: "文档"}}
+	mustTopic(t, n, "t1")
+	lines := e.f.replyLines()
+	if len(lines) != 1 {
+		t.Fatalf("replies %v", lines)
+	}
+	mustContain(t, "reply", lines[0], "附件：设计.pdf、f9", "链接：", "文档", "https://x.example/doc")
 }

@@ -1,6 +1,7 @@
 package lark
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -378,6 +379,7 @@ func (n *Notifier) parentLine(ctx context.Context, child taskview.View, status s
 func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.TaskTopic, error) {
 	link := n.link(tp.TaskID)
 	retry := true
+	var fileNames map[string]string // read when the first commit with files comes
 	for {
 		cs, err := n.d.Commits.List(ctx, n.c.Tenant, tp.TaskID, tp.Mirrored, commitBatch)
 		if err != nil {
@@ -394,8 +396,17 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.Task
 					tp.Skipped = 0
 				}
 			}
+			if sent && cerr == nil && len(c.Files) > 0 && fileNames == nil {
+				if fileNames, err = n.fileNames(ctx, tp.TaskID); err != nil {
+					return tp, err
+				}
+			}
 			if sent && cerr == nil {
-				msgType, content := replyText(c, n.name(c.Author), link)
+				var files []string
+				for _, id := range c.Files {
+					files = append(files, cmp.Or(fileNames[id], id))
+				}
+				msgType, content := replyText(c, n.name(c.Author), link, files)
 				sent, cerr = n.reply(ctx, tp, msgType, content, retry)
 			}
 			if !sent {
@@ -414,6 +425,20 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.Task
 			return tp, nil
 		}
 	}
+}
+
+// fileNames maps the task's file IDs to their names. The empty viewer sees
+// the files some commit references, which are all a commit can list.
+func (n *Notifier) fileNames(ctx context.Context, taskID string) (map[string]string, error) {
+	fs, err := n.d.Files.ListFiles(ctx, n.c.Tenant, taskID, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(fs))
+	for _, f := range fs {
+		out[f.ID] = f.Name
+	}
+	return out, nil
 }
 
 // reply sends one reply into the topic. With retry, a refused or failed

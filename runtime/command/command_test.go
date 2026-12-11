@@ -37,7 +37,7 @@ func fixture(t *testing.T) (*store.Store, *command.Runner, *security.Service, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s})
+	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Principals: s})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestOutboxFailureRollsBackFactsAndReceipt(t *testing.T) {
 	ctx := context.Background()
 
 	auth, _ := local.New(local.Deps{Store: s})
-	az, _ := access.New(access.Deps{Store: s, Tasks: s, Projects: s})
+	az, _ := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Principals: s})
 	runner, _ := command.New(command.Deps{Transactions: s, Requests: s, Identity: auth, Authorization: az, Audit: s})
 	events := failingEvents{s}
 	before, err := s.ReadEvents(ctx, "t", 0, 100)
@@ -394,7 +394,7 @@ func (viaIdentity) Authenticate(context.Context, string) (identity.Principal, er
 
 func TestAuditRecordsVia(t *testing.T) {
 	s, _, _, _ := fixture(t)
-	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s})
+	az, err := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Principals: s})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -298,6 +298,7 @@ access:
     store: sql
     tasks: sql
     projects: sql
+    principals: sql
 probe:
   use: test/security-probe
   deps:

@@ -44,7 +44,7 @@ func newEnv(t testing.TB) env {
 	if e != nil {
 		t.Fatal(e)
 	}
-	az, e := access.New(access.Deps{Store: s, Tasks: s, Projects: s})
+	az, e := access.New(access.Deps{Store: s, Tasks: s, Projects: s, Principals: s})
 	if e != nil {
 		t.Fatal(e)
 	}

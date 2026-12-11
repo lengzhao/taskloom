@@ -17,7 +17,7 @@
 
 - `POST /v1/account/credential` `{ExpiresAt}` → Issued：给自己签发，替换旧的。
 - `POST /v1/account/credential/revoke` `{}` → `{ok:true}`：作废自己的签发凭证（不动登录会话）。
-- 授权操作 `credential.self`，resource = 调用者本人；只允许有效人类成员（Agent 调用 403）。
+- 授权操作 `credential.self.issue` / `credential.self.revoke`，resource = 调用者本人；只允许有效人类成员（Agent 调用 403）。
 
 ## 工作台与文档
 

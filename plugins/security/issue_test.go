@@ -29,7 +29,7 @@ func TestIssueReplacesPrevious(t *testing.T) {
 	if usable(v, a.Secret) || !usable(v, b.Secret) {
 		t.Fatal("agent: old credential must fail, new must work")
 	}
-	// A replay of the first request must not revoke the newer credential.
+	// A replay of the second request ("a2") must not revoke the newer credential.
 	if again := issue("a2", agent); again.Secret != "" || !usable(v, b.Secret) {
 		t.Fatal("replay revoked or redisclosed")
 	}

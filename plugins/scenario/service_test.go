@@ -355,6 +355,11 @@ func TestSameRoundRetryFencesOldExecutionAndReopenAdoptsBasis(t *testing.T) {
 	if s.Position.RoundID != oldRound || s.Execution.ID == old.ID {
 		t.Fatal("retry switched round or reused generation")
 	}
+	var coded *fault.Error
+	// The same Agent's new credential still cannot deliver the superseded execution.
+	if _, e = f.results.Submit(f.ctx, other.Secret, "old-exec-new-cred", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "late old"}); !errors.As(e, &coded) || coded.Code != fault.CodeNotYourExecution {
+		t.Fatal("new credential delivered the old execution", e)
+	}
 	if _, e = f.results.Submit(f.ctx, f.agent, "old-result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "late old"}); !errors.Is(e, identity.ErrUnauthenticated) {
 		t.Fatal("old execution wrote", e)
 	}

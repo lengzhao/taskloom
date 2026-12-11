@@ -54,7 +54,7 @@
 | POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭据（Subject、ExpiresAt，最长 360 天），替换该成员原有的签发凭据（规则见[身份、凭据与审计](architecture.md#身份凭据与审计)）；明文只在首次响应中返回，重放只返回编号 |
 | POST /admin/credentials/revoke | 管理员：按 CredentialID 撤销 |
 | POST /account/credential | 人类本人签发自己的个人凭证（ExpiresAt，规则同 `POST /admin/credentials`），替换原有的，登录会话不受影响；返回 `{ID, Secret, ExpiresAt}`，重放 `Secret` 为空。只对人类开放，主体固定为调用者，Agent 调用 403 |
-| POST /account/credential/revoke | 人类本人作废自己的个人凭证（无请求体）；返回 `{ok:true}`，登录会话不受影响 |
+| POST /account/credential/revoke | 人类本人作废自己的个人凭证（请求体为 `{}`，空体按格式错误拒绝）；返回 `{ok:true}`，登录会话不受影响 |
 | GET /admin/audit?limit=N | 管理员：本租户最近审计记录（默认 100，最多 500） |
 
 ## 我的 Agent
@@ -66,7 +66,7 @@
 | GET /agents | 调用者名下全部 Agent（含已停用）`[{Subject, Name, Kind, OwnerID, Role, Active}]`；只对人类开放 |
 | POST /agents | 新建（Name）；返回 `{Subject}`，Subject 由服务端生成（`agent-` 加 12 位小写十六进制），客户端不传 ID 与所属人；所属人固定为调用者。有效 Agent 已满 10 个返回 409 `agent_limit`，停用的不计；同一键重放不重复建、不重复计数 |
 | POST /agents/{id}/credentials | 签发凭据（ExpiresAt，规则与 [`POST /admin/credentials`](#会话身份与管理)相同，最长 360 天）；返回 `{ID, Secret, ExpiresAt}`，明文只在首次响应出现，重放 `Secret` 为空。签发替换该 Agent 原有的凭据，旧执行端下次请求即被拒绝 |
-| POST /agents/{id}/credentials/revoke | 作废该 Agent 的凭据（无请求体） |
+| POST /agents/{id}/credentials/revoke | 作废该 Agent 的凭据（请求体为 `{}`，空体按格式错误拒绝） |
 | POST /agents/{id}/active | 停用或启用（Active）；重新启用时同样受 10 个有效 Agent 的上限，超限 409 `agent_limit` |
 | POST /agents/{id}/rename | 改昵称（Name，规则同[昵称](#会话身份与管理)） |
 

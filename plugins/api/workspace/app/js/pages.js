@@ -130,14 +130,17 @@ function ownCredentialPanel() {
   const slot = h('div', null);
   if (selfView) slot.append(selfView);
   const actions = h('div', 'actions', field('有效期', days), button('签发新凭证', async () => {
+    if (!await confirmDialog('签发新凭证会立即作废你原有的个人凭证（登录不受影响）。继续？')) return;
+    const page = activeList; // the setup page this request belongs to; a repaint may detach slot
     // The same days, retried, reuses one ExpiresAt, so the request keeps its idempotency key.
     const input = pendingSelfIssue && pendingSelfIssue.days === days.value ? pendingSelfIssue.input : { ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
     pendingSelfIssue = { days: days.value, input };
     const issued = await api('/account/credential', 'POST', input);
     pendingSelfIssue = null;
-    if (!slot.isConnected) return; // the visit ended while the request ran: keep no secret
+    const here = !!page && activeList === page && page.root.isConnected;
+    if (!slot.isConnected && !here) return; // the visit ended while the request ran: keep no secret
     selfView = issuedCredentialView(issued, { Subject: viewer.Subject, ...input }, null);
-    slot.replaceChildren(selfView);
+    if (slot.isConnected) slot.replaceChildren(selfView); else page.paint(); // repainted meanwhile: show it in the new panel
   }, 'primary'), button('作废我的凭证', async () => {
     if (!await confirmDialog('作废后，使用它的脚本或客户端会在下次请求时被拒绝。登录不受影响。')) return;
     await api('/account/credential/revoke', 'POST', {});
@@ -159,8 +162,9 @@ function renderAgentSetup(root) {
   if (!ownAgents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent，可以新建一个，签发凭据后粘贴到执行端（AgentDock/AgentKit）。'))); return }
   for (const a of ownAgents) root.append(h('div', 'panel', el('h3', '🤖 ' + (a.Name || a.Subject) + (a.Active ? '' : ' · 已停用')), agentControls(a)));
 }
-// agentControls: the owner's actions on one Agent. Revoking and deactivating
-// make the execution side fail on its next request, so both ask first.
+// agentControls: the owner's actions on one Agent. Issuing a new credential,
+// revoking and deactivating make the old execution side fail on its next
+// request, so all three ask first.
 function agentControls(a) {
   const box = h('div', 'actions'); box.style.marginTop = '0';
   const subject = a.Subject, path = '/agents/' + encodeURIComponent(subject);
@@ -171,16 +175,19 @@ function agentControls(a) {
     const slot = h('div', null);
     if (issuedViews.has(subject)) slot.append(issuedViews.get(subject));
     box.append(field('有效期', days), button('签发新凭证', async () => {
+      if (!await confirmDialog('签发新凭证会立即作废「' + (a.Name || subject) + '」原有的凭证，正在运行的执行端下次请求即被拒绝。继续？')) return;
+      const page = activeList; // the setup page this request belongs to; a repaint may detach slot
       // The same Agent and days, retried, reuses one ExpiresAt, so the request keeps its idempotency key.
       const pending = pendingAgentIssue.get(subject);
       const input = pending && pending.days === days.value ? pending.input : { ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
       pendingAgentIssue.set(subject, { days: days.value, input });
       const issued = await api(path + '/credentials', 'POST', input);
       pendingAgentIssue.delete(subject);
-      if (!slot.isConnected) return; // the visit ended while the request ran: keep no secret
+      const here = !!page && activeList === page && page.root.isConnected;
+      if (!slot.isConnected && !here) return; // the visit ended while the request ran: keep no secret
       const view = issuedCredentialView(issued, { Subject: subject, ...input }, null);
       issuedViews.set(subject, view);
-      slot.replaceChildren(view);
+      if (slot.isConnected) slot.replaceChildren(view); else page.paint(); // repainted meanwhile: show it in the new card
     }, 'primary'));
     box.append(button('作废凭证', async () => {
       if (!await confirmDialog('作废「' + (a.Name || subject) + '」的凭证？执行端会在下次请求时被拒绝。')) return;

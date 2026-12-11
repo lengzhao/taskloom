@@ -25,7 +25,7 @@ func (s *Service) IssueOwnCredential(ctx context.Context, token, key, subject st
 	}{subject, expiresAt}
 	var issued capsecurity.Issued
 	created := false
-	req := capcommand.Request{Token: token, Key: key, Operation: "credential.self", Resource: subject}
+	req := capcommand.Request{Token: token, Key: key, Operation: "credential.self.issue", Resource: subject}
 	result, err := command.Run(ctx, s.d.Commands, req, input, func(tx context.Context, actor identity.Principal) ([]byte, error) {
 		if subject != actor.ID || actor.Kind != "human" {
 			return nil, authorization.ErrForbidden
@@ -57,7 +57,7 @@ func (s *Service) IssueOwnCredential(ctx context.Context, token, key, subject st
 // RevokeOwnCredential revokes the caller's issued credential. Login sessions
 // stay valid.
 func (s *Service) RevokeOwnCredential(ctx context.Context, token, key, subject string) error {
-	req := capcommand.Request{Token: token, Key: key, Operation: "credential.self", Resource: subject}
+	req := capcommand.Request{Token: token, Key: key, Operation: "credential.self.revoke", Resource: subject}
 	_, err := command.Run(ctx, s.d.Commands, req, subject, func(tx context.Context, actor identity.Principal) ([]byte, error) {
 		if subject != actor.ID || actor.Kind != "human" {
 			return nil, authorization.ErrForbidden

@@ -15,7 +15,7 @@
 - 签发凭证 = `credentialRecord.Session == false`；登录会话（`Session == true`）永不被签发路径作废。
 - 签发路径全部替换：`Service.Issue`、`Service.IssueOwnAgent`、`Service.EnrollAgent`、新 `Service.IssueOwnCredential`。作废与保存在同一事务。
 - 幂等重放（同 Idempotency-Key）不得再次作废，也不得返回明文（`command.Run` 的回执路径不执行 apply，保持即可）。
-- 新授权操作 `credential.self`：resource 必须等于调用者 ID，且调用者是有效人类成员；否则 `ErrForbidden`。
+- 新授权操作 `credential.self.issue` / `credential.self.revoke`：resource 必须等于调用者 ID，且调用者是有效人类成员；否则 `ErrForbidden`。
 - 新路由：`POST /account/credential`（op `credential.self.issue`）、`POST /account/credential/revoke`（op `credential.self.revoke`）。
 - 有效期规则不变（`credential()` 校验）。
 - 提交信息结尾：`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
@@ -55,7 +55,7 @@
 ### Task 2: 个人自助凭证
 
 **Files:**
-- Modify: `plugins/access/default/access.go`（`credential.self`）、test
+- Modify: `plugins/access/default/access.go`（`credential.self.issue`/`.revoke`）、test
 - Modify: `cap/security/security.go`（`Administration` 加 2 方法）
 - Create: `plugins/security/own_credential.go`；Test: `plugins/security/own_credential_test.go`
 - Modify: `plugins/api/workspace/http.go`（Routes + serve 分支，放在 `/credentials` 后缀分支之前）、`plugins/api/workspace/administration.go` 或新文件；Test: `plugins/api/workspace/http_test.go`
@@ -63,11 +63,11 @@
 **Interfaces:**
 - Consumes: Task 1 `RevokeSubjectIssued`。
 - Produces（`security.Administration`）：
-  - `IssueOwnCredential(ctx, credential, key string, expiresAt time.Time) (Issued, error)` —— Operation `credential.self`，Resource = 认证主体 ID（命令内取 actor；Request.Resource 由调用方传入本人 subject——与 `CreateOwnAgent` 同样做法：签名加 `subject string` 参数，事务内 `subject != actor.ID` → ErrForbidden）。最终签名：`IssueOwnCredential(ctx, credential, key, subject string, expiresAt time.Time)`。
+  - `IssueOwnCredential(ctx, credential, key string, expiresAt time.Time) (Issued, error)` —— Operation `credential.self.issue`（作废为 `.revoke`），Resource = 认证主体 ID（命令内取 actor；Request.Resource 由调用方传入本人 subject——与 `CreateOwnAgent` 同样做法：签名加 `subject string` 参数，事务内 `subject != actor.ID` → ErrForbidden）。最终签名：`IssueOwnCredential(ctx, credential, key, subject string, expiresAt time.Time)`。
   - `RevokeOwnCredential(ctx, credential, key, subject string) error` —— 只作废签发凭证（`RevokeSubjectIssued`），会话保留。
 
 - [ ] **Step 1: 失败测试**
-  - access：`credential.self` 人类本人允许；他人、Agent、非活跃成员拒绝。
+  - access：`credential.self.issue`/`.revoke` 人类本人允许；他人、Agent、非活跃成员拒绝。
   - security：`TestIssueOwnCredential`（签发得 Secret 可认证；再签发旧的失效；会话仍有效；重放空 Secret）；`TestRevokeOwnCredential`（签发凭证失效、会话有效）；`TestOwnCredentialRejects`（subject≠本人、Agent 调用 → ErrForbidden）。
   - HTTP：`TestAccountCredentialRoutes`：成员用会话签发 → 用 Secret 调 `/me` 200 → 再签发旧 Secret 401 → 会话仍可调 `/me` → revoke 后新 Secret 401、会话仍 200；Agent 凭证调用 → 403。
 - [ ] **Step 2: 运行**确认失败。

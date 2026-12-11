@@ -70,7 +70,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
-	case "credential.self":
+	case "credential.self.issue", "credential.self.revoke":
 		// A person manages only their own personal credential, even an administrator.
 		if p.Kind == "human" && resource == p.ID {
 			return nil

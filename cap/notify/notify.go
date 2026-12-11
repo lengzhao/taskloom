@@ -44,6 +44,11 @@ type Store interface {
 	// false before the first run.
 	NotifyCursor(ctx context.Context, tenant string) (seq int64, ok bool, err error)
 	SetNotifyCursor(ctx context.Context, tenant string, seq int64) error
+	// TopicsStart is the event sequence a tenant's topics started from,
+	// recorded once: a task created after it is mirrored from its first
+	// commit, an older one from when its topic opens. ok is false before.
+	TopicsStart(ctx context.Context, tenant string) (seq int64, ok bool, err error)
+	SetTopicsStart(ctx context.Context, tenant string, seq int64) error
 	ProjectChat(ctx context.Context, tenant, projectID string) (ProjectChat, error) // fault.ErrNotFound
 	SaveProjectChat(ctx context.Context, c ProjectChat) error                       // upsert by (tenant, project)
 	TaskTopic(ctx context.Context, tenant, taskID string) (TaskTopic, error)        // fault.ErrNotFound

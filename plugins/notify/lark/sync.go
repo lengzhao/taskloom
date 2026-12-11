@@ -49,7 +49,13 @@ func (n *Notifier) syncEvents(ctx context.Context) error {
 		return err
 	}
 	if !ok || seq < floor {
-		return n.baseline(ctx, floor)
+		if seq, err = n.baseline(ctx, floor); err != nil {
+			return err
+		}
+		return n.markTopicsStart(ctx, seq)
+	}
+	if err = n.markTopicsStart(ctx, seq); err != nil {
+		return err
 	}
 	for {
 		events, err := n.d.Events.ReadEvents(ctx, tenant, seq, eventBatch)
@@ -138,22 +144,44 @@ func (n *Notifier) addProject(ctx context.Context, projects map[string]bool, res
 	return err
 }
 
-// baseline moves the cursor to the newest event and records every task each
-// Feishu member already waits on as known but not pushed: no backlog is sent.
-func (n *Notifier) baseline(ctx context.Context, floor int64) error {
-	latest, err := n.d.Events.LastEventSequence(ctx, n.c.Tenant)
+// markTopicsStart records, with topics on and only the first time, the cursor
+// topics start from: tasks created after it are new to the group and mirrored
+// from their first commit. It is read once per Notifier.
+func (n *Notifier) markTopicsStart(ctx context.Context, cursor int64) error {
+	if !n.c.Topics || n.topicsStart != nil {
+		return nil
+	}
+	seq, ok, err := n.d.Store.TopicsStart(ctx, n.c.Tenant)
 	if err != nil {
 		return err
+	}
+	if !ok {
+		if err = n.d.Store.SetTopicsStart(ctx, n.c.Tenant, cursor); err != nil {
+			return err
+		}
+		seq = cursor
+	}
+	n.topicsStart = &seq
+	return nil
+}
+
+// baseline moves the cursor to the newest event, which it returns, and
+// records every task each Feishu member already waits on as known but not
+// pushed: no backlog is sent.
+func (n *Notifier) baseline(ctx context.Context, floor int64) (int64, error) {
+	latest, err := n.d.Events.LastEventSequence(ctx, n.c.Tenant)
+	if err != nil {
+		return 0, err
 	}
 	latest = max(latest, floor)
 	people, err := n.larkMembers(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, subject := range people {
 		waiting, err := n.waitingOn(ctx, subject)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		for _, id := range sorted(waiting) {
 			_, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, id)
@@ -161,21 +189,21 @@ func (n *Notifier) baseline(ctx context.Context, floor int64) error {
 				continue // a card from before keeps its message
 			}
 			if !errors.Is(err, fault.ErrNotFound) {
-				return err
+				return 0, err
 			}
 			w, err := n.waitingFor(ctx, subject, id)
 			if err != nil {
-				return err
+				return 0, err
 			}
 			if !w.waiting() {
 				continue
 			}
 			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: id, Role: string(w.role), Object: w.object}); err != nil {
-				return err
+				return 0, err
 			}
 		}
 	}
-	return n.d.Store.SetNotifyCursor(ctx, n.c.Tenant, latest)
+	return latest, n.d.Store.SetNotifyCursor(ctx, n.c.Tenant, latest)
 }
 
 // addAccessTasks widens a batch with an access change to every task pushed

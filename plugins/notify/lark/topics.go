@@ -13,6 +13,7 @@ import (
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/taskview"
@@ -147,8 +148,9 @@ func (n *Notifier) userIDs(subjects []string) []string {
 }
 
 // topic keeps one project task's topic: opened with a root card the first
-// time (as a baseline: earlier commits are not replayed), then new commits
-// replied into it and the root card refreshed. A task outside any project, or
+// time, then new commits replied into it and the root card refreshed. A task
+// created before topics started opens as a baseline (earlier commits are not
+// replayed); a newer one is mirrored from its first commit. A task outside any project, or
 // one its owner can no longer read, is left alone.
 func (n *Notifier) topic(ctx context.Context, taskID string) error {
 	tenant := n.c.Tenant
@@ -177,7 +179,7 @@ func (n *Notifier) topic(ctx context.Context, taskID string) error {
 		if status == statusDone || status == statusCancel {
 			return nil
 		}
-		return n.openTopic(ctx, t.ProjectID, view, status)
+		return n.openTopic(ctx, t.ProjectID, n.topicsStart != nil && t.Sequence > *n.topicsStart, view, status)
 	}
 	if err != nil {
 		return err
@@ -199,20 +201,26 @@ func (n *Notifier) topic(ctx context.Context, taskID string) error {
 	return err
 }
 
-// openTopic posts the root card into the project's group and records the
-// topic with the newest commit as already mirrored. A failed send records
-// nothing, so the next change tries again.
-func (n *Notifier) openTopic(ctx context.Context, projectID string, view taskview.View, status string) error {
+// openTopic posts the root card into the project's group, records the topic
+// and replies the commits it does not cover. For a task new since topics
+// started that is all but its task.created commit (the root card says as
+// much); for an older one, none: the newest commit counts as mirrored. A
+// failed send records nothing, so the next change tries again.
+func (n *Notifier) openTopic(ctx context.Context, projectID string, isNew bool, view taskview.View, status string) error {
 	chat, ok, err := n.syncGroup(ctx, projectID)
 	if err != nil || !ok {
 		return err
 	}
-	var latest int64
-	last, err := n.d.Commits.Last(ctx, n.c.Tenant, view.Task.ID)
-	switch {
-	case err == nil:
-		latest = last.Sequence
-	case !errors.Is(err, fault.ErrNotFound):
+	var from commit.Commit
+	if isNew {
+		cs, err := n.d.Commits.List(ctx, n.c.Tenant, view.Task.ID, 0, 1)
+		if err != nil {
+			return err
+		}
+		if len(cs) > 0 && cs[0].Kind == "task.created" {
+			from = cs[0]
+		}
+	} else if from, err = n.d.Commits.Last(ctx, n.c.Tenant, view.Task.ID); err != nil && !errors.Is(err, fault.ErrNotFound) {
 		return err
 	}
 	root, err := n.api.sendToChat(ctx, chat.ChatID, "interactive", renderTopicRoot(n.rootInput(view)))
@@ -221,8 +229,11 @@ func (n *Notifier) openTopic(ctx context.Context, projectID string, view taskvie
 		return ctx.Err()
 	}
 	tp := notify.TaskTopic{Tenant: n.c.Tenant, TaskID: view.Task.ID, ProjectID: projectID, ChatID: chat.ChatID,
-		RootMessageID: root, Status: status, Mirrored: latest, RefreshedAt: n.now()}
+		RootMessageID: root, Status: status, Mirrored: from.Sequence, RefreshedAt: n.now()}
 	if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
+		return err
+	}
+	if _, err = n.mirror(ctx, tp); err != nil {
 		return err
 	}
 	if err = n.moveCards(ctx, chat, view); err != nil {

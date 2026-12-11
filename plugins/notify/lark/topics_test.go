@@ -858,3 +858,48 @@ func TestTopicCardClickedByOtherMember(t *testing.T) {
 		t.Fatalf("unknown card toast %q", toast)
 	}
 }
+
+// A task created after topics were enabled is mirrored from its first commit
+// (its task.created line is the root card itself and is skipped), even when it
+// was created and commented on within one Sync. A task from before keeps the
+// no-replay baseline, and the start is recorded once.
+func TestTopicNewTaskMirroredFromFirstCommit(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("old", "p1", 2)
+	setSeq(e.w, "old", 2)
+	e.w.addTask("t1", "p1", 0)
+	setSeq(e.w, "t1", 4)
+	e.w.addCommit("t1", "task.created", "")
+	e.w.addCommit("t1", "comment", "hello")
+	n := e.notifier(t, true, stubEvents{})
+	e.st.cursor = 3 // topics enabled with the cursor at 3: t1 is newer
+	if err := n.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !e.st.startOK || e.st.start != 3 {
+		t.Fatalf("topics start %d %v", e.st.start, e.st.startOK)
+	}
+	lines := e.f.replyLines()
+	if len(lines) != 1 || !strings.Contains(lines[0], "hello") {
+		t.Fatalf("new task's topic: %v", lines)
+	}
+	if tp := e.st.topics["t1"]; tp.Mirrored != 4 {
+		t.Fatalf("topic %+v", tp)
+	}
+	// After a restart the recorded start holds: the older task opens with no
+	// replay, though the cursor has moved on.
+	n = e.notifier(t, true, stubEvents{kind: "task.changed", resource: "old"})
+	e.st.cursor = 0
+	if err := n.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e.st.start != 3 || e.st.topics["old"].Mirrored != 2 || len(e.f.replyLines()) != 1 {
+		t.Fatalf("start %d, old topic %+v, replies %v", e.st.start, e.st.topics["old"], e.f.replyLines())
+	}
+}
+
+func setSeq(w *world, id string, seq int64) {
+	t := w.tasks[id]
+	t.Sequence = seq
+	w.tasks[id] = t
+}

@@ -75,6 +75,9 @@ type Notifier struct {
 	// are the backoff wait (replies, long connection restarts) and the clock,
 	// replaced in tests.
 	names map[string]string
+	// topicsStart is the recorded sequence topics started from (nil until
+	// the first Sync with topics on reads it).
+	topicsStart *int64
 	sleep func(context.Context, time.Duration) error
 	now   func() time.Time
 	// startWS runs the long connection until ctx ends (callbackMode

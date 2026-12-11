@@ -28,6 +28,12 @@ type notifyCursorRow struct {
 	Sequence int64
 }
 
+// notifyTopicsStartRow is the event sequence a tenant's topics started from.
+type notifyTopicsStartRow struct {
+	Tenant   string `gorm:"primaryKey;size:128"`
+	Sequence int64
+}
+
 type notifyChatRow struct {
 	Key       string `gorm:"primaryKey;size:64;column:row_key"`
 	Tenant    string `gorm:"size:128"`
@@ -184,6 +190,25 @@ func (s *Store) SetNotifyCursor(ctx context.Context, tenant string, seq int64) e
 	return s.Do(ctx, func(tx context.Context) error {
 		return s.use(tx, true, func(db *gorm.DB) error {
 			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyCursorRow{Tenant: tenant, Sequence: seq}).Error
+		})
+	})
+}
+
+func (s *Store) TopicsStart(ctx context.Context, tenant string) (int64, bool, error) {
+	var row notifyTopicsStartRow
+	e := s.use(ctx, false, func(db *gorm.DB) error { return db.First(&row, "tenant = ?", tenant).Error })
+	if e != nil {
+		if isNotFound(e) {
+			return 0, false, nil
+		}
+		return 0, false, e
+	}
+	return row.Sequence, true, nil
+}
+func (s *Store) SetTopicsStart(ctx context.Context, tenant string, seq int64) error {
+	return s.Do(ctx, func(tx context.Context) error {
+		return s.use(tx, true, func(db *gorm.DB) error {
+			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyTopicsStartRow{Tenant: tenant, Sequence: seq}).Error
 		})
 	})
 }

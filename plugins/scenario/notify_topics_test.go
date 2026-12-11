@@ -157,7 +157,11 @@ func TestTopicsEndToEnd(t *testing.T) {
 	for _, r := range f.lark.threadReplies(roots["P"]) {
 		parentLines = append(parentLines, r.Content)
 	}
-	if len(parentLines) != 1 || !strings.Contains(parentLines[0], "子任务 [A] 已完成") {
+	// P was created after topics started: its topic carries its timeline
+	// from the first commit on (the two subtasks added), but not the
+	// task.created line the root card already stands for.
+	if len(parentLines) != 3 || !strings.Contains(parentLines[0], "调整了子任务") ||
+		!strings.Contains(parentLines[1], "调整了子任务") || !strings.Contains(parentLines[2], "子任务 [A] 已完成") {
 		t.Fatal("parent topic", parentLines)
 	}
 

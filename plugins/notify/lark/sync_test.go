@@ -121,6 +121,9 @@ type memStore struct {
 	cursor int64
 	chats  map[string]notify.ProjectChat
 	topics map[string]notify.TaskTopic
+	// start is the recorded topics start; startOK says one was recorded.
+	start   int64
+	startOK bool
 	// onSaveTopic runs after each saved topic.
 	onSaveTopic func(notify.TaskTopic)
 }
@@ -219,6 +222,17 @@ func (s *memStore) DirtyTopics(context.Context, string) ([]notify.TaskTopic, err
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].TaskID < out[j].TaskID })
 	return out, nil
+}
+func (s *memStore) TopicsStart(context.Context, string) (int64, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.start, s.startOK, nil
+}
+func (s *memStore) SetTopicsStart(_ context.Context, _ string, seq int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.start, s.startOK = seq, true
+	return nil
 }
 func (s *memStore) SetNotifyCursor(_ context.Context, _ string, seq int64) error {
 	s.cursor = seq

@@ -358,6 +358,29 @@ func TestNotifyDeliveriesAndCursor(t *testing.T) {
 	}
 }
 
+func TestNotifyTopicsStart(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "store.db"))
+	ctx := context.Background()
+	if seq, ok, err := s.TopicsStart(ctx, "t"); err != nil || ok || seq != 0 {
+		t.Fatalf("fresh topics start = %d %v %v", seq, ok, err)
+	}
+	if err := s.SetTopicsStart(ctx, "t", 0); err != nil {
+		t.Fatal(err)
+	}
+	if seq, ok, err := s.TopicsStart(ctx, "t"); err != nil || !ok || seq != 0 {
+		t.Fatalf("topics start = %d %v %v", seq, ok, err)
+	}
+	if err := s.SetNotifyCursor(ctx, "t", 9); err != nil {
+		t.Fatal(err)
+	}
+	if seq, ok, err := s.TopicsStart(ctx, "t"); err != nil || !ok || seq != 0 {
+		t.Fatalf("topics start after cursor move = %d %v %v", seq, ok, err)
+	}
+	if _, ok, _ := s.TopicsStart(ctx, "x"); ok {
+		t.Fatal("topics start leaked across tenants")
+	}
+}
+
 func TestNotifyProjectChatAndTaskTopic(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "store.db"))
 	ctx := context.Background()

@@ -81,7 +81,7 @@ $('desktop-notify').onclick = handle(async () => {
 
 function showViewer() { $('nav-members').hidden = $('nav-settings').hidden = !viewer.CanAdmin; const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject; $('account').textContent = [...(viewer.Name || viewer.Subject)][0].toUpperCase() }
 async function renameSelf() {
-  const name = await promptDialog({ title: '修改昵称', label: '昵称（最多 64 个字符，留空则显示 ID）', value: viewer.Name || '', maxlength: 64 });
+  const name = await promptDialog({ title: '改名', label: '昵称（最多 64 个字符，留空则显示 ID）', value: viewer.Name || '', maxlength: 64 });
   if (name === null) return;
   await api('/account/profile', 'POST', { Name: name });
   viewer = await api('/me'); showViewer(); people = null; await directory(); await list();

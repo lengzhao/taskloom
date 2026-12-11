@@ -118,7 +118,7 @@ func explain(err error) string {
 	hint := ""
 	switch {
 	case errors.Is(err, identity.ErrUnauthenticated):
-		code, hint = "unauthenticated", "凭据无效或已过期：请联系管理员重新签发 Agent 业务凭据。"
+		code, hint = "unauthenticated", "凭证无效或已过期：请联系管理员重新签发 Agent 业务凭证。"
 	case errors.Is(err, az.ErrForbidden):
 		hint = "无权执行：该操作不属于你，或任务未分配给你。用 read_task 查看 blocked 原因。"
 	case errors.Is(err, fault.ErrNotFound):
@@ -195,7 +195,7 @@ func toolList() []tool {
 		{"create_task", "新建任务。不带 parent_task_id 时是顶层任务：负责人默认是你的所属人，也可以用 owner 指定空间内任一有效用户（list_people 且 kind 为 human）。带 parent_task_id 时，把你正在执行的那个任务拆出子任务交给别人并行处理：需要你持有它当前有效的执行（已 start_work），负责人默认是该任务的负责人；required 为 true 时，父任务要等这个子任务完成才能提交结果，你的执行仍然有效，可以继续做自己的部分。新任务默认不需要负责人验收（提交有效结果即完成），需要验收时 acceptance 填 manual。可以用 assignee 同时指定处理人（可以是你自己），能指定谁由部署配置决定：指定 Agent 后它仍须 start_work 认领，指定人则对方立即开始；不指定就由负责人安排。可以用 tags 从空间标签中选分类（见 list_tags）。你不是负责人时会成为参与者，可以用 read_task 查看进度。", schema([]string{"title", "goal"}, map[string]any{"title": str("任务标题"), "parent_task_id": str("可选：你正在执行的任务 ID，填了就建为它的子任务，并归入它所在的项目；留空则建顶层任务"), "goal": str("期望结果：要达成什么（必填）"), "criteria": str("可选：验收标准"), "required": prop("boolean", "可选，仅子任务：true 表示父任务必须等它完成才能提交；默认 false"), "owner": str("可选：负责人 ID（必须是用户，不能是 Agent）；留空时顶层任务为你的所属人，子任务为父任务负责人"), "acceptance": map[string]any{"type": "string", "enum": []string{"manual", "none"}, "description": "可选：manual 表示结果须负责人验收；默认 none"}, "assignee": str("可选：处理人 ID（用户或 Agent，可以是你自己）"), "tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选：标签名称列表（list_tags 列出的 name），最多 10 个；只能在创建时选"}})},
 		{"list_tags", "列出空间的标签（名称和说明），用于 create_task 的 tags。标签由管理员维护，只用于分类和筛选，不影响流程。标签「目标」是内置的：带上它表示这个任务是一个目标。", schema(nil, map[string]any{})},
 		{"reassign", "把任务改派给别人（用户或 Agent），例如任务不适合你或需要别人接手。你是当前处理人，或当前这次分配是你做的时可用；改派后原执行立即失效，接手的 Agent 须 start_work 认领，接手的人立即开始。", schema([]string{"task_id", "to"}, map[string]any{"task_id": task, "to": str("新处理人的 ID（list_people 返回的 subject）")})},
-		{"upload_file", "把一个文件上传到任务，返回 file_id，供 submit_result 或 post_message 的 files 引用；只上传不会出现在时间线中。text 与 content_base64 二选一。经本工具上传的内容上限约 700KB，更大的文件用 HTTP POST /v1/tasks/{id}/files 上传（同一凭据）。", schema([]string{"task_id", "name"}, map[string]any{"task_id": task, "name": str("文件名，如 report.md"), "text": str("文本文件的内容（UTF-8）"), "content_base64": str("二进制文件内容的 base64"), "media_type": str("可选：如 text/markdown、image/png；留空按文件名推断")})},
+		{"upload_file", "把一个文件上传到任务，返回 file_id，供 submit_result 或 post_message 的 files 引用；只上传不会出现在时间线中。text 与 content_base64 二选一。经本工具上传的内容上限约 700KB，更大的文件用 HTTP POST /v1/tasks/{id}/files 上传（同一凭证）。", schema([]string{"task_id", "name"}, map[string]any{"task_id": task, "name": str("文件名，如 report.md"), "text": str("文本文件的内容（UTF-8）"), "content_base64": str("二进制文件内容的 base64"), "media_type": str("可选：如 text/markdown、image/png；留空按文件名推断")})},
 		{"read_file", "读取任务中的一个文件（read_task 的 files 中列出）。UTF-8 文本直接返回内容，其他文件返回 base64；超过 512KB 时只返回元数据和 HTTP 下载路径。", schema([]string{"task_id", "file_id"}, map[string]any{"task_id": task, "file_id": str("文件 ID")})},
 	}
 }
@@ -757,7 +757,7 @@ func (m *Module) readFile(ctx context.Context, c call, taskID, fileID string) (s
 	defer body.Close()
 	meta := map[string]any{"file_id": f.ID, "name": f.Name, "media_type": f.MediaType, "size": f.Size, "sha256": f.Digest}
 	if f.Size > mcpReadMax {
-		meta["message"] = "文件过大，未返回内容；用同一凭据 HTTP GET 下载"
+		meta["message"] = "文件过大，未返回内容；用同一凭证 HTTP GET 下载"
 		meta["download"] = "/v1/tasks/" + taskID + "/files/" + fileID
 		return pretty(meta), nil
 	}

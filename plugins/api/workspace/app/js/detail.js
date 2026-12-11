@@ -255,7 +255,7 @@ function restartButton(ctx) {
 
 // ---------- Questions ----------
 // Open requests for input. Only the person each question was asked of gets an
-// answer box; the task is then in their "待我处理". questionBoxes appends one
+// answer box; the task is then in their "等你处理". questionBoxes appends one
 // box per question and says whether one waits on the viewer.
 function questionBoxes(ctx, parent) {
   const qs = ctx.w.Questions || [];
@@ -325,7 +325,7 @@ function renderResultCard(container, view) {
       card.replaceChildren(el('p', '还没有提交结果。处理人明确提交后会显示在这里；普通评论不算交付。', 'muted'));
       return;
     }
-    const outcome = w.Review ? (OUTCOME_LABEL[w.Review.Outcome] || w.Review.Outcome) : '此流程无需人工验收';
+    const outcome = w.Review ? (OUTCOME_LABEL[w.Review.Outcome] || w.Review.Outcome) : '免验收';
     const c = w.ResultCommit;
     card.replaceChildren(...[
       h('div', 'meta muted small', c ? el('span', who(c.Author) + ' · ' + time(c.CreatedAt)) : null, el('span', outcome, 'pill' + (w.Review?.Outcome === 'approved' ? ' done' : w.Review?.Outcome === 'pending' ? ' review' : '')), c ? resultLink(view.Task.ID, c.ID) : null),
@@ -645,7 +645,7 @@ function renderProps(ctx) {
   if (w.CanManage && humans.length) {
     const to = memberSelect(humans, '选择新的负责人'), reason = el('input');
     reason.placeholder = '移交原因（可选）'; reason.maxLength = 2000;
-    const form = h('form', null, field('移交负责人', to), field('原因', reason), h('div', 'actions', el('button', '移交')));
+    const form = h('form', null, field('更换负责人', to), field('原因', reason), h('div', 'actions', el('button', '移交')));
     form.onsubmit = handle(() => confirmThen('移交后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {
       await settle(await api(path + '/owner', 'POST', { Owner: to.value, SeenOwner: d.Task.Owner, Reason: reason.value }), d.Task.ID);
       notice('已移交给 ' + to.value, { ok: true });
@@ -664,7 +664,7 @@ function renderProps(ctx) {
   if (w.CanAssign && active && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected')) {
     // The owner of the handling Agent may take its work over in one step.
     if (myAgents().some(a => a.Subject === w.Assignee)) handler.append(h('div', 'actions', button('我来接手', () => confirmThen('接手后由你处理并提交结果，' + who(w.Assignee) + ' 当前的执行随即失效。继续？', () => ctx.send('/assign', { Subject: viewer.Subject })))));
-    handler.append(h('details', null, el('summary', '转交处理（用户或 Agent）'), assignForm(ctx, '选择新的处理人')));
+    handler.append(h('details', null, el('summary', '更换处理人（用户或 Agent）'), assignForm(ctx, '选择新的处理人')));
   }
   side.append(handler);
 

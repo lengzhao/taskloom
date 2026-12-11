@@ -299,7 +299,7 @@ func TestTransportEdges(t *testing.T) {
 	}
 	// A bad credential is explained inside the tool result.
 	f.agent = "bad"
-	if text, isErr := f.tool("inbox", nil); !isErr || !strings.Contains(text, "凭据") {
+	if text, isErr := f.tool("inbox", nil); !isErr || !strings.Contains(text, "凭证") {
 		t.Fatal("bad credential", text)
 	}
 	// Browsers from another origin are rejected by the shared request envelope.

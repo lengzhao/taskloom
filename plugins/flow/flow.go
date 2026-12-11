@@ -160,7 +160,7 @@ func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position
 func (c *Controller) result(ctx context.Context, t task.Task, p capflow.Position) (capflow.Step, string, error) {
 	v, e := c.d.Results.CurrentResult(ctx, t.Tenant, t.ID, p.RoundID)
 	if errors.Is(e, fault.ErrNotFound) {
-		return capflow.StepExecuting, "等待有效结果提交", nil
+		return capflow.StepExecuting, "等待提交结果", nil
 	}
 	if e != nil {
 		return "", "", e
@@ -170,7 +170,7 @@ func (c *Controller) result(ctx context.Context, t task.Task, p capflow.Position
 		return "", "", e
 	}
 	if result.BasisVersion != t.BasisVersion {
-		return capflow.StepExecuting, "结果依据已失效", nil
+		return capflow.StepExecuting, "要求已更新，需按新要求重新提交", nil
 	}
 	// The owner accepts others' work; a result the owner submitted as handler
 	// needs no acceptance from themselves, whatever the acceptance mode.

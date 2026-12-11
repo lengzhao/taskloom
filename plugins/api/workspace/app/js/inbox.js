@@ -13,13 +13,13 @@ let inbox = null;
 const inboxNarrow = matchMedia('(max-width: 1099.98px)');
 
 // inboxGroups splits the rows waiting on the viewer (ForMe, the same rows the
-// sidebar counts) into 待验收 and 待我处理, newest activity first; empty
+// sidebar counts) into 待验收 and 等你处理, newest activity first; empty
 // groups are left out. Work waiting on its subtasks is marked 已阻塞 in the lists.
 function inboxGroups(rows) {
   const review = [], todo = [];
   for (const x of rows) if (x.ForMe) (x.NextActor === 'reviewer' ? review : todo).push(x);
   const newest = list => list.sort((a, b) => (b.UpdatedAt || '').localeCompare(a.UpdatedAt || ''));
-  return [['review', '待验收', review], ['todo', '待我处理', todo]]
+  return [['review', '待验收', review], ['todo', '等你处理', todo]]
     .filter(g => g[2].length).map(([key, label, list]) => ({ key, label, rows: newest(list) }));
 }
 // inboxSummary: what is asked of me · who handles it · how long ago.

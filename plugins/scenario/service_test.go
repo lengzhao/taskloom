@@ -211,7 +211,7 @@ func TestBasisEditDuringWorkRequiresNewClaim(t *testing.T) {
 	if e != nil {
 		t.Fatal("basis edit rejected", e)
 	}
-	if edited.Position.State != "executing" || edited.Position.Waiting != "结果依据已失效" {
+	if edited.Position.State != "executing" || edited.Position.Waiting != "要求已更新，需按新要求重新提交" {
 		t.Fatal("stale result still under review", edited.Position)
 	}
 	if _, e = f.results.Submit(f.ctx, f.agent, "stale", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {

@@ -24,7 +24,7 @@ function renderGoals(root) {
   mine.onchange = () => { goalsMine = mine.checked; activeList.paint() };
   const toggle = field(' 只看我负责的目标', mine); toggle.className = 'check';
   const create = () => button('+ 新建目标', () => openCreateTask({ goal: true }), 'primary');
-  root.append(pageHead('目标', create()), el('p', '把想达成的结果立为目标，再自己拆分或交给 Buddy 拆分。这里汇总每个目标的子任务进度，并列出需要你处理的事。', 'muted'), toggle);
+  root.append(pageHead('目标', create()), el('p', '把想达成的结果立为目标，再自己拆分或交给 Agent 拆分。这里汇总每个目标的子任务进度，并列出需要你处理的事。', 'muted'), toggle);
   const rank = d => d.Position.Status === 'active' ? 0 : d.Position.Status === 'completed' ? 1 : 2;
   const goals = taskCache.filter(d => isGoal(d) && (!goalsMine || d.Task.Owner === viewer.Subject))
     .sort((a, b) => rank(a) - rank(b) || (overview.get(b.Task.ID)?.UpdatedAt || '').localeCompare(overview.get(a.Task.ID)?.UpdatedAt || ''));
@@ -95,19 +95,21 @@ function daysSelect() {
 // issueControls: 有效期 + 签发新凭证 for one subject. pending holds the last
 // unanswered request per subject, so retrying with the same days reuses one
 // ExpiresAt (and so one idempotency key). show(view) stores the issued view.
-function issueControls({ confirm, path, subject, pending, show, slot }) {
+// extra joins the request body (the admin path names its Subject there);
+// revoke(issued), when given, adds a 撤销本次凭证 button to the issued view.
+function issueControls({ confirm, path, subject, pending, show, slot, extra = {}, revoke = null }) {
   const days = daysSelect();
   const issue = button('签发新凭证', async () => {
     if (!await confirmDialog(confirm)) return;
     const page = activeList; // the setup page this request belongs to; a repaint may detach slot
     const last = pending.get(subject);
-    const input = last && last.days === days.value ? last.input : { ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
+    const input = last && last.days === days.value ? last.input : { ...extra, ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
     pending.set(subject, { days: days.value, input });
     const issued = await api(path, 'POST', input);
     pending.delete(subject);
     const here = !!page && activeList === page && page.root.isConnected;
     if (!slot.isConnected && !here) return; // the visit ended while the request ran: keep no secret
-    const view = issuedCredentialView(issued, { Subject: subject, ...input }, null);
+    const view = issuedCredentialView(issued, { Subject: subject, ...input }, revoke && (() => revoke(issued)));
     show(view);
     if (slot.isConnected) slot.replaceChildren(view); else page.paint(); // repainted meanwhile: show it in the new row
   }, 'primary');

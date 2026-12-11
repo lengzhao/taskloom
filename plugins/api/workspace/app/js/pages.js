@@ -58,40 +58,25 @@ function renderGoals(root) {
 route('goals', async r => { plainPage(renderGoals); await list() });
 
 // ---------- My Agents ----------
-// #/agents: the viewer's own Agents (GET /agents, inactive ones included). The
-// owner creates them, issues and revokes their credentials, deactivates and
-// renames them here. Below each active Agent: the tasks it takes part in
+// #/agents: the tasks each of the viewer's own active Agents takes part in
 // (row.Agents, judged by the server). The viewer reads them, guides the Agent
 // in the task's comments and, while it handles one, hands the work on or takes
 // it over from the task page; managing and accepting stay with the owner.
-// An issued secret is kept only for the visit: leaving the page drops it.
-let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map();
-// The viewer's active Agents from the member directory (also used by the task page).
+// Creating and managing the Agents themselves is #/agent-setup.
 const myAgents = () => (people || []).filter(m => m.Kind === 'agent' && m.OwnerID === viewer.Subject);
-function syncAgentNav() { const n = $('nav-agents'); if (n) n.hidden = !viewer || viewer.Kind !== 'human' }
-async function loadOwnAgents() { ownAgents = await api('/agents') }
-async function refreshOwnAgents() {
-  const page = activeList; // the agents page that triggered this; the user may leave while we await
-  await loadOwnAgents(); people = null; await directory();
-  if (page && activeList === page && page.root.isConnected) page.paint();
+function syncAgentNav() {
+  const n = $('nav-agents'); if (n) n.hidden = !viewer || !myAgents().length;
+  const s = $('nav-agent-setup'); if (s) s.hidden = !viewer || viewer.Kind !== 'human';
 }
 const AGENT_RECENT = 10;
 let agentShowAll = new Set();
 function renderAgents(root) {
-  const agents = ownAgents;
-  root.append(pageHead('我的 Agent'), el('p', '你名下的 Agent：新建后签发凭据，粘贴到执行端（AgentDock/AgentKit）即可接入。你可以在任务里留言指导它；它正在处理时，你也可以在任务页改派，或交给自己接手。管理和验收仍归任务负责人。', 'muted'));
-  const name = el('input'); name.required = true; name.maxLength = 64; name.placeholder = '例如 我的写作助手';
-  const create = h('form', 'panel', el('h3', '新建 Agent'), field('名称', name), h('div', 'actions', el('button', '新建 Agent', 'primary')));
-  create.onsubmit = handle(async () => {
-    await api('/agents', 'POST', { Name: name.value.trim() });
-    notice('Agent 已新建，请签发凭据。');
-    await refreshOwnAgents();
-  });
-  root.append(create);
-  if (!agents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent，可以新建一个，签发凭据后粘贴到执行端（AgentDock/AgentKit）。'))); return }
+  const agents = myAgents();
+  root.append(pageHead('我的 Agent'), el('p', '你名下 Agent 参与的任务。你可以在任务里留言指导它；它正在处理时，你也可以在任务页改派，或交给自己接手。管理和验收仍归任务负责人。新建 Agent、签发凭据等在「管理 › Agent 接入」。', 'muted'));
+  if (!agents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent。'))); return }
   const kids = childrenIndex();
   for (const a of agents) {
-    const rows = a.Active ? taskCache.filter(d => (overview.get(d.Task.ID)?.Agents || []).includes(a.Subject)) : [];
+    const rows = taskCache.filter(d => (overview.get(d.Task.ID)?.Agents || []).includes(a.Subject));
     const waiting = [], handling = [], past = [];
     for (const d of rows) {
       const o = overview.get(d.Task.ID) || {};
@@ -100,8 +85,7 @@ function renderAgents(root) {
       else past.push(d);
     }
     const card = h('div', 'panel');
-    card.append(el('h3', '🤖 ' + (a.Name || a.Subject) + (a.Active ? '' : ' · 已停用')), agentControls(a));
-    if (!a.Active) { root.append(card); continue }
+    card.append(el('h3', '🤖 ' + (a.Name || a.Subject)));
     if (!rows.length) card.append(el('p', '它还没有参与任何你能看到的任务。', 'muted small'));
     const section = (label, list, hint) => {
       if (!list.length) return;
@@ -120,6 +104,34 @@ function renderAgents(root) {
     }
     root.append(card);
   }
+}
+route('agents', async r => { plainPage(renderAgents); await list() });
+
+// ---------- Agent setup ----------
+// #/agent-setup (under 管理): the viewer's own Agents (GET /agents, inactive
+// ones included). Any person creates them here, issues and revokes their
+// credentials, deactivates and renames them; administrators manage everyone's
+// in 成员与 Agent. An issued secret is kept only for the visit: leaving the
+// page drops it.
+let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map();
+async function loadOwnAgents() { ownAgents = await api('/agents') }
+async function refreshOwnAgents() {
+  const page = activeList; // the setup page that triggered this; the user may leave while we await
+  await loadOwnAgents(); people = null; await directory();
+  if (page && activeList === page && page.root.isConnected) page.paint();
+}
+function renderAgentSetup(root) {
+  root.append(pageHead('Agent 接入'), el('p', '你名下的 Agent：新建后签发凭据，粘贴到执行端（AgentDock/AgentKit）即可接入。它参与的任务在「我的 Agent」里查看。', 'muted'));
+  const name = el('input'); name.required = true; name.maxLength = 64; name.placeholder = '例如 我的写作助手';
+  const create = h('form', 'panel', el('h3', '新建 Agent'), field('名称', name), h('div', 'actions', el('button', '新建 Agent', 'primary')));
+  create.onsubmit = handle(async () => {
+    await api('/agents', 'POST', { Name: name.value.trim() });
+    notice('Agent 已新建，请签发凭据。');
+    await refreshOwnAgents();
+  });
+  root.append(create);
+  if (!ownAgents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent，可以新建一个，签发凭据后粘贴到执行端（AgentDock/AgentKit）。'))); return }
+  for (const a of ownAgents) root.append(h('div', 'panel', el('h3', '🤖 ' + (a.Name || a.Subject) + (a.Active ? '' : ' · 已停用')), agentControls(a)));
 }
 // agentControls: the owner's actions on one Agent. Revoking and deactivating
 // make the execution side fail on its next request, so both ask first.
@@ -164,11 +176,11 @@ async function renameAgent(a, path) {
   if (name === null) return;
   await api(path + '/rename', 'POST', { Name: name.trim() }); await refreshOwnAgents();
 }
-route('agents', async r => {
+route('agent-setup', async r => {
   issuedViews = new Map(); pendingAgentIssue = new Map();
   await loadOwnAgents();
   r.onLeave(() => { issuedViews = new Map() }); // drops issued secrets
-  plainPage(renderAgents); await list();
+  plainPage(renderAgentSetup); await list();
 });
 
 // ---------- Projects ----------

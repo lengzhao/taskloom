@@ -58,21 +58,34 @@ function renderGoals(root) {
 route('goals', async r => { plainPage(renderGoals); await list() });
 
 // ---------- My Agents ----------
-// #/agents: the tasks each of the viewer's own active Agents takes part in
+// #/agents: the viewer's own Agents (GET /agents, inactive ones included). The
+// owner creates them, issues and revokes their credentials, deactivates and
+// renames them here. Below each active Agent: the tasks it takes part in
 // (row.Agents, judged by the server). The viewer reads them, guides the Agent
 // in the task's comments and, while it handles one, hands the work on or takes
 // it over from the task page; managing and accepting stay with the owner.
-const myAgents = () => (people || []).filter(m => m.Kind === 'agent' && m.OwnerID === viewer.Subject);
-function syncAgentNav() { const n = $('nav-agents'); if (n) n.hidden = !viewer || !myAgents().length }
+// An issued secret is kept only for the visit: leaving the page drops it.
+let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map();
+function syncAgentNav() { const n = $('nav-agents'); if (n) n.hidden = !viewer || viewer.Kind !== 'human' }
+async function loadOwnAgents() { ownAgents = await api('/agents') }
+async function refreshOwnAgents() { await loadOwnAgents(); people = null; await directory(); activeList.paint() }
 const AGENT_RECENT = 10;
 let agentShowAll = new Set();
 function renderAgents(root) {
-  const agents = myAgents();
-  root.append(pageHead('我的 Agent'), el('p', '你名下 Agent 参与的任务。你可以在任务里留言指导它；它正在处理时，你也可以在任务页改派，或交给自己接手。管理和验收仍归任务负责人。', 'muted'));
-  if (!agents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent。'))); return }
+  const agents = ownAgents;
+  root.append(pageHead('我的 Agent'), el('p', '你名下的 Agent：新建后签发凭据，粘贴到执行端（AgentDock/AgentKit）即可接入。你可以在任务里留言指导它；它正在处理时，你也可以在任务页改派，或交给自己接手。管理和验收仍归任务负责人。', 'muted'));
+  const name = el('input'); name.required = true; name.maxLength = 64; name.placeholder = '例如 我的写作助手';
+  const create = h('form', 'panel', el('h3', '新建 Agent'), field('名称', name), h('div', 'actions', el('button', '新建 Agent', 'primary')));
+  create.onsubmit = handle(async () => {
+    await api('/agents', 'POST', { Name: name.value.trim() });
+    notice('Agent 已新建，请签发凭据。');
+    await refreshOwnAgents();
+  });
+  root.append(create);
+  if (!agents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent，可以新建一个，签发凭据后粘贴到执行端（AgentDock/AgentKit）。'))); return }
   const kids = childrenIndex();
   for (const a of agents) {
-    const rows = taskCache.filter(d => (overview.get(d.Task.ID)?.Agents || []).includes(a.Subject));
+    const rows = a.Active ? taskCache.filter(d => (overview.get(d.Task.ID)?.Agents || []).includes(a.Subject)) : [];
     const waiting = [], handling = [], past = [];
     for (const d of rows) {
       const o = overview.get(d.Task.ID) || {};
@@ -81,7 +94,8 @@ function renderAgents(root) {
       else past.push(d);
     }
     const card = h('div', 'panel');
-    card.append(el('h3', '🤖 ' + (a.Name || a.Subject)));
+    card.append(el('h3', '🤖 ' + (a.Name || a.Subject) + (a.Active ? '' : ' · 已停用')), agentControls(a));
+    if (!a.Active) { root.append(card); continue }
     if (!rows.length) card.append(el('p', '它还没有参与任何你能看到的任务。', 'muted small'));
     const section = (label, list, hint) => {
       if (!list.length) return;
@@ -101,7 +115,55 @@ function renderAgents(root) {
     root.append(card);
   }
 }
-route('agents', async r => { plainPage(renderAgents); await list() });
+// agentControls: the owner's actions on one Agent. Revoking and deactivating
+// make the execution side fail on its next request, so both ask first.
+function agentControls(a) {
+  const box = h('div', 'actions'); box.style.marginTop = '0';
+  const subject = a.Subject, path = '/agents/' + encodeURIComponent(subject);
+  if (a.Active) {
+    const days = el('select');
+    for (const n of [1, 7, 30, 90, 180, 360]) { const o = el('option', n + ' 天'); o.value = n; days.append(o) }
+    days.value = '30';
+    const slot = h('div', null);
+    if (issuedViews.has(subject)) slot.append(issuedViews.get(subject));
+    box.append(field('有效期', days), button('签发凭据', async () => {
+      // The same Agent and days, retried, reuses one ExpiresAt, so the request keeps its idempotency key.
+      const pending = pendingAgentIssue.get(subject);
+      const input = pending && pending.days === days.value ? pending.input : { ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
+      pendingAgentIssue.set(subject, { days: days.value, input });
+      const issued = await api(path + '/credentials', 'POST', input);
+      pendingAgentIssue.delete(subject);
+      if (!activeList) return; // the visit ended while the request ran
+      const view = issuedCredentialView(issued, { Subject: subject, ...input }, null);
+      issuedViews.set(subject, view);
+      slot.replaceChildren(view);
+    }, 'primary'));
+    box.append(button('作废全部凭据', async () => {
+      if (!await confirmDialog('作废「' + (a.Name || subject) + '」的全部凭据？执行端会在下次请求时被拒绝。')) return;
+      await api(path + '/credentials/revoke', 'POST', {});
+      issuedViews.delete(subject); slot.replaceChildren(el('p', '全部凭据已作废。', 'muted'));
+    }, 'danger'));
+    box.append(button('停用', async () => {
+      if (!await confirmDialog('停用「' + (a.Name || subject) + '」？执行端会在下次请求时被拒绝。')) return;
+      await api(path + '/active', 'POST', { Active: false }); issuedViews.delete(subject); await refreshOwnAgents();
+    }, 'danger'));
+    box.append(button('改名', () => renameAgent(a, path)));
+    return h('div', null, box, el('p', '重新签发不会使旧凭据失效；要让旧执行端下线，请先作废全部凭据。', 'muted small'), slot);
+  }
+  box.append(button('启用', async () => { await api(path + '/active', 'POST', { Active: true }); await refreshOwnAgents() }, 'primary'), button('改名', () => renameAgent(a, path)));
+  return box;
+}
+async function renameAgent(a, path) {
+  const name = await promptDialog({ title: '改名', label: '「' + a.Subject + '」的名称（最多 64 个字符）', value: a.Name || '', required: true, maxlength: 64 });
+  if (name === null) return;
+  await api(path + '/rename', 'POST', { Name: name.trim() }); await refreshOwnAgents();
+}
+route('agents', async r => {
+  issuedViews = new Map(); pendingAgentIssue = new Map();
+  await loadOwnAgents();
+  r.onLeave(() => { issuedViews = new Map() }); // drops issued secrets
+  plainPage(renderAgents); await list();
+});
 
 // ---------- Projects ----------
 let showArchived = false;

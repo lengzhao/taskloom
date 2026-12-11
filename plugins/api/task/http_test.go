@@ -88,8 +88,8 @@ func TestErrorsExplainTheFix(t *testing.T) {
 		status                  int
 		want                    problem
 	}{
-		{"missing key", "POST", "/tasks", "", map[string]any{"Title": "x"}, 400, problem{Code: "idempotency_key_required", Field: "Idempotency-Key"}},
-		{"unknown field", "POST", "/tasks", "k1", map[string]any{"Title": "x", "Foo": 1}, 400, problem{Code: "unknown_field", Field: "Foo"}},
+		{"missing key", "POST", "/tasks", "", map[string]any{"Title": "x", "Goal": "g"}, 400, problem{Code: "idempotency_key_required", Field: "Idempotency-Key"}},
+		{"unknown field", "POST", "/tasks", "k1", map[string]any{"Title": "x", "Goal": "g", "Foo": 1}, 400, problem{Code: "unknown_field", Field: "Foo"}},
 		{"wrong type", "POST", "/tasks", "k2", map[string]any{"Title": 1}, 400, problem{Code: "field_invalid", Field: "Title"}},
 		{"missing title", "POST", "/tasks", "k3", map[string]any{"Goal": "g"}, 400, problem{Code: "field_required", Field: "Title"}},
 	} {
@@ -130,7 +130,7 @@ func TestErrorsExplainTheFix(t *testing.T) {
 		t.Fatalf("stale edit %d %s", status, raw)
 	}
 	// Reusing a key for a different request is not a state conflict to refresh away.
-	if status, raw = call("POST", "/tasks", "create", map[string]any{"Title": "另一个"}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "idempotency_key_reused" {
+	if status, raw = call("POST", "/tasks", "create", map[string]any{"Title": "另一个", "Goal": "g"}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "idempotency_key_reused" {
 		t.Fatalf("reused key %d %s", status, raw)
 	}
 
@@ -197,7 +197,7 @@ func TestTagRoutes(t *testing.T) {
 	if status != 200 || json.Unmarshal(body, &tags) != nil || len(tags) != 2 {
 		t.Fatal("list tags", status, string(body))
 	}
-	status, body = call("POST", "/tasks", "create", map[string]any{"Title": "t", "Tags": []string{tag.ID}})
+	status, body = call("POST", "/tasks", "create", map[string]any{"Title": "t", "Goal": "g", "Tags": []string{tag.ID}})
 	var view struct {
 		Task struct {
 			ID   string
@@ -208,7 +208,7 @@ func TestTagRoutes(t *testing.T) {
 		t.Fatal("create tagged task", status, string(body))
 	}
 	var p problem
-	status, body = call("POST", "/tasks", "bad", map[string]any{"Title": "t", "Tags": []string{"nope"}})
+	status, body = call("POST", "/tasks", "bad", map[string]any{"Title": "t", "Goal": "g", "Tags": []string{"nope"}})
 	if status != 400 || json.Unmarshal(body, &p) != nil || p.Code != "tag_unknown" || p.Field != "Tags" {
 		t.Fatal("unknown tag", status, string(body))
 	}

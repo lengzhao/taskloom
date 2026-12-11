@@ -220,16 +220,15 @@ function boardOf(rows, kids) {
 }
 
 // ---------- New task ----------
-// A dialog shared by the list pages, the palette and the subtask entry.
-// Assigning at creation needs a goal; a task saved with only a title opens
-// its requirements editor so it gets one before assignment.
+// A dialog shared by the list pages, the palette and the subtask entry. The
+// goal is required: a task states what it should achieve from the start.
 async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = false } = {}) {
   const members = await directory();
   const title = el('input'); title.name = 'Title'; title.required = true; title.maxLength = 200;
   // A subtask starts in its parent's project, kept selectable even when archived.
   const project = el('select'); project.name = 'ProjectID'; projectOptions(project, false, parentID ? projectID : '');
   project.value = projectID; if (project.value !== projectID) project.value = '';
-  const goal = textarea('Goal', false, '要达成什么');
+  const goal = textarea('Goal', true, '要达成什么');
   const criteria = textarea('Criteria', false, '怎样算完成；不填则由负责人验收时判断');
   const acceptance = el('select'); acceptance.name = 'Acceptance'; acceptanceOptions(acceptance);
   const assignee = el('select'); assignee.name = 'Assignee'; assigneeOptions(assignee, members);
@@ -237,10 +236,9 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const required = el('input'); required.type = 'checkbox'; required.checked = true; required.style.width = 'auto';
   const requiredLabel = el('label', ' 必需：完成后本任务才能提交结果'); requiredLabel.prepend(required);
   const status = el('p', '', 'form-error'); status.setAttribute('role', 'alert');
-  const form = h('form', null, field('标题', title), field('所属项目', project), field('期望结果（分配前必填）', goal),
+  const form = h('form', null, field('标题', title), field('所属项目', project), field('期望结果', goal),
     field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance), field('处理人（可选）', assignee),
     h('div', null, el('span', '标签（可选）', 'small'), picker.node),
-    el('p', '可以先只写标题记下来，分配处理人前再补全期望结果；创建时就选处理人则期望结果必填。', 'muted small'),
     status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
   const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
   dlg.node.classList.add('wide');
@@ -253,16 +251,13 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
       if (parentID) Object.assign(body, { ParentID: parentID, Required: required.checked });
       const d = await api('/tasks', 'POST', body);
       dlg.close();
-      // A subtask placed under the open task changes that task too. With a
-      // goal it is listed there and the parent stays on screen; a task without
-      // a goal opens at once so it gets one.
+      // A subtask placed under the open task changes that task too: it is
+      // listed there and the parent stays on screen.
       await refresh(parentID ? [d.Task.ID, parentID] : [d.Task.ID]);
-      if (parentID && d.Task.Goal.trim()) { if (selected === parentID) await show(); else repaintTaskList(); return }
-      // A goal with its requirements written stays on the goals page, where it now shows.
-      if (asGoal && d.Task.Goal.trim() && parseRoute(location.hash).name === 'goals') { repaintTaskList(); return }
-      if (!d.Task.Goal.trim()) expandBasis = d.Task.ID;
+      if (parentID) { if (selected === parentID) await show(); else repaintTaskList(); return }
+      // A goal stays on the goals page, where it now shows.
+      if (asGoal && parseRoute(location.hash).name === 'goals') { repaintTaskList(); return }
       await navigate(formatRoute('task', d.Task.ID));
-      openBasisIfIncomplete(d.Task);
     } catch (x) {
       if (!dlg.node.open) throw x;
       status.textContent = x.message;
@@ -353,6 +348,6 @@ function assigneeOptions(select, members) {
 }
 // The server rejects assigning work without a goal; say so before sending.
 function checkCreate(v, goal) {
-  if (v.Assignee && !(v.Goal || '').trim()) { goal?.focus(); throw Error('创建时就分配处理人，需要先填写期望结果') }
+  if (!(v.Goal || '').trim()) { goal?.focus(); throw Error('请填写期望结果') }
 }
 

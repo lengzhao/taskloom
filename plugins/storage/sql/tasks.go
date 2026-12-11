@@ -77,8 +77,10 @@ func (s *Store) listTasks(ctx context.Context, tenant, after string, limit int) 
 // commands check the client's pinned basis version before writing.
 func (s *Store) UpdateBasis(ctx context.Context, change task.BasisChange) (task.Task, error) {
 	return s.updateTask(ctx, change.Tenant, change.TaskID, func(t *task.Task) {
+		if t.Goal != change.Goal || t.Criteria != change.Criteria {
+			t.BasisVersion++
+		}
 		t.Title, t.Goal, t.Criteria = change.Title, change.Goal, change.Criteria
-		t.BasisVersion++
 	})
 }
 

@@ -123,14 +123,14 @@ func TestCreateReadCommitEditAndRevoke(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	d, e := s.Create(ctx, token, "create", api.Create{Title: "目标"})
+	d, e := s.Create(ctx, token, "create", api.Create{Title: "目标", Goal: "初稿"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if d.Position.RoundID == "" || d.Position.State != "ready" || d.Position.Waiting != "请补充期望结果" {
+	if d.Position.RoundID == "" || d.Position.State != "executing" || d.Position.Waiting != "等待负责人分配处理人" {
 		t.Fatalf("position %+v", d.Position)
 	}
-	again, e := s.Create(ctx, token, "create", api.Create{Title: "目标"})
+	again, e := s.Create(ctx, token, "create", api.Create{Title: "目标", Goal: "初稿"})
 	if e != nil || again.Task.ID != d.Task.ID {
 		t.Fatal("idempotency", e)
 	}
@@ -198,7 +198,7 @@ func TestConcurrentCreateAndSharedCursorIsReauthorized(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d, e := s.Create(ctx, token, "same", api.Create{Title: "one"})
+			d, e := s.Create(ctx, token, "same", api.Create{Title: "one", Goal: "g"})
 			ids <- d.Task.ID
 			errs <- e
 		}()
@@ -256,11 +256,11 @@ func TestCommitPaginationAndForeignReference(t *testing.T) {
 	s, _, token := fixture(t)
 	ctx := context.Background()
 
-	a, e := s.Create(ctx, token, "a", api.Create{Title: "a"})
+	a, e := s.Create(ctx, token, "a", api.Create{Title: "a", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	b, e := s.Create(ctx, token, "b", api.Create{Title: "b"})
+	b, e := s.Create(ctx, token, "b", api.Create{Title: "b", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -304,7 +304,7 @@ func TestMembershipOwnerParticipantsAndImmediateRemoval(t *testing.T) {
 	owner := createUser("owner")
 	participant := createUser("participant")
 	outsider := createUser("outsider")
-	d, e := s.Create(ctx, owner, "create", api.Create{Title: "owner task"})
+	d, e := s.Create(ctx, owner, "create", api.Create{Title: "owner task", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -15,7 +15,6 @@ const prefix = location.pathname.replace(/\/app$/, '');
 const retryKeys = new Map();
 let selected = '', cursor = '', busy = false, pendingRefresh = false;
 const pendingIDs = new Set(); // changed tasks not yet re-read
-let expandBasis = ''; // a task created incomplete keeps its agreement editor open
 
 // ---------- Helpers ----------
 function el(tag, text, cls) {

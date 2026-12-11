@@ -173,7 +173,7 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			}
 			worker := p.Kind == "agent" || out.Assignee == p.ID
 			out.CanReview = why(taskview.ActionReview, reviewBlock(p, t, *out), out.Review != nil)
-			out.CanOpen = why(taskview.ActionOpen, s.openBlock(tx, p, t, *out), worker)
+			out.CanOpen = why(taskview.ActionOpen, openBlock(p, t, *out), worker)
 			if out.Execution != nil {
 				code := claim.SubmitBlock(p, t, out.Position, *out.Execution)
 				if code == "" {
@@ -417,9 +417,10 @@ func reviewBlock(p identity.Principal, t task.Task, out taskview.Snapshot) strin
 	return ""
 }
 
-// openBlock reuses the controller's OpenExecution check instead of guessing from
-// state names, so the UI flag and the Open command cannot drift apart.
-func (s *Query) openBlock(ctx context.Context, p identity.Principal, t task.Task, out taskview.Snapshot) string {
+// openBlock mirrors the Open command's checks, so the UI flag and the command
+// cannot drift apart: an active task assigned to the caller, not yet claimed by
+// it on the current basis.
+func openBlock(p identity.Principal, t task.Task, out taskview.Snapshot) string {
 	switch {
 	case out.Position.Status != flow.PhaseActive:
 		return fault.CodeTaskNotActive
@@ -430,9 +431,6 @@ func (s *Query) openBlock(ctx context.Context, p identity.Principal, t task.Task
 	case out.Execution != nil && out.Execution.Writable && out.Execution.RoundID == out.Position.RoundID && out.Execution.BasisVersion == t.BasisVersion && claim.Owns(p, *out.Execution):
 		// Already claimed by this caller on the current basis: continue it rather than claim again.
 		return fault.CodeExecutionInProgress
-	}
-	if _, e := s.d.Flow.CheckOpen(ctx, t); e != nil {
-		return fault.CodeStepNotOpen
 	}
 	return ""
 }
@@ -450,8 +448,6 @@ func nextActor(out taskview.Snapshot) taskview.Actor {
 		// The next move is on the required subtasks, which reach their own
 		// actors; nobody on this task is waited on until they complete.
 		return ""
-	case pos.State == flow.StepReady:
-		return taskview.ActorOwner
 	case pos.State == flow.StepAccepting && out.Review != nil && out.Review.Outcome == acceptance.OutcomePending:
 		return taskview.ActorReviewer
 	case pos.Waiting == "":

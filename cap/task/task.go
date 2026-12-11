@@ -15,8 +15,9 @@ type Task struct {
 	Tenant                                      string `json:"-"`
 	ID, Title, Goal, Criteria, Owner, ProjectID string
 	// BasisVersion is the task's only delivery-basis version: it changes with
-	// title, goal, criteria or the set of required subtasks. Executions,
-	// results, reviews and edits are pinned to it.
+	// goal, criteria or the set of required subtasks. The title only names the
+	// task and is outside the basis. Executions, results, reviews and edits are
+	// pinned to it.
 	BasisVersion int64
 	// Tags are IDs from the tenant's tag vocabulary; they only classify.
 	Tags []string `json:",omitempty"`
@@ -26,7 +27,9 @@ type Task struct {
 	Sequence int64 `json:"-"`
 }
 
-// BasisChange contains only fields the named basis update may change.
+// BasisChange contains only fields the named basis update may change. The
+// basis version advances only when Goal or Criteria differ; a new Title alone
+// renames the task.
 type BasisChange struct {
 	Tenant, TaskID, Title, Goal, Criteria string
 }

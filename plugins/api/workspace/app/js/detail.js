@@ -307,7 +307,6 @@ function memberSelect(members, placeholder) {
 function assignForm(ctx, text) {
   const members = ctx.candidates;
   if (!members.length) return el('p', '暂无可分配的用户或 Agent。请联系管理员登记并启用成员，然后刷新页面。', 'muted');
-  if (!ctx.d.Task.Goal.trim()) return el('p', '请先在「任务要求」中补充期望结果，再选择处理人。', 'muted');
   const input = memberSelect(members, '请选择用户或 Agent');
   const f = h('form', null, field(text, input), h('div', 'actions', el('button', '分配', 'primary')));
   f.onsubmit = handle(() => ctx.send('/assign', { Subject: input.value }));
@@ -567,35 +566,27 @@ function renderComposer(ctx) {
 function renderBasisView(container, view, { editable = false, onDone } = {}) {
   const { d, w, ex, active, path, done } = makeContext(view, onDone);
   const box = h('div', 'dt-basis',
-    el('p', d.Task.Goal || '待补充', d.Task.Goal ? '' : 'muted'),
+    el('p', d.Task.Goal || '未填写', d.Task.Goal ? '' : 'muted'),
     el('p', '验收标准：' + (d.Task.Criteria || '未填写：由负责人验收时判断'), 'muted small'));
-  // The basis can change while work runs: a claim or result on the old basis must be redone.
+  // The basis can change while work runs: a claim or result on the old basis
+// must be redone. The title is outside the basis, so renaming keeps both.
   if (editable && d.CanEdit && active) {
     const f = el('form');
     for (const [name, text] of [['Title', '标题'], ['Goal', '期望结果'], ['Criteria', '验收标准']]) {
       const input = name === 'Title' ? el('input') : el('textarea');
       input.name = name;
+      input.required = name !== 'Criteria';
       input.value = d.Task[name];
       f.append(field(text, input));
     }
-    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', '处理已开始：保存后处理人需要按新要求重新开始，已提交的结果不再算数。', 'muted small'));
+    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', '处理已开始：改期望结果或验收标准后，处理人需要按新要求重新开始，已提交的结果不再算数；只改标题不受影响。', 'muted small'));
     f.append(h('div', 'actions', el('button', '保存要求', 'primary')));
     f.onsubmit = handle(async () => { await done(await api(path, 'PATCH', { ...formdata(f), BasisVersion: d.Task.BasisVersion })) });
     const edit = h('details', null, el('summary', '修改要求'), f);
-    edit.dataset.basis = d.Task.ID;
-    // Stays open across refreshes until the goal is filled in.
-    edit.open = expandBasis === d.Task.ID && !d.Task.Goal.trim();
     box.append(edit);
   }
   container.append(box);
   return box;
-}
-// A task saved with only a title opens its requirements editor right away, so it gets a goal before assignment.
-function openBasisIfIncomplete(t) {
-  if (t.Goal.trim()) return;
-  expandBasis = t.ID;
-  const d = document.querySelector('details[data-basis="' + CSS.escape(t.ID) + '"]');
-  if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); }
 }
 
 // ---------- Subtasks ----------
@@ -666,7 +657,7 @@ function renderProps(ctx) {
   // A rejected result returns work to the executor; the owner may also hand it to someone else.
   if (w.CanAssign && active && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected')) {
     // The owner of the handling Agent may take its work over in one step.
-    if (myAgents().some(a => a.Subject === w.Assignee) && d.Task.Goal.trim()) handler.append(h('div', 'actions', button('我来接手', () => confirmThen('接手后由你处理并提交结果，' + who(w.Assignee) + ' 当前的执行随即失效。继续？', () => ctx.send('/assign', { Subject: viewer.Subject })))));
+    if (myAgents().some(a => a.Subject === w.Assignee)) handler.append(h('div', 'actions', button('我来接手', () => confirmThen('接手后由你处理并提交结果，' + who(w.Assignee) + ' 当前的执行随即失效。继续？', () => ctx.send('/assign', { Subject: viewer.Subject })))));
     handler.append(h('details', null, el('summary', '转交处理（用户或 Agent）'), assignForm(ctx, '选择新的处理人')));
   }
   side.append(handler);

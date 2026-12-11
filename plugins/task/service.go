@@ -117,6 +117,8 @@ func validBasis(title, goal, criteria string) error {
 	switch {
 	case strings.TrimSpace(title) == "":
 		return fault.Input(fault.CodeRequired, "Title")
+	case strings.TrimSpace(goal) == "":
+		return fault.Input(fault.CodeRequired, "Goal")
 	case len(title) > 200:
 		return fault.Input("too_long", "Title")
 	case len(goal) > 20000:

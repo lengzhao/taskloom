@@ -16,7 +16,7 @@ import (
 // facts lists what one derivation case writes before reading the position.
 type facts struct {
 	mode     capflow.Acceptance
-	noGoal   bool
+	noGoal   bool   // stored before the goal was required at creation
 	result   bool   // a current result on the task's basis
 	verdict  string // "", acceptance.KindApproved or acceptance.KindRejected
 	child    string // "", "required" or "optional": a direct subtask
@@ -42,7 +42,7 @@ func TestDerivationTable(t *testing.T) {
 		{"rejection outranks subtasks and questions", facts{mode: capflow.AcceptanceManual, result: true, verdict: acceptance.KindRejected, child: "required", question: true}, capflow.PhaseActive, capflow.StepAccepting, "验收未通过，等待重新提交", false},
 		{"manual approved with a required subtask pending", facts{mode: capflow.AcceptanceManual, result: true, verdict: acceptance.KindApproved, child: "required"}, capflow.PhaseActive, capflow.StepAccepting, "等待必需子任务完成", true},
 		{"cancelled keeps the derived step", facts{mode: capflow.AcceptanceManual, cancel: true}, capflow.PhaseCancelled, capflow.StepExecuting, "任务已取消", false},
-		{"cancelled without a goal", facts{mode: capflow.AcceptanceManual, noGoal: true, cancel: true}, capflow.PhaseCancelled, capflow.StepReady, "任务已取消", false},
+		{"cancelled without a goal", facts{mode: capflow.AcceptanceManual, noGoal: true, cancel: true}, capflow.PhaseCancelled, capflow.StepExecuting, "任务已取消", false},
 		{"cancelled after rejection", facts{mode: capflow.AcceptanceManual, result: true, verdict: acceptance.KindRejected, cancel: true}, capflow.PhaseCancelled, capflow.StepAccepting, "任务已取消", false},
 		{"cancelled hides subtasks and questions", facts{mode: capflow.AcceptanceManual, child: "required", question: true, cancel: true}, capflow.PhaseCancelled, capflow.StepExecuting, "任务已取消", false},
 		// Executing waits for its result first; the subtask wait replaces that text.
@@ -51,7 +51,9 @@ func TestDerivationTable(t *testing.T) {
 		{"approved: required subtask before question", facts{mode: capflow.AcceptanceManual, result: true, verdict: acceptance.KindApproved, child: "required", question: true}, capflow.PhaseActive, capflow.StepAccepting, "等待必需子任务完成", true},
 		{"optional subtask does not wait", facts{mode: capflow.AcceptanceNone, result: true, child: "optional", question: true}, capflow.PhaseActive, capflow.StepExecuting, "等待被提问人回答问题", false},
 		{"completed required subtask leaves the question", facts{mode: capflow.AcceptanceNone, result: true, child: "required", childOK: true, question: true}, capflow.PhaseActive, capflow.StepExecuting, "等待被提问人回答问题", false},
-		{"ready ignores subtasks", facts{mode: capflow.AcceptanceManual, noGoal: true, child: "required"}, capflow.PhaseActive, capflow.StepReady, "请补充期望结果", false},
+		// A task stored without a goal is not migrated: it derives from its other facts.
+		{"no goal derives like any task", facts{mode: capflow.AcceptanceManual, noGoal: true, child: "required"}, capflow.PhaseActive, capflow.StepExecuting, "等待必需子任务完成", true},
+		{"no goal completes on its facts", facts{mode: capflow.AcceptanceNone, noGoal: true, result: true}, capflow.PhaseCompleted, capflow.StepCompleted, "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := open(t)

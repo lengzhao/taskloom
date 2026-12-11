@@ -76,10 +76,10 @@ func TestProjectMembersSeeEveryTaskOfTheProject(t *testing.T) {
 		t.Fatal("project member managed the task", e)
 	}
 	// Filing shares a task, so only members of the target project may file into it.
-	if _, e = f.tasks.Create(f.ctx, outsider, "outsider-file", taskcommand.Create{Title: "x", ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.tasks.Create(f.ctx, outsider, "outsider-file", taskcommand.Create{Title: "x", Goal: "g", ProjectID: project}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("outsider filed into the project", e)
 	}
-	mine, e := f.tasks.Create(f.ctx, member, "member-own", taskcommand.Create{Title: "mine", ProjectID: project})
+	mine, e := f.tasks.Create(f.ctx, member, "member-own", taskcommand.Create{Title: "mine", Goal: "g", ProjectID: project})
 	if e != nil {
 		t.Fatal("member could not file own task", e)
 	}

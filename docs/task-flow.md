@@ -14,13 +14,12 @@
 
 ## 推导什么
 
-验收标准可选：没有标准时，由负责人验收（manual）时判断，或处理人提交有效结果即完成（none）。
+期望结果创建时必填，没有"只有标题"的步骤，见[标识与版本](core-contracts.md#标识与版本)。验收标准可选：没有标准时，由负责人验收（manual）时判断，或处理人提交有效结果即完成（none）。
 
 `State` 与 `Waiting` 按以下顺序由事实计算，第一个不满足的条件决定步骤和等待原因：
 
 | 条件 | State | Waiting |
 | --- | --- | --- |
-| 期望结果为空 | ready | 请补充期望结果 |
 | 本轮没有当前交付 | executing | 等待有效结果提交（查询在尚无处理人时改说"等待负责人分配处理人"，flow 不读处理人） |
 | 当前交付的结果 commit 依据版本 ≠ 任务依据版本 | executing | 结果依据已失效 |
 | manual 且当前交付没有负责人结论 | accepting | 等待负责人验收 |
@@ -41,7 +40,7 @@
 | Initialize | 同事务创建位置：新 RoundID、active、本次创建确定的 Acceptance |
 | Read | 读存储字段并推导步骤 |
 | Refresh | 每个改变事实的命令在同事务末尾调用；达成完成条件即写 completed |
-| CheckOpen | 分配和认领的前提：任务 active 且依据完整（非 ready） |
+| CheckOpen | 分配和认领的前提：任务 active |
 | CheckSubmit | 提交结果的前提：直接必需子任务全部 completed，否则冲突；只读直接子任务的存储阶段，不递归 Refresh |
 | Parent | 直接父任务 ID；命令据此同事务给父任务写变化事件 |
 | Cancel | active → cancelled |
@@ -57,7 +56,7 @@
 
 | 命令 | 客户端固定 | 服务端校验 |
 | --- | --- | --- |
-| Open | BasisVersion | 依据完整、已分配、凭据；同一凭据同依据已有执行时冲突（人在分配时即开始） |
+| Open | BasisVersion | 任务 active、已分配、凭据；同一凭据同依据已有执行时冲突（人在分配时即开始） |
 | Submit | ExecutionID | 执行可写、轮次与依据版本仍为当前、必需子任务已完成 |
 | Review | 结果 CommitID | 仍为当前交付且依据未变 |
 | Restart / Ask | RoundID | 仍为当前轮 |

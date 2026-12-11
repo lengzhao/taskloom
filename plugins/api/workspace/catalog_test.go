@@ -99,22 +99,22 @@ func TestWorkspaceProjectsLifecycle(t *testing.T) {
 	json.Unmarshal(call(admin.Secret, "POST", "/projects", "p2", catalog.ProjectEdit{Name: "Admin project"}, 200), &other)
 	call(alice.Secret, "PATCH", "/projects/"+other.ID, "denied", catalog.ProjectEdit{Name: "Steal", Owner: "alice", ExpectedVersion: 1}, 403)
 	var task taskview.View
-	json.Unmarshal(call(alice.Secret, "POST", "/tasks", "t1", api.Create{Title: "Visible", ProjectID: project.ID}, 200), &task)
-	call(admin.Secret, "POST", "/tasks", "hidden", api.Create{Title: "Admin private"}, 200)
+	json.Unmarshal(call(alice.Secret, "POST", "/tasks", "t1", api.Create{Title: "Visible", Goal: "g", ProjectID: project.ID}, 200), &task)
+	call(admin.Secret, "POST", "/tasks", "hidden", api.Create{Title: "Admin private", Goal: "g"}, 200)
 	// A project shares its tasks with its owner: the admin's filed task is visible to alice.
-	call(admin.Secret, "POST", "/tasks", "filed", api.Create{Title: "Admin filed", ProjectID: project.ID}, 200)
+	call(admin.Secret, "POST", "/tasks", "filed", api.Create{Title: "Admin filed", Goal: "g", ProjectID: project.ID}, 200)
 	var visible []taskview.Summary
 	json.Unmarshal(call(alice.Secret, "GET", "/tasks", "", nil, 200), &visible)
 	if len(visible) != 2 {
 		t.Fatalf("project shares %d tasks, want 2", len(visible))
 	}
 	// Filing shares the task, so alice cannot file into a project she is not in.
-	call(alice.Secret, "POST", "/tasks", "file-denied", api.Create{Title: "No", ProjectID: other.ID}, 403)
+	call(alice.Secret, "POST", "/tasks", "file-denied", api.Create{Title: "No", Goal: "g", ProjectID: other.ID}, 403)
 	// A task is filed once, at creation: there is no route to move it.
 	call(admin.Secret, "POST", "/tasks/"+task.Task.ID+"/project", "move", map[string]string{"ProjectID": other.ID}, 404)
 	archive := catalog.ProjectEdit{Name: other.Name, Owner: other.Owner, Archived: true, ExpectedVersion: 1}
 	call(admin.Secret, "PATCH", "/projects/"+other.ID, "archive", archive, 200)
-	call(alice.Secret, "POST", "/tasks", "archived", api.Create{Title: "No", ProjectID: other.ID}, 409)
+	call(alice.Secret, "POST", "/tasks", "archived", api.Create{Title: "No", Goal: "g", ProjectID: other.ID}, 409)
 	call(admin.Secret, "PATCH", "/projects/"+other.ID, "stale-project", archive, 409)
 	archive.Archived = false
 	archive.ExpectedVersion = 2
@@ -173,7 +173,7 @@ func TestWorkspaceProjectsLifecycle(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
-	call(alice.Secret, "POST", "/tasks", "foreign", api.Create{Title: "No", ProjectID: "foreign"}, 404)
+	call(alice.Secret, "POST", "/tasks", "foreign", api.Create{Title: "No", Goal: "g", ProjectID: "foreign"}, 404)
 	if bytes.Contains(call(alice.Secret, "GET", "/projects", "", nil, 200), []byte("foreign")) {
 		t.Fatal("foreign project leaked")
 	}

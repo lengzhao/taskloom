@@ -101,7 +101,7 @@ func TestIncrementalTimeline(t *testing.T) {
 	}
 	// An unassigned Agent must not gain access through a cursor.
 	var private taskview.View
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "private"}, &private)
+	f.ownerCall("POST", "/tasks", map[string]string{"Title": "private", "Goal": "g"}, &private)
 	if text, bad := f.tool("read_task", map[string]string{"task_id": private.Task.ID, "after": cursor}); !bad {
 		t.Fatal("cursor granted access", text)
 	}

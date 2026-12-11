@@ -159,6 +159,17 @@ func (s *memStore) DeleteDelivery(_ context.Context, _, subject, id string) erro
 func (s *memStore) NotifyCursor(context.Context, string) (int64, bool, error) {
 	return s.cursor, true, nil
 }
+func (s *memStore) ProjectChat(context.Context, string, string) (notify.ProjectChat, error) {
+	return notify.ProjectChat{}, fault.ErrNotFound
+}
+func (s *memStore) SaveProjectChat(context.Context, notify.ProjectChat) error { return nil }
+func (s *memStore) TaskTopic(context.Context, string, string) (notify.TaskTopic, error) {
+	return notify.TaskTopic{}, fault.ErrNotFound
+}
+func (s *memStore) SaveTaskTopic(context.Context, notify.TaskTopic) error { return nil }
+func (s *memStore) DirtyTopics(context.Context, string) ([]notify.TaskTopic, error) {
+	return nil, nil
+}
 func (s *memStore) SetNotifyCursor(_ context.Context, _ string, seq int64) error {
 	s.cursor = seq
 	return nil

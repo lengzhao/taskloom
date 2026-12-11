@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/fault"
@@ -353,5 +355,77 @@ func TestNotifyDeliveriesAndCursor(t *testing.T) {
 	}
 	if _, ok, _ := s.NotifyCursor(ctx, "x"); ok {
 		t.Fatal("cursor leaked across tenants")
+	}
+}
+
+func TestNotifyProjectChatAndTaskTopic(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "store.db"))
+	ctx := context.Background()
+	if _, err := s.ProjectChat(ctx, "t", "p1"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("missing ProjectChat err = %v", err)
+	}
+	if _, err := s.TaskTopic(ctx, "t", "a"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("missing TaskTopic err = %v", err)
+	}
+	chat := notify.ProjectChat{Tenant: "t", ProjectID: "p1", ChatID: "oc_1", Name: "P1", Members: []string{"u1", "u2"}}
+	if err := s.SaveProjectChat(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ProjectChat(ctx, "t", "p1")
+	if err != nil || !reflect.DeepEqual(got, chat) {
+		t.Fatalf("ProjectChat = %+v, %v", got, err)
+	}
+	chat.ChatID, chat.Members = "oc_2", []string{"u1"}
+	if err = s.SaveProjectChat(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.ProjectChat(ctx, "t", "p1"); err != nil || got.ChatID != "oc_2" || len(got.Members) != 1 {
+		t.Fatalf("overwritten ProjectChat = %+v, %v", got, err)
+	}
+	if err = s.SaveProjectChat(ctx, notify.ProjectChat{Tenant: "t", ProjectID: "p2", ChatID: "oc_3"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.ProjectChat(ctx, "t", "p2"); err != nil || len(got.Members) != 0 {
+		t.Fatalf("empty-members ProjectChat = %+v, %v", got, err)
+	}
+
+	at := time.Unix(1_700_000_000, 0)
+	topic := notify.TaskTopic{Tenant: "t", TaskID: "a", ProjectID: "p1", ChatID: "oc_2", RootMessageID: "om_1", Mirrored: 7, Skipped: 2, RefreshedAt: at, Dirty: true}
+	if err = s.SaveTaskTopic(ctx, topic); err != nil {
+		t.Fatal(err)
+	}
+	gt, err := s.TaskTopic(ctx, "t", "a")
+	if err != nil || !gt.RefreshedAt.Equal(at) || gt.Mirrored != 7 || gt.Skipped != 2 || !gt.Dirty || gt.Frozen || gt.RootMessageID != "om_1" {
+		t.Fatalf("TaskTopic = %+v, %v", gt, err)
+	}
+	for _, x := range []notify.TaskTopic{
+		{Tenant: "t", TaskID: "c", Dirty: true},
+		{Tenant: "t", TaskID: "b", Dirty: true},
+		{Tenant: "t", TaskID: "d", Dirty: true, Frozen: true},
+		{Tenant: "t", TaskID: "e"},
+		{Tenant: "x", TaskID: "z", Dirty: true},
+	} {
+		if err = s.SaveTaskTopic(ctx, x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	topic.Mirrored, topic.Dirty = 9, false
+	if err = s.SaveTaskTopic(ctx, topic); err != nil {
+		t.Fatal(err)
+	}
+	if gt, err = s.TaskTopic(ctx, "t", "a"); err != nil || gt.Mirrored != 9 || gt.Dirty {
+		t.Fatalf("overwritten TaskTopic = %+v, %v", gt, err)
+	}
+	topic.Dirty = true
+	if err = s.SaveTaskTopic(ctx, topic); err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := s.DirtyTopics(ctx, "t")
+	ids := []string{}
+	for _, d := range dirty {
+		ids = append(ids, d.TaskID)
+	}
+	if err != nil || !reflect.DeepEqual(ids, []string{"a", "b", "c"}) {
+		t.Fatalf("DirtyTopics = %v, %v", ids, err)
 	}
 }

@@ -48,6 +48,7 @@ var migrations = []migration{
 	{"identity/002", "credential-session-flag-v1", []any{&credentialRecord{}}, nil},
 	{"identity/003", "principal-display-name-v1", []any{&principalRecord{}}, nil},
 	{"notify/001", "notify-deliveries-and-cursors-v1", []any{&notifyDeliveryRow{}, &notifyCursorRow{}}, nil},
+	{"notify/002", "notify-project-chats-and-task-topics-v1", []any{&notifyChatRow{}, &notifyTopicRow{}}, nil},
 }
 
 func migrate(ctx context.Context, db *gorm.DB, driver string) error {

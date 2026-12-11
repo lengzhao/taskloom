@@ -2,7 +2,9 @@ package sql
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/notify"
@@ -24,6 +26,102 @@ type notifyDeliveryRow struct {
 type notifyCursorRow struct {
 	Tenant   string `gorm:"primaryKey;size:128"`
 	Sequence int64
+}
+
+type notifyChatRow struct {
+	Key       string `gorm:"primaryKey;size:64;column:row_key"`
+	Tenant    string `gorm:"size:128"`
+	ProjectID string `gorm:"size:128"`
+	ChatID    string
+	Name      string
+	Members   string // JSON array of Subjects
+}
+type notifyTopicRow struct {
+	Key           string `gorm:"primaryKey;size:64;column:row_key"`
+	Tenant        string `gorm:"size:128;index:idx_notify_topic_dirty,priority:1"`
+	TaskID        string `gorm:"size:128"`
+	ProjectID     string
+	ChatID        string
+	RootMessageID string
+	Mirrored      int64
+	Skipped       int
+	RefreshedAt   int64 // Unix seconds; 0 when never refreshed
+	Dirty         bool  `gorm:"index:idx_notify_topic_dirty,priority:2"`
+	Frozen        bool
+}
+
+func toTopic(r notifyTopicRow) notify.TaskTopic {
+	t := notify.TaskTopic{Tenant: r.Tenant, TaskID: r.TaskID, ProjectID: r.ProjectID, ChatID: r.ChatID, RootMessageID: r.RootMessageID,
+		Mirrored: r.Mirrored, Skipped: r.Skipped, Dirty: r.Dirty, Frozen: r.Frozen}
+	if r.RefreshedAt != 0 {
+		t.RefreshedAt = time.Unix(r.RefreshedAt, 0)
+	}
+	return t
+}
+
+func (s *Store) ProjectChat(ctx context.Context, tenant, projectID string) (notify.ProjectChat, error) {
+	var row notifyChatRow
+	if e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.First(&row, "row_key = ?", key(tenant, projectID)).Error
+	}); e != nil {
+		return notify.ProjectChat{}, e
+	}
+	c := notify.ProjectChat{Tenant: row.Tenant, ProjectID: row.ProjectID, ChatID: row.ChatID, Name: row.Name}
+	if row.Members != "" {
+		if e := json.Unmarshal([]byte(row.Members), &c.Members); e != nil {
+			return notify.ProjectChat{}, e
+		}
+	}
+	return c, nil
+}
+func (s *Store) SaveProjectChat(ctx context.Context, c notify.ProjectChat) error {
+	members, e := json.Marshal(c.Members)
+	if e != nil {
+		return e
+	}
+	if len(c.Members) == 0 {
+		members = nil
+	}
+	return s.Do(ctx, func(tx context.Context) error {
+		return s.use(tx, true, func(db *gorm.DB) error {
+			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyChatRow{
+				Key: key(c.Tenant, c.ProjectID), Tenant: c.Tenant, ProjectID: c.ProjectID, ChatID: c.ChatID, Name: c.Name, Members: string(members)}).Error
+		})
+	})
+}
+func (s *Store) TaskTopic(ctx context.Context, tenant, taskID string) (notify.TaskTopic, error) {
+	var row notifyTopicRow
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.First(&row, "row_key = ?", key(tenant, taskID)).Error
+	})
+	if e != nil {
+		return notify.TaskTopic{}, e
+	}
+	return toTopic(row), nil
+}
+func (s *Store) SaveTaskTopic(ctx context.Context, t notify.TaskTopic) error {
+	var at int64
+	if !t.RefreshedAt.IsZero() {
+		at = t.RefreshedAt.Unix()
+	}
+	return s.Do(ctx, func(tx context.Context) error {
+		return s.use(tx, true, func(db *gorm.DB) error {
+			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyTopicRow{
+				Key: key(t.Tenant, t.TaskID), Tenant: t.Tenant, TaskID: t.TaskID, ProjectID: t.ProjectID, ChatID: t.ChatID, RootMessageID: t.RootMessageID,
+				Mirrored: t.Mirrored, Skipped: t.Skipped, RefreshedAt: at, Dirty: t.Dirty, Frozen: t.Frozen}).Error
+		})
+	})
+}
+func (s *Store) DirtyTopics(ctx context.Context, tenant string) ([]notify.TaskTopic, error) {
+	var rows []notifyTopicRow
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.Where("tenant = ? AND dirty = ? AND frozen = ?", tenant, true, false).Order("task_id").Find(&rows).Error
+	})
+	out := make([]notify.TaskTopic, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, toTopic(r))
+	}
+	return out, e
 }
 
 func toDelivery(r notifyDeliveryRow) notify.Delivery {

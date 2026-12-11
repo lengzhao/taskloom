@@ -35,8 +35,8 @@ const (
 var replyBackoff = []time.Duration{1 * time.Second, 4 * time.Second, 16 * time.Second}
 
 // syncGroup makes the project's topic group match the project: created on
-// first use, then its name and members (the Feishu people among the owner
-// and members) kept in line. ok says the group exists; a Feishu failure is
+// first use, then its name and members (the active Feishu people among the
+// owner and members) kept in line. ok says the group exists; a Feishu failure is
 // logged and returns ok false (or the group as far as it got), never an error.
 func (n *Notifier) syncGroup(ctx context.Context, projectID string) (notify.ProjectChat, bool, error) {
 	tenant := n.c.Tenant
@@ -45,6 +45,9 @@ func (n *Notifier) syncGroup(ctx context.Context, projectID string) (notify.Proj
 		return notify.ProjectChat{}, false, nil
 	}
 	if err != nil {
+		return notify.ProjectChat{}, false, err
+	}
+	if err = n.loadNames(ctx); err != nil {
 		return notify.ProjectChat{}, false, err
 	}
 	want := n.groupMembers(p)
@@ -127,11 +130,12 @@ func (n *Notifier) changeMembers(ctx context.Context, chatID string, subjects []
 }
 
 // groupMembers are the project's owner and members who sign in through
-// Feishu, sorted: Agents and other subjects never join the group.
+// Feishu and are active tenant members (loadNames first), sorted: Agents,
+// other subjects and deactivated people are not in the group.
 func (n *Notifier) groupMembers(p catalog.Project) []string {
 	set := map[string]bool{}
 	for _, s := range append([]string{p.Owner}, p.Members...) {
-		if n.isLark(s) {
+		if n.isLark(s) && n.active[s] {
 			set[s] = true
 		}
 	}
@@ -534,7 +538,7 @@ func (n *Notifier) rootInput(v taskview.View) topicInput {
 	return in
 }
 
-// loadNames reads every active member's display name once per Sync.
+// loadNames reads the active members and their display names once per Sync.
 func (n *Notifier) loadNames(ctx context.Context) error {
 	if n.names != nil {
 		return nil
@@ -543,8 +547,9 @@ func (n *Notifier) loadNames(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	n.names = map[string]string{}
+	n.names, n.active = map[string]string{}, map[string]bool{}
 	for _, m := range members {
+		n.active[m.Subject] = true
 		if m.Name != "" {
 			n.names[m.Subject] = m.Name
 		}

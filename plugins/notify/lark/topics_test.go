@@ -244,26 +244,42 @@ func (s worldCommits) Last(_ context.Context, _, taskID string) (commit.Commit, 
 	return cs[len(cs)-1], nil
 }
 
-type namedMembers struct{ stubMembers }
+// namedMembers lists the active members with names; a subject in inactive
+// is left out (deactivated), and extra adds more active subjects.
+type namedMembers struct {
+	stubMembers
+	inactive map[string]bool
+}
 
-func (namedMembers) ListActiveMembers(_ context.Context, _ string, q az.MemberQuery) ([]az.MemberOption, error) {
+func (m namedMembers) ListActiveMembers(_ context.Context, _ string, q az.MemberQuery) ([]az.MemberOption, error) {
 	if q.Kind != "" {
 		return nil, nil
 	}
-	return []az.MemberOption{{Subject: "lark:owner", Name: "老板"}, {Subject: "lark:u1", Name: "小明"},
-		{Subject: "lark:x1", Name: "小红"}}, nil
+	var out []az.MemberOption
+	for _, o := range []az.MemberOption{{Subject: "lark:owner", Name: "老板"}, {Subject: "lark:u1", Name: "小明"},
+		{Subject: "lark:u2"}, {Subject: "lark:x1", Name: "小红"}} {
+		if !m.inactive[o.Subject] {
+			out = append(out, o)
+		}
+	}
+	for i := range 120 {
+		out = append(out, az.MemberOption{Subject: fmt.Sprintf("lark:m%03d", i)})
+	}
+	return out, nil
 }
 
 type topicEnv struct {
-	f     *fakeFeishu
-	w     *world
-	st    *memStore
-	sleep []time.Duration
-	clock time.Time
+	// inactive are the deactivated members (see namedMembers).
+	inactive map[string]bool
+	f        *fakeFeishu
+	w        *world
+	st       *memStore
+	sleep    []time.Duration
+	clock    time.Time
 }
 
 func newTopicEnv(t *testing.T) *topicEnv {
-	return &topicEnv{f: newFakeFeishu(t), w: newWorld(), st: &memStore{rows: map[string]notify.Delivery{}}, clock: time.Unix(1_000_000, 0)}
+	return &topicEnv{inactive: map[string]bool{}, f: newFakeFeishu(t), w: newWorld(), st: &memStore{rows: map[string]notify.Delivery{}}, clock: time.Unix(1_000_000, 0)}
 }
 
 // notifier builds a Notifier over the env; ev nil serves no events.
@@ -271,7 +287,7 @@ func (e *topicEnv) notifier(t *testing.T, topics bool, ev stubEvents) *Notifier 
 	t.Helper()
 	n, err := New(Config{Tenant: "t", Provider: "lark", AppID: "a", AppSecret: "s", EncryptKey: "k",
 		APIBase: e.f.srv.URL, AppURL: "http://127.0.0.1:8080/", Topics: topics},
-		Deps{Events: ev, Vouch: stubVouch{}, Members: namedMembers{}, Tasks: worldTasks{e.w},
+		Deps{Events: ev, Vouch: stubVouch{}, Members: namedMembers{inactive: e.inactive}, Tasks: worldTasks{e.w},
 			Queries: worldQueries{w: e.w}, Store: e.st, Executions: nopExec{}, Reviews: nopReview{}, Questions: nopQuestion{},
 			Projects: worldProjects{e.w}, Commits: worldCommits{w: e.w}})
 	if err != nil {
@@ -902,4 +918,30 @@ func setSeq(w *world, id string, seq int64) {
 	t := w.tasks[id]
 	t.Sequence = seq
 	w.tasks[id] = t
+}
+
+// A deactivated member leaves every project group: a member change (an
+// access.changed naming a subject) resyncs the tenant's existing groups, and
+// only active members are kept.
+func TestTopicGroupDropsDeactivatedMember(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 0)
+	e.w.projects["p2"] = catalog.Project{ID: "p2", Name: "P2", Owner: "lark:u1"}
+	e.w.addTask("t2", "p2", 0)
+	mustSync(t, e.notifier(t, true, stubEvents{}))
+	mustTopic(t, e.notifier(t, true, stubEvents{}), "t2")
+	e.inactive["lark:u1"] = true
+	n := e.notifier(t, true, stubEvents{kind: "access.changed", resource: "lark:u1"})
+	e.st.cursor = 0
+	mustSync(t, n)
+	removes := e.f.ops("remove")
+	if len(removes) != 2 || fmt.Sprint(removes[0].Body["id_list"]) != "[u1]" || fmt.Sprint(removes[1].Body["id_list"]) != "[u1]" {
+		t.Fatalf("removes %+v", removes)
+	}
+	if c := e.st.chats["p1"]; !reflect.DeepEqual(c.Members, []string{"lark:owner"}) {
+		t.Fatalf("p1 chat %+v", c)
+	}
+	if c := e.st.chats["p2"]; len(c.Members) != 0 {
+		t.Fatalf("p2 chat %+v", c)
+	}
 }

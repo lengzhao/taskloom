@@ -51,8 +51,10 @@ type Store interface {
 	SetTopicsStart(ctx context.Context, tenant string, seq int64) error
 	ProjectChat(ctx context.Context, tenant, projectID string) (ProjectChat, error) // fault.ErrNotFound
 	SaveProjectChat(ctx context.Context, c ProjectChat) error                       // upsert by (tenant, project)
-	TaskTopic(ctx context.Context, tenant, taskID string) (TaskTopic, error)        // fault.ErrNotFound
-	SaveTaskTopic(ctx context.Context, t TaskTopic) error                           // upsert by (tenant, task)
+	// ProjectChats are all the tenant's project groups, by project ID.
+	ProjectChats(ctx context.Context, tenant string) ([]ProjectChat, error)
+	TaskTopic(ctx context.Context, tenant, taskID string) (TaskTopic, error) // fault.ErrNotFound
+	SaveTaskTopic(ctx context.Context, t TaskTopic) error                    // upsert by (tenant, task)
 	// DirtyTopics are the tenant's topics with Dirty && !Frozen, by task ID.
 	DirtyTopics(ctx context.Context, tenant string) ([]TaskTopic, error)
 }

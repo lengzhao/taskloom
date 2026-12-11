@@ -73,6 +73,27 @@ func (s *Store) ProjectChat(ctx context.Context, tenant, projectID string) (noti
 	}); e != nil {
 		return notify.ProjectChat{}, e
 	}
+	return toChat(row)
+}
+func (s *Store) ProjectChats(ctx context.Context, tenant string) ([]notify.ProjectChat, error) {
+	var rows []notifyChatRow
+	if e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.Where("tenant = ?", tenant).Order("project_id").Find(&rows).Error
+	}); e != nil {
+		return nil, e
+	}
+	out := make([]notify.ProjectChat, 0, len(rows))
+	for _, r := range rows {
+		c, e := toChat(r)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func toChat(row notifyChatRow) (notify.ProjectChat, error) {
 	c := notify.ProjectChat{Tenant: row.Tenant, ProjectID: row.ProjectID, ChatID: row.ChatID, Name: row.Name}
 	if row.Members != "" {
 		if e := json.Unmarshal([]byte(row.Members), &c.Members); e != nil {

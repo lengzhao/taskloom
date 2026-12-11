@@ -71,15 +71,17 @@ type Notifier struct {
 	c   Config
 	d   Deps
 	api *client
-	// names caches display names for one Sync (topics only); sleep and now
+	// names and active cache the active members' display names and
+	// subjects for one Sync (topics only); sleep and now
 	// are the backoff wait (replies, long connection restarts) and the clock,
 	// replaced in tests.
-	names map[string]string
+	names  map[string]string
+	active map[string]bool
 	// topicsStart is the recorded sequence topics started from (nil until
 	// the first Sync with topics on reads it).
 	topicsStart *int64
-	sleep func(context.Context, time.Duration) error
-	now   func() time.Time
+	sleep       func(context.Context, time.Duration) error
+	now         func() time.Time
 	// startWS runs the long connection until ctx ends (callbackMode
 	// "websocket"); tests replace it.
 	startWS func(context.Context) error

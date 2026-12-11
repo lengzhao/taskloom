@@ -186,6 +186,16 @@ func (s *memStore) SaveProjectChat(_ context.Context, c notify.ProjectChat) erro
 	s.chats[c.ProjectID] = c
 	return nil
 }
+func (s *memStore) ProjectChats(context.Context, string) ([]notify.ProjectChat, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []notify.ProjectChat
+	for _, c := range s.chats {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ProjectID < out[j].ProjectID })
+	return out, nil
+}
 func (s *memStore) TaskTopic(_ context.Context, _, taskID string) (notify.TaskTopic, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

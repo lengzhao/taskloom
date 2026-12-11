@@ -31,7 +31,7 @@ const (
 // (topic replies are retried a few times first). With topics on, the root
 // cards held back by the refresh interval are flushed at the end.
 func (n *Notifier) Sync(ctx context.Context) error {
-	n.names = nil
+	n.names, n.active = nil, nil
 	if err := n.syncEvents(ctx); err != nil || !n.c.Topics {
 		return err
 	}
@@ -62,7 +62,7 @@ func (n *Notifier) syncEvents(ctx context.Context) error {
 		if err != nil || len(events) == 0 {
 			return err
 		}
-		ids, projects, access := map[string]bool{}, map[string]bool{}, false
+		ids, projects, access, groups := map[string]bool{}, map[string]bool{}, false, false
 		for _, e := range events {
 			switch e.Kind {
 			case record.EventTaskChanged:
@@ -71,21 +71,34 @@ func (n *Notifier) syncEvents(ctx context.Context) error {
 				// A change of one task's people (a question to a new
 				// participant, a participant added, leaving a project)
 				// touches that task only; any other resource (membership,
-				// project, a first login) may touch every task.
+				// project, a first login) may touch every task. A project
+				// resyncs its own group; anything else (a member activated
+				// or deactivated, a first login) every group.
 				_, err := n.d.Tasks.GetTask(ctx, tenant, e.Resource)
 				switch {
 				case err == nil:
 					ids[e.Resource] = true
 				case errors.Is(err, fault.ErrNotFound):
 					access = true
-					if n.c.Topics {
-						if err = n.addProject(ctx, projects, e.Resource); err != nil {
+					if n.c.Topics && !groups {
+						isProject, err := n.addProject(ctx, projects, e.Resource)
+						if err != nil {
 							return err
 						}
+						groups = !isProject
 					}
 				default:
 					return err
 				}
+			}
+		}
+		if groups {
+			chats, err := n.d.Store.ProjectChats(ctx, tenant)
+			if err != nil {
+				return err
+			}
+			for _, c := range chats {
+				projects[c.ProjectID] = true
 			}
 		}
 		for _, id := range sorted(projects) {
@@ -123,25 +136,26 @@ func (n *Notifier) syncEvents(ctx context.Context) error {
 
 // addProject adds resource to projects when it names a project that already
 // has a topic group: its name and members are synced. A project without a
-// group gets one when its first task is pushed.
-func (n *Notifier) addProject(ctx context.Context, projects map[string]bool, resource string) error {
-	_, err := n.d.Projects.GetProject(ctx, n.c.Tenant, resource)
+// group gets one when its first task is pushed. isProject says resource
+// names a project.
+func (n *Notifier) addProject(ctx context.Context, projects map[string]bool, resource string) (isProject bool, err error) {
+	_, err = n.d.Projects.GetProject(ctx, n.c.Tenant, resource)
 	switch {
 	case err == nil:
 	case errors.Is(err, fault.ErrNotFound):
-		return nil
+		return false, nil
 	default:
-		return err
+		return false, err
 	}
 	_, err = n.d.Store.ProjectChat(ctx, n.c.Tenant, resource)
 	switch {
 	case err == nil:
 		projects[resource] = true
-		return nil
+		return true, nil
 	case errors.Is(err, fault.ErrNotFound):
-		return nil
+		return true, nil
 	}
-	return err
+	return true, err
 }
 
 // markTopicsStart records, with topics on and only the first time, the cursor

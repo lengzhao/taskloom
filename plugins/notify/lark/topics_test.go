@@ -1048,3 +1048,34 @@ func TestTopicRootFailedUpdateRetrySpaced(t *testing.T) {
 		t.Fatalf("%d update attempts after %s, topic %+v", got, refreshInterval, e.st.topics["t1"])
 	}
 }
+
+// A move whose topic send fails keeps the DM card and its record: the DM card
+// stays valid. The move is not retried later (the record still covers the
+// wait), so nothing is sent twice.
+func TestTopicMoveKeepsDirectCardOnSendFailure(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	e.w.ask("t1", "q1", "lark:u1")
+	mustSync(t, e.notifier(t, false, stubEvents{}))
+	dm := e.st.rows["lark:u1/t1"]
+	e.f.setFail(func(c feishuCall, _ int) int {
+		if c.Op == "reply" {
+			return 230001
+		}
+		return 0
+	})
+	n := e.notifier(t, true, stubEvents{})
+	e.resync(t, n)
+	if ups := e.f.ops("update"); len(ups) != 0 {
+		t.Fatalf("DM card turned static though the topic send failed: %+v", ups)
+	}
+	if got := e.st.rows["lark:u1/t1"]; got != dm {
+		t.Fatalf("record %+v, want %+v", got, dm)
+	}
+	e.f.setFail(nil)
+	e.resync(t, n)
+	if len(e.f.ops("update")) != 0 || len(e.f.ops("reply")) != 1 || e.st.rows["lark:u1/t1"] != dm {
+		t.Fatalf("after recovery: %d updates %d replies, record %+v",
+			len(e.f.ops("update")), len(e.f.ops("reply")), e.st.rows["lark:u1/t1"])
+	}
+}

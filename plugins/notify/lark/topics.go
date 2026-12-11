@@ -248,11 +248,12 @@ func (n *Notifier) openTopic(ctx context.Context, projectID string, isNew bool, 
 }
 
 // moveCards moves the action cards of a newly opened topic's task into it.
-// For each group member whose recorded wait still holds, the card is pushed
-// again, now into the topic, so the record names the topic card, and only
-// then is the DM card turned static (noteMovedToGroup): a storage fault in
-// the push leaves the DM card as it was. A wait known but not pushed is
-// pushed there too. A wait that changed is left to reconcile, which runs next.
+// For each group member whose recorded wait still holds, a DM card is sent
+// again, now into the topic; only once that send went through is the record
+// changed to name the topic card and the DM card turned static
+// (noteMovedToGroup). A failed send or a storage fault leaves the DM card and
+// its record as they were (the move is not retried: the DM card still
+// works). A wait known but not pushed is pushed into the topic. A wait that changed is left to reconcile, which runs next.
 func (n *Notifier) moveCards(ctx context.Context, chat notify.ProjectChat, view taskview.View) error {
 	ds, err := n.d.Store.TaskDeliveries(ctx, n.c.Tenant, view.Task.ID)
 	if err != nil {
@@ -271,12 +272,23 @@ func (n *Notifier) moveCards(ctx context.Context, chat notify.ProjectChat, view 
 		if !w.waiting() || !w.same(d) {
 			continue
 		}
-		if err = n.push(ctx, d.Subject, view.Task.ID, w); err != nil {
+		if d.MessageID == "" {
+			if err = n.push(ctx, d.Subject, view.Task.ID, w); err != nil {
+				return err
+			}
+			continue
+		}
+		rec, err := n.sendCard(ctx, d.Subject, view.Task.ID, w)
+		if err != nil {
 			return err
 		}
-		if d.MessageID != "" {
-			n.expire(ctx, d.MessageID, view.Task.Title, link, noteMovedToGroup)
+		if rec.MessageID == "" {
+			continue // not moved: the DM card and its record stay valid
 		}
+		if err = n.record(ctx, rec); err != nil {
+			return err
+		}
+		n.expire(ctx, d.MessageID, view.Task.Title, link, noteMovedToGroup)
 	}
 	return nil
 }

@@ -323,27 +323,41 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 // record is saved even if ctx was cancelled: delivery is then uncertain, and
 // a missed card beats a duplicate one.
 func (n *Notifier) push(ctx context.Context, subject, taskID string, w wait) error {
+	rec, err := n.sendCard(ctx, subject, taskID, w)
+	if err != nil {
+		return err
+	}
+	return n.record(ctx, rec)
+}
+
+// sendCard sends the card push records, and returns the record to save:
+// MessageID "" when nothing was sent (their own action, an unrenderable role
+// or a failed send). Only storage faults are returned, before any send.
+func (n *Notifier) sendCard(ctx context.Context, subject, taskID string, w wait) (notify.Delivery, error) {
 	rec := notify.Delivery{Tenant: n.c.Tenant, Subject: subject, TaskID: taskID, Role: string(w.role), Object: w.object}
 	by := ""
 	if w.role == taskview.ActorAssignee {
 		var err error
 		if by, err = n.d.Tasks.AssignedBy(ctx, n.c.Tenant, taskID); err != nil {
-			return err
+			return rec, err
 		}
 	}
 	if ownAction(w.view, by) {
-		return n.d.Store.SaveDelivery(ctx, rec)
+		return rec, nil
 	}
 	in := n.cardFor(ctx, w.view, subject, w.role)
 	if renderCard(in) == nil {
-		return n.d.Store.SaveDelivery(ctx, rec)
+		return rec, nil
 	}
 	id, err := n.deliver(ctx, subject, taskID, in)
-	if err != nil {
-		return err
-	}
 	rec.MessageID = id
-	if err = n.d.Store.SaveDelivery(context.WithoutCancel(ctx), rec); err != nil {
+	return rec, err
+}
+
+// record saves a delivery whose send was attempted, even if ctx was
+// cancelled, then reports the cancellation.
+func (n *Notifier) record(ctx context.Context, rec notify.Delivery) error {
+	if err := n.d.Store.SaveDelivery(context.WithoutCancel(ctx), rec); err != nil {
 		return err
 	}
 	return ctx.Err()

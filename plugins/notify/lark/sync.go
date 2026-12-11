@@ -92,14 +92,17 @@ func (n *Notifier) syncEvents(ctx context.Context) error {
 				return err
 			}
 		}
+		// With topics on, the topic comes first: it is opened (moving
+		// existing cards into it) and new commits are replied before a new
+		// action card lands in it.
 		for _, id := range sorted(ids) {
-			if err = n.reconcile(ctx, id); err != nil {
-				return err
-			}
 			if n.c.Topics {
 				if err = n.topic(ctx, id); err != nil {
 					return err
 				}
+			}
+			if err = n.reconcile(ctx, id); err != nil {
+				return err
 			}
 		}
 		seq = events[len(events)-1].Sequence
@@ -271,7 +274,8 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 	return nil
 }
 
-// push sends the card for the role the person now waits in and records it.
+// push sends the card for the role the person now waits in (deliver picks
+// the topic or a DM) and records it.
 // Their own action, an unrenderable role or a failed send is recorded as
 // known but not pushed, and never retried. Once a send was attempted the
 // record is saved even if ctx was cancelled: delivery is then uncertain, and
@@ -288,14 +292,13 @@ func (n *Notifier) push(ctx context.Context, subject, taskID string, w wait) err
 	if ownAction(w.view, by) {
 		return n.d.Store.SaveDelivery(ctx, rec)
 	}
-	body := renderCard(n.cardFor(ctx, w.view, subject, w.role))
-	if body == nil {
+	in := n.cardFor(ctx, w.view, subject, w.role)
+	if renderCard(in) == nil {
 		return n.d.Store.SaveDelivery(ctx, rec)
 	}
-	id, err := n.api.send(ctx, strings.TrimPrefix(subject, n.c.Provider+":"), body)
+	id, err := n.deliver(ctx, subject, taskID, in)
 	if err != nil {
-		slog.Default().Warn("lark notify: send failed; not retried", slog.String("task", taskID),
-			slog.String("subject", subject), slog.String("error", err.Error()))
+		return err
 	}
 	rec.MessageID = id
 	if err = n.d.Store.SaveDelivery(context.WithoutCancel(ctx), rec); err != nil {

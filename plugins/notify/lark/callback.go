@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -31,6 +32,7 @@ const (
 	toastEmpty     = "请先填写内容"
 	toastInput     = "输入有误"
 	toastFailed    = "暂时无法处理，请打开任务查看"
+	toastNotYours  = "这张卡片是给 %s 的"
 )
 
 // Routes serves the card callback. Feishu calls it cross-origin and signs it,
@@ -132,7 +134,7 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 	subject := n.c.Provider + ":" + ev.Operator.UserID
 	d, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, v.T)
 	if errors.Is(err, fault.ErrNotFound) || (err == nil && (d.MessageID == "" || d.MessageID != ev.Context.OpenMessageID)) {
-		return "error", toastStale
+		return n.notMine(ctx, v, ev.Context.OpenMessageID)
 	}
 	if err != nil {
 		return n.failed(v, err)
@@ -184,6 +186,36 @@ func (n *Notifier) act(ctx context.Context, cb callback) (string, string) {
 		_, err = n.d.Executions.Assign(ctx, token, key, execution.Assignment{TaskID: v.T, Subject: v.S})
 	}
 	return n.outcome(v, err)
+}
+
+// notMine answers a click on a card that is not the clicker's: a card in a
+// topic another member clicked names its recipient; any other is stale.
+func (n *Notifier) notMine(ctx context.Context, v cbValue, messageID string) (string, string) {
+	ds, err := n.d.Store.TaskDeliveries(ctx, n.c.Tenant, v.T)
+	if err != nil {
+		return n.failed(v, err)
+	}
+	for _, d := range ds {
+		if d.MessageID == messageID {
+			return "error", fmt.Sprintf(toastNotYours, n.memberName(ctx, d.Subject))
+		}
+	}
+	return "error", toastStale
+}
+
+// memberName looks up one subject's display name, falling back to the
+// subject without its provider prefix. The callback runs beside Sync, so it
+// does not use Sync's name cache.
+func (n *Notifier) memberName(ctx context.Context, subject string) string {
+	ms, err := n.d.Members.ListActiveMembers(ctx, n.c.Tenant, az.MemberQuery{Subject: subject})
+	if err == nil {
+		for _, m := range ms {
+			if m.Subject == subject && m.Name != "" {
+				return m.Name
+			}
+		}
+	}
+	return strings.TrimPrefix(subject, n.c.Provider+":")
 }
 
 // outcome maps a command result to a toast; internal error text never

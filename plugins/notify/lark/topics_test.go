@@ -21,6 +21,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
@@ -130,12 +131,14 @@ type world struct {
 	parent   map[string]string
 	commits  map[string][]commit.Commit
 	projects map[string]catalog.Project
-	seq      int64
+	// questions are each task's open questions, asked by the owner.
+	questions map[string][]taskview.OpenQuestion
+	seq       int64
 }
 
 func newWorld() *world {
 	return &world{tasks: map[string]task.Task{}, phase: map[string]flow.Phase{}, parent: map[string]string{},
-		commits: map[string][]commit.Commit{}, projects: map[string]catalog.Project{
+		commits: map[string][]commit.Commit{}, questions: map[string][]taskview.OpenQuestion{}, projects: map[string]catalog.Project{
 			"p1": {ID: "p1", Name: "P1", Owner: "lark:owner", Members: []string{"lark:u1", "agent:a1", "admin"}},
 		}}
 }
@@ -152,6 +155,17 @@ func (w *world) addCommit(taskID, kind, body string) {
 	w.seq++
 	w.commits[taskID] = append(w.commits[taskID], commit.Commit{TaskID: taskID, ID: fmt.Sprint("c", w.seq),
 		Author: "lark:u1", Kind: kind, Body: fmt.Sprint(body, " ", w.seq), Sequence: w.seq, CreatedAt: time.Unix(w.seq, 0)})
+}
+
+// ask has the owner ask addressee a question on the task: a question commit
+// and an open question the addressee now waits on.
+func (w *world) ask(taskID, questionID, addressee string) {
+	w.addCommit(taskID, "question", "能否确认")
+	cs := w.commits[taskID]
+	cs[len(cs)-1].Author = "lark:owner"
+	w.questions[taskID] = append(w.questions[taskID], taskview.OpenQuestion{
+		Question: question.Question{TaskID: taskID, ID: questionID, Addressee: addressee},
+		Asker:    "lark:owner", Body: "能否确认"})
 }
 
 type worldTasks struct{ w *world }
@@ -184,6 +198,13 @@ func (q worldQueries) Read(_ context.Context, token, id string, _ taskview.Timel
 	}
 	if cs := q.w.commits[id]; len(cs) > 0 {
 		v.Commits = cs[len(cs)-1:]
+	}
+	if qs := q.w.questions[id]; len(qs) > 0 {
+		v.Questions, v.NextActor = qs, taskview.ActorAddressee
+		for _, oq := range qs {
+			v.Participants = append(v.Participants, oq.Addressee)
+			v.ForMe = v.ForMe || oq.Addressee == v.Viewer
+		}
 	}
 	return v, nil
 }
@@ -229,7 +250,8 @@ func (namedMembers) ListActiveMembers(_ context.Context, _ string, q az.MemberQu
 	if q.Kind != "" {
 		return nil, nil
 	}
-	return []az.MemberOption{{Subject: "lark:owner", Name: "老板"}, {Subject: "lark:u1", Name: "小明"}}, nil
+	return []az.MemberOption{{Subject: "lark:owner", Name: "老板"}, {Subject: "lark:u1", Name: "小明"},
+		{Subject: "lark:x1", Name: "小红"}}, nil
 }
 
 type topicEnv struct {
@@ -679,5 +701,161 @@ func TestTopicNoticeFailureSkipsCommit(t *testing.T) {
 	last := lines[len(lines)-2:]
 	if !strings.Contains(last[0], "有 2 条动态未能同步") || !strings.Contains(last[1], "third") {
 		t.Fatalf("after recovery: %v", last)
+	}
+}
+
+func mustSync(t *testing.T, n *Notifier) {
+	t.Helper()
+	if err := n.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// resync replays the one stub event (task t1 changed) on the next Sync.
+func (e *topicEnv) resync(t *testing.T, n *Notifier) {
+	t.Helper()
+	e.st.cursor = 0
+	mustSync(t, n)
+}
+
+func mustContain(t *testing.T, what, got string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(got, w) {
+			t.Fatalf("%s lacks %q: %s", what, w, got)
+		}
+	}
+}
+
+// A question on a project task: the question reply lands in the topic first,
+// then the action card as a reply that @s the addressee; nothing by DM.
+func TestTopicActionCardRepliedInThread(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustSync(t, n)
+	root := e.st.topics["t1"].RootMessageID
+	e.w.ask("t1", "q1", "lark:u1")
+	e.resync(t, n)
+	if sends := e.f.ops("send"); len(sends) != 1 || sends[0].Target != "oc_1" {
+		t.Fatalf("sends besides the root card: %+v", sends)
+	}
+	replies := e.f.ops("reply")
+	if len(replies) != 2 {
+		t.Fatalf("replies %+v", replies)
+	}
+	mustContain(t, "question reply", fmt.Sprint(replies[0].Body["content"]), "老板（提问）")
+	card := replies[1]
+	if card.Target != root || card.Body["msg_type"] != "interactive" {
+		t.Fatalf("card reply %+v", card)
+	}
+	mustContain(t, "card", fmt.Sprint(card.Body["content"]), `\u003cat id=u1\u003e`, "有人向你提问", `"q":"q1"`)
+	d := e.st.rows["lark:u1/t1"]
+	if d.MessageID == "" || d.MessageID == root || d.Object != "q1" {
+		t.Fatalf("delivery %+v", d)
+	}
+	e.resync(t, n) // already pushed: not again
+	if got := len(e.f.ops("reply")); got != 2 {
+		t.Fatalf("%d replies after resync", got)
+	}
+}
+
+// Someone outside the project gets the card by DM, without an @, and the
+// topic says who was notified.
+func TestTopicActionCardOutsiderGetsDirect(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustSync(t, n)
+	e.w.ask("t1", "q1", "lark:x1")
+	e.resync(t, n)
+	var dms []feishuCall
+	for _, s := range e.f.ops("send") {
+		if s.Target == "x1" {
+			dms = append(dms, s)
+		}
+	}
+	if len(dms) != 1 || strings.Contains(fmt.Sprint(dms[0].Body["content"]), "at id") {
+		t.Fatalf("DMs %+v", dms)
+	}
+	lines := e.f.replyLines()
+	if len(lines) != 2 || !strings.Contains(lines[1], "已通知 小红 处理") {
+		t.Fatalf("replies %v", lines)
+	}
+	if d := e.st.rows["lark:x1/t1"]; d.MessageID == "" || strings.Contains(fmt.Sprint(e.f.ops("reply")[1].Body["msg_type"]), "interactive") {
+		t.Fatalf("delivery %+v", d)
+	}
+	e.resync(t, n) // the line comes with the push only
+	if got := len(e.f.replyLines()); got != 2 {
+		t.Fatalf("%d replies after resync", got)
+	}
+}
+
+// Opening the topic moves the card already sent by DM: the DM turns static,
+// the card is replied into the topic, the record names the new message, and
+// later syncs push nothing more. A wait known but not pushed is sent there too.
+func TestTopicMovesExistingDirectCard(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	e.w.ask("t1", "q1", "lark:u1")
+	mustSync(t, e.notifier(t, false, stubEvents{}))
+	dm := e.st.rows["lark:u1/t1"].MessageID
+	if sends := e.f.ops("send"); len(sends) != 1 || sends[0].Target != "u1" || dm == "" {
+		t.Fatalf("phase one DM %+v", sends)
+	}
+	n := e.notifier(t, true, stubEvents{})
+	e.resync(t, n)
+	ups := e.f.ops("update")
+	if len(ups) != 1 || ups[0].Target != dm {
+		t.Fatalf("updates %+v", ups)
+	}
+	mustContain(t, "moved DM", fmt.Sprint(ups[0].Body["content"]), "已移到项目群")
+	replies := e.f.ops("reply")
+	if len(replies) != 1 || replies[0].Target != e.st.topics["t1"].RootMessageID {
+		t.Fatalf("replies %+v", replies)
+	}
+	mustContain(t, "card", fmt.Sprint(replies[0].Body["content"]), `\u003cat id=u1\u003e`, "有人向你提问")
+	if got := e.st.rows["lark:u1/t1"].MessageID; got == dm || got == "" {
+		t.Fatal("record still names", got)
+	}
+	e.resync(t, n)
+	if len(e.f.ops("reply")) != 1 || len(e.f.ops("send")) != 2 || len(e.f.ops("update")) != 1 {
+		t.Fatalf("pushed again: %d replies %d sends %d updates",
+			len(e.f.ops("reply")), len(e.f.ops("send")), len(e.f.ops("update")))
+	}
+
+	// Known but not pushed (the DM send had failed): sent into the topic.
+	e = newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	e.w.ask("t1", "q1", "lark:u1")
+	e.st.rows["lark:u1/t1"] = notify.Delivery{Tenant: "t", Subject: "lark:u1", TaskID: "t1", Role: "addressee", Object: "q1"}
+	n = e.notifier(t, true, stubEvents{})
+	mustSync(t, n)
+	if len(e.f.ops("update")) != 0 || len(e.f.ops("reply")) != 1 || e.st.rows["lark:u1/t1"].MessageID == "" {
+		t.Fatalf("unpushed wait: %d updates %d replies, record %+v",
+			len(e.f.ops("update")), len(e.f.ops("reply")), e.st.rows["lark:u1/t1"])
+	}
+}
+
+// Another group member clicking someone's card is told whose it is; nothing
+// runs (nopQuestion would panic on Answer).
+func TestTopicCardClickedByOtherMember(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	e.w.ask("t1", "q1", "lark:u1")
+	n := e.notifier(t, true, stubEvents{})
+	mustSync(t, n)
+	var cb callback
+	cb.Header.EventID, cb.Header.EventType = "ev1", "card.action.trigger"
+	cb.Event.Operator.UserID = "owner"
+	cb.Event.Action.Value = cbValue{A: "answer", T: "t1", Q: "q1"}
+	cb.Event.Action.FormValue = map[string]any{"answer": "好"}
+	cb.Event.Context.OpenMessageID = e.st.rows["lark:u1/t1"].MessageID
+	if kind, toast := n.act(context.Background(), cb); kind != "error" || toast != "这张卡片是给 小明 的" {
+		t.Fatalf("toast %s %q", kind, toast)
+	}
+	cb.Event.Context.OpenMessageID = "om_unknown"
+	if _, toast := n.act(context.Background(), cb); toast != toastStale {
+		t.Fatalf("unknown card toast %q", toast)
 	}
 }

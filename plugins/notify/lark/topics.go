@@ -26,6 +26,8 @@ const (
 	commitBatch   = 100
 	statusDone    = "已完成"
 	statusCancel  = "已取消"
+	// noteMovedToGroup is the note left on a DM card moved into a topic.
+	noteMovedToGroup = "已移到项目群"
 )
 
 // replyBackoff is the wait before each retry of a failed reply.
@@ -223,7 +225,117 @@ func (n *Notifier) openTopic(ctx context.Context, projectID string, view taskvie
 	if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
 		return err
 	}
+	if err = n.moveCards(ctx, chat, view); err != nil {
+		return err
+	}
 	return ctx.Err()
+}
+
+// moveCards moves the action cards of a newly opened topic's task into it.
+// For each group member whose recorded wait still holds, a DM card is turned
+// static (noteMovedToGroup) and the card is pushed again, now into the topic,
+// so the record names the topic card; a wait known but not pushed is pushed
+// there too. A wait that changed is left to reconcile, which runs next.
+func (n *Notifier) moveCards(ctx context.Context, chat notify.ProjectChat, view taskview.View) error {
+	ds, err := n.d.Store.TaskDeliveries(ctx, n.c.Tenant, view.Task.ID)
+	if err != nil {
+		return err
+	}
+	sort.Slice(ds, func(i, j int) bool { return ds[i].Subject < ds[j].Subject })
+	link := n.link(view.Task.ID)
+	for _, d := range ds {
+		if !inGroup(chat, d.Subject) {
+			continue
+		}
+		w, err := n.waitingFor(ctx, d.Subject, view.Task.ID)
+		if err != nil {
+			return err
+		}
+		if !w.waiting() || !w.same(d) {
+			continue
+		}
+		if d.MessageID != "" {
+			n.expire(ctx, d.MessageID, view.Task.Title, link, noteMovedToGroup)
+		}
+		if err = n.push(ctx, d.Subject, view.Task.ID, w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deliver sends one action card and returns its message ID ("" when the send
+// failed, which is logged and not retried). A project task's card goes into
+// its topic, @-ing the person, when they are in the project's group;
+// otherwise (topics off, no project or topic yet, an outsider) it goes by
+// DM, and for an outsider the topic also gets one line "已通知 <名字> 处理".
+// Only storage faults are returned, all before anything is sent.
+func (n *Notifier) deliver(ctx context.Context, subject, taskID string, in cardInput) (string, error) {
+	tp, member, err := n.cardTopic(ctx, subject, taskID)
+	if err != nil {
+		return "", err
+	}
+	userID := strings.TrimPrefix(subject, n.c.Provider+":")
+	if member {
+		in.Mention = userID
+		id, err := n.api.replyInThread(ctx, tp.RootMessageID, "interactive", renderCard(in))
+		if err != nil {
+			n.warn("topic card reply failed; not retried", taskID, err)
+		}
+		return id, nil
+	}
+	var line []byte
+	if tp.RootMessageID != "" {
+		line, _ = json.Marshal(obj{"zh_cn": obj{"content": []any{[]obj{{"tag": "text",
+			"text": "已通知 " + n.memberName(ctx, subject) + " 处理"}}}}})
+	}
+	id, err := n.api.send(ctx, userID, renderCard(in))
+	if err != nil {
+		n.warn("send failed; not retried", taskID, err)
+		return "", nil
+	}
+	if line != nil {
+		if _, err = n.api.replyInThread(ctx, tp.RootMessageID, "post", line); err != nil {
+			n.warn("notified line failed; not retried", taskID, err)
+		}
+	}
+	return id, nil
+}
+
+// cardTopic is the topic of a project task's action cards (topics on and the
+// topic opened), and whether the person is in its project's group.
+func (n *Notifier) cardTopic(ctx context.Context, subject, taskID string) (notify.TaskTopic, bool, error) {
+	if !n.c.Topics {
+		return notify.TaskTopic{}, false, nil
+	}
+	t, err := n.d.Tasks.GetTask(ctx, n.c.Tenant, taskID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return notify.TaskTopic{}, false, nil
+	}
+	if err != nil || t.ProjectID == "" {
+		return notify.TaskTopic{}, false, err
+	}
+	tp, err := n.d.Store.TaskTopic(ctx, n.c.Tenant, taskID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return notify.TaskTopic{}, false, nil
+	}
+	if err != nil {
+		return notify.TaskTopic{}, false, err
+	}
+	chat, err := n.d.Store.ProjectChat(ctx, n.c.Tenant, tp.ProjectID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return tp, false, nil
+	}
+	if err != nil {
+		return notify.TaskTopic{}, false, err
+	}
+	return tp, inGroup(chat, subject), nil
+}
+
+// inGroup says the subject is among the group's saved (sorted) members.
+func inGroup(chat notify.ProjectChat, subject string) bool {
+	i := sort.SearchStrings(chat.Members, subject)
+	return i < len(chat.Members) && chat.Members[i] == subject
 }
 
 // parentLine tells the parent's topic, if it has one, that a subtask ended.

@@ -101,7 +101,7 @@ func (n *Notifier) syncGroup(ctx context.Context, projectID string) (notify.Proj
 // members, adds the rest batch by batch and records who got in.
 func (n *Notifier) createGroup(ctx context.Context, p catalog.Project, want []string) (notify.ProjectChat, bool, error) {
 	first := want[:min(len(want), feishuIDBatch)]
-	chatID, err := n.api.createChat(ctx, p.Name, p.Description, n.userIDs(first))
+	chatID, err := n.api.createChat(ctx, p.Name, p.Description, n.feishuIDs(first))
 	if err != nil {
 		n.warn("chat create failed; retried on the next push", p.ID, err)
 		return notify.ProjectChat{}, false, nil
@@ -121,7 +121,7 @@ func (n *Notifier) changeMembers(ctx context.Context, chatID string, subjects []
 	for len(subjects) > 0 {
 		batch := subjects[:min(len(subjects), feishuIDBatch)]
 		subjects = subjects[len(batch):]
-		if err := call(ctx, chatID, n.userIDs(batch)); err != nil {
+		if err := call(ctx, chatID, n.feishuIDs(batch)); err != nil {
 			n.warn("chat members change failed", chatID, err)
 			continue
 		}
@@ -143,14 +143,17 @@ func (n *Notifier) groupMembers(p catalog.Project) []string {
 	return sorted(set)
 }
 
-// userIDs strips the provider prefix: the Feishu user_id of each subject.
-func (n *Notifier) userIDs(subjects []string) []string {
+// feishuIDs strips the provider prefix: the Feishu ID (of the configured
+// idType) of each subject.
+func (n *Notifier) feishuIDs(subjects []string) []string {
 	out := make([]string, 0, len(subjects))
 	for _, s := range subjects {
-		out = append(out, strings.TrimPrefix(s, n.c.Provider+":"))
+		out = append(out, n.feishuID(s))
 	}
 	return out
 }
+
+func (n *Notifier) feishuID(subject string) string { return strings.TrimPrefix(subject, n.c.Provider+":") }
 
 // topic keeps one project task's topic: opened with a root card the first
 // time, then new commits replied into it and the root card refreshed. A task
@@ -304,9 +307,9 @@ func (n *Notifier) deliver(ctx context.Context, subject, taskID string, in cardI
 	if err != nil {
 		return "", err
 	}
-	userID := strings.TrimPrefix(subject, n.c.Provider+":")
+	feishuID := n.feishuID(subject)
 	if member {
-		in.Mention = userID
+		in.Mention = feishuID
 		id, err := n.api.replyInThread(ctx, tp.RootMessageID, "interactive", renderCard(in))
 		if err != nil {
 			n.warn("topic card reply failed; not retried", taskID, err)
@@ -318,7 +321,7 @@ func (n *Notifier) deliver(ctx context.Context, subject, taskID string, in cardI
 		line, _ = json.Marshal(obj{"zh_cn": obj{"content": []any{[]obj{{"tag": "text",
 			"text": "已通知 " + n.memberName(ctx, subject) + " 处理"}}}}})
 	}
-	id, err := n.api.send(ctx, userID, renderCard(in))
+	id, err := n.api.send(ctx, feishuID, renderCard(in))
 	if err != nil {
 		n.warn("send failed; not retried", taskID, err)
 		return "", nil
@@ -573,7 +576,7 @@ func (n *Notifier) rootInput(v taskview.View) topicInput {
 		in.LatestAt = c.CreatedAt
 	}
 	if n.isLark(v.Task.Owner) {
-		in.Mention = strings.TrimPrefix(v.Task.Owner, n.c.Provider+":")
+		in.Mention = n.feishuID(v.Task.Owner)
 	}
 	return in
 }

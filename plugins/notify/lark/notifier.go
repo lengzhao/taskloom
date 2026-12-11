@@ -118,6 +118,7 @@ func New(c Config, d Deps) (*Notifier, error) {
 	}
 	n := &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{}),
 		sleep: sleepCtx, now: time.Now}
+	n.api.idType = c.IDType
 	n.startWS = n.runWS
 	return n, nil
 }

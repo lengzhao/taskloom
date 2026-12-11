@@ -59,6 +59,7 @@ type callback struct {
 	Event struct {
 		Operator struct {
 			UserID string `json:"user_id"`
+			OpenID string `json:"open_id"`
 		} `json:"operator"`
 		Action struct {
 			Value     cbValue        `json:"value"`
@@ -73,13 +74,18 @@ type callback struct {
 // action is a card click independent of how it arrived: the HTTP callback
 // and the long connection both convert to it before act.
 type action struct {
-	EventID, OperatorUserID, OpenMessageID string
-	Value                                  cbValue
-	FormValue                              map[string]any
+	EventID, OperatorID, OpenMessageID string
+	Value                              cbValue
+	FormValue                          map[string]any
 }
 
-func (cb callback) action() action {
-	return action{EventID: cb.Header.EventID, OperatorUserID: cb.Event.Operator.UserID,
+// action converts the callback; the operator is named by idType.
+func (cb callback) action(idType string) action {
+	op := cb.Event.Operator.UserID
+	if idType == "open_id" {
+		op = cb.Event.Operator.OpenID
+	}
+	return action{EventID: cb.Header.EventID, OperatorID: op,
 		OpenMessageID: cb.Event.Context.OpenMessageID, Value: cb.Event.Action.Value, FormValue: cb.Event.Action.FormValue}
 }
 
@@ -117,7 +123,7 @@ func (n *Notifier) serveCallback(w http.ResponseWriter, r *http.Request) {
 	case cb.Header.EventType == "card.action.trigger":
 		ctx, cancel := context.WithTimeout(r.Context(), callbackBudget)
 		defer cancel()
-		kind, text := n.act(ctx, cb.action())
+		kind, text := n.act(ctx, cb.action(n.c.IDType))
 		reply(w, map[string]any{"toast": map[string]string{"type": kind, "content": text}})
 	default:
 		reply(w, map[string]any{})
@@ -144,10 +150,10 @@ func (n *Notifier) open(raw []byte) (callback, error) {
 // command as them; it returns the toast type and text.
 func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 	v := a.Value
-	if a.OperatorUserID == "" || v.T == "" || a.OpenMessageID == "" || a.EventID == "" {
+	if a.OperatorID == "" || v.T == "" || a.OpenMessageID == "" || a.EventID == "" {
 		return "error", toastStale
 	}
-	subject := n.c.Provider + ":" + a.OperatorUserID
+	subject := n.c.Provider + ":" + a.OperatorID
 	d, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, v.T)
 	if errors.Is(err, fault.ErrNotFound) || (err == nil && (d.MessageID == "" || d.MessageID != a.OpenMessageID)) {
 		return n.notMine(ctx, v, a.OpenMessageID)

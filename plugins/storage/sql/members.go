@@ -128,3 +128,19 @@ func (s *Store) ListMembers(ctx context.Context, tenant string) ([]az.DirectoryM
 	})
 	return out, e
 }
+
+// ListOwnedAgents is AgentsOf without the active filter: stopped Agents are
+// listed too, so their owner can find and reactivate them.
+func (s *Store) ListOwnedAgents(ctx context.Context, tenant, owner string) ([]az.DirectoryMember, error) {
+	out := []az.DirectoryMember{}
+	if owner == "" {
+		return out, nil
+	}
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.role, m.active").
+			Joins("JOIN principal_rows AS p ON p.tenant = m.tenant AND p.subject = m.subject").
+			Where("m.tenant = ? AND m.role IN ? AND p.kind = ? AND p.owner_id = ?", tenant, []string{"member", "admin"}, "agent", owner).
+			Order("m.subject").Scan(&out).Error
+	})
+	return out, e
+}

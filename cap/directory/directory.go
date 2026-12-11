@@ -34,4 +34,7 @@ type Queries interface {
 	// People pages the active member directory, readable by any active member,
 	// Agents included: it is where an addressee or assignee is picked.
 	People(ctx context.Context, credential string, q authorization.MemberQuery) (PeoplePage, error)
+	// OwnAgents lists the caller's own Agents, inactive ones included. Only an
+	// active human member may ask.
+	OwnAgents(ctx context.Context, credential string) ([]authorization.DirectoryMember, error)
 }

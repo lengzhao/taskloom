@@ -33,6 +33,7 @@ func init() { slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil))) }
 // feishuCall is one request the fake Feishu received.
 type feishuCall struct {
 	Op, Target string // Op: create, add, remove, rename, send, reply, update
+	Query      string // the raw query string, e.g. receive_id_type=user_id
 	Body       map[string]any
 }
 
@@ -62,7 +63,7 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	var body map[string]any
 	_ = json.Unmarshal(raw, &body)
-	c := feishuCall{Body: body}
+	c := feishuCall{Body: body, Query: r.URL.RawQuery}
 	parts := strings.Split(path, "/") // im v1 chats|messages [id] [members|reply]
 	switch {
 	case parts[2] == "chats" && len(parts) == 3:
@@ -263,6 +264,7 @@ func (s worldFiles) ListFiles(_ context.Context, _, taskID, _ string) ([]file.Fi
 type namedMembers struct {
 	stubMembers
 	inactive map[string]bool
+	extra    []string
 }
 
 func (m namedMembers) ListActiveMembers(_ context.Context, _ string, q az.MemberQuery) ([]az.MemberOption, error) {
@@ -279,6 +281,9 @@ func (m namedMembers) ListActiveMembers(_ context.Context, _ string, q az.Member
 	for i := range 120 {
 		out = append(out, az.MemberOption{Subject: fmt.Sprintf("lark:m%03d", i)})
 	}
+	for _, s := range m.extra {
+		out = append(out, az.MemberOption{Subject: s})
+	}
 	return out, nil
 }
 
@@ -290,6 +295,12 @@ type topicEnv struct {
 	st       *memStore
 	sleep    []time.Duration
 	clock    time.Time
+	// idType is the configured Feishu ID type ("" = default user_id);
+	// questions, when set, replaces nopQuestion.
+	idType    string
+	questions question.Commands
+	// extra are more active members (see namedMembers).
+	extra []string
 }
 
 func newTopicEnv(t *testing.T) *topicEnv {
@@ -299,10 +310,14 @@ func newTopicEnv(t *testing.T) *topicEnv {
 // notifier builds a Notifier over the env; ev nil serves no events.
 func (e *topicEnv) notifier(t *testing.T, topics bool, ev stubEvents) *Notifier {
 	t.Helper()
+	var qs question.Commands = nopQuestion{}
+	if e.questions != nil {
+		qs = e.questions
+	}
 	n, err := New(Config{Tenant: "t", Provider: "lark", AppID: "a", AppSecret: "s", EncryptKey: "k",
-		APIBase: e.f.srv.URL, AppURL: "http://127.0.0.1:8080/", Topics: topics},
-		Deps{Events: ev, Vouch: stubVouch{}, Members: namedMembers{inactive: e.inactive}, Tasks: worldTasks{e.w},
-			Queries: worldQueries{w: e.w}, Store: e.st, Executions: nopExec{}, Reviews: nopReview{}, Questions: nopQuestion{},
+		APIBase: e.f.srv.URL, AppURL: "http://127.0.0.1:8080/", Topics: topics, IDType: e.idType},
+		Deps{Events: ev, Vouch: stubVouch{}, Members: namedMembers{inactive: e.inactive, extra: e.extra}, Tasks: worldTasks{e.w},
+			Queries: worldQueries{w: e.w}, Store: e.st, Executions: nopExec{}, Reviews: nopReview{}, Questions: qs,
 			Projects: worldProjects{e.w}, Commits: worldCommits{w: e.w}, Files: worldFiles{e.w}})
 	if err != nil {
 		t.Fatal(err)
@@ -475,6 +490,7 @@ func TestTopicGroupCreateFailureRetriesNextSync(t *testing.T) {
 		t.Fatalf("cursor %d topics %v chats %v", e.st.cursor, e.st.topics, e.st.chats)
 	}
 	e.f.setFail(nil)
+	e.clock = e.clock.Add(groupRetryMin) // the next attempt waits groupRetryMin
 	mustTopic(t, n, "t1")
 	if len(e.f.ops("create")) != 2 || e.st.topics["t1"].RootMessageID == "" {
 		t.Fatalf("group not retried: %d creates, topic %+v", len(e.f.ops("create")), e.st.topics["t1"])
@@ -876,7 +892,7 @@ func TestTopicCardClickedByOtherMember(t *testing.T) {
 	n := e.notifier(t, true, stubEvents{})
 	mustSync(t, n)
 	var cb action
-	cb.EventID, cb.OperatorUserID = "ev1", "owner"
+	cb.EventID, cb.OperatorID = "ev1", "owner"
 	cb.Value = cbValue{A: "answer", T: "t1", Q: "q1"}
 	cb.FormValue = map[string]any{"answer": "好"}
 	cb.OpenMessageID = e.st.rows["lark:u1/t1"].MessageID

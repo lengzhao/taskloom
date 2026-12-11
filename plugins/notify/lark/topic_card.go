@@ -19,7 +19,7 @@ type topicInput struct {
 	Goal                    string // cut to maxGoalRunes
 	Latest                  string // newest activity, the first line of its reply text, cut to maxLatestRunes
 	LatestAt                time.Time
-	Mention                 string // Feishu user_id the root card @s (the owner); "" does not @
+	Mention                 string // Feishu ID (idType) the root card @s (the owner); "" does not @
 }
 
 const (

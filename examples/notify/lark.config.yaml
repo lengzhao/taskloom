@@ -3,7 +3,7 @@
 # static once it no longer does, and act on its buttons as that person.
 # Merge into the root config.yaml together with the OAuth login example
 # (examples/login/oauth.config.yaml): only members who signed in through
-# Feishu ("lark:<user_id>") receive cards.
+# Feishu ("lark:<Feishu ID>", the ID type set by idType) receive cards.
 #
 # Feishu enterprise self-built app ("企业自建应用"): bot capability,
 # permissions, availability and how card callbacks arrive (the callback URL
@@ -29,8 +29,13 @@ notify-lark:
   config:
     # The single tenant whose Feishu members are notified.
     tenant: replace-with-tenant-id
-    # Login provider id: subjects "lark:<user_id>" are Feishu members.
+    # Login provider id: subjects "lark:<Feishu ID>" are Feishu members.
     provider: lark
+    # Which Feishu ID follows "lark:": user_id (default; the app identity
+    # needs contact:user.employee_id:readonly) or open_id (login must use
+    # this same app with subject data.open_id). Trade-off:
+    # docs/configuration.md#飞书通知.
+    # idType: open_id
     appID: cli_xxxxxxxxxxxxxxxx
     appSecret: replace-with-app-secret
     encryptKey: replace-with-encrypt-key   # required when callbackMode is http

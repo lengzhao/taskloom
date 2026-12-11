@@ -35,20 +35,20 @@ func sdkEvent() *larkcallback.CardActionTriggerEvent {
 }
 
 func TestActionFromSDK(t *testing.T) {
-	a, err := actionFromSDK(sdkEvent())
+	a, err := actionFromSDK(sdkEvent(), "user_id")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.EventID != "ev1" || a.OperatorUserID != "u1" || a.OpenMessageID != "om1" ||
+	if a.EventID != "ev1" || a.OperatorID != "u1" || a.OpenMessageID != "om1" ||
 		a.Value != (cbValue{A: "answer", T: "t1", Q: "q1"}) || a.FormValue["answer"] != "好" {
 		t.Fatalf("action %+v", a)
 	}
 	ev := sdkEvent()
 	ev.Event.Operator.UserID = nil
-	if _, err := actionFromSDK(ev); err == nil {
+	if _, err := actionFromSDK(ev, "user_id"); err == nil {
 		t.Fatal("missing user_id accepted")
 	}
-	if _, err := actionFromSDK(&larkcallback.CardActionTriggerEvent{}); err == nil {
+	if _, err := actionFromSDK(&larkcallback.CardActionTriggerEvent{}, "user_id"); err == nil {
 		t.Fatal("empty event accepted")
 	}
 }

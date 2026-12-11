@@ -28,19 +28,21 @@ var rateLimited = map[int]bool{99991400: true, 230020: true}
 // client is the minimal Feishu HTTP client: tenant token, send, update.
 type client struct {
 	base, appID, secret string
-	hc                  *http.Client
-	now                 func() time.Time
+	// idType is the Feishu ID type people are named by (user_id or open_id).
+	idType string
+	hc     *http.Client
+	now    func() time.Time
 
 	mu      sync.Mutex
 	token   string
 	expires time.Time
 }
 
-func newClient(base, appID, secret string, hc *http.Client) *client {
+func newClient(base, appID, secret, idType string, hc *http.Client) *client {
 	if hc == nil {
 		hc = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &client{base: strings.TrimRight(base, "/"), appID: appID, secret: secret, hc: hc, now: time.Now}
+	return &client{base: strings.TrimRight(base, "/"), appID: appID, secret: secret, idType: idType, hc: hc, now: time.Now}
 }
 
 // apiResp is the envelope every Feishu endpoint returns.
@@ -73,7 +75,8 @@ func (c *client) tenantToken(ctx context.Context) (string, error) {
 	return c.token, nil
 }
 
-// send delivers a card to the user (Feishu user_id) and returns the message ID.
+// send delivers a card to the person (their Feishu ID of idType) and returns
+// the message ID.
 func (c *client) send(ctx context.Context, userID string, card []byte) (string, error) {
 	tok, err := c.tenantToken(ctx)
 	if err != nil {
@@ -85,7 +88,7 @@ func (c *client) send(ctx context.Context, userID string, card []byte) (string, 
 			MessageID string `json:"message_id"`
 		} `json:"data"`
 	}
-	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/messages?receive_id_type=user_id", tok, map[string]string{
+	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/messages?receive_id_type="+c.idType, tok, map[string]string{
 		"receive_id": userID, "msg_type": "interactive", "content": string(card),
 	}, &out)
 	if err != nil {
@@ -174,7 +177,8 @@ func (c *client) dropToken(token string) {
 	}
 }
 
-// createChat creates a topic-mode group (话题群) and returns its chat_id.
+// createChat creates a topic-mode group (话题群) as the app, with the people
+// (Feishu IDs of idType), and returns its chat_id.
 func (c *client) createChat(ctx context.Context, name, description string, userIDs []string) (string, error) {
 	tok, err := c.tenantToken(ctx)
 	if err != nil {
@@ -186,7 +190,7 @@ func (c *client) createChat(ctx context.Context, name, description string, userI
 			ChatID string `json:"chat_id"`
 		} `json:"data"`
 	}
-	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/chats?user_id_type=user_id", tok, map[string]any{
+	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/chats?user_id_type="+c.idType, tok, map[string]any{
 		"name": name, "description": description, "user_id_list": userIDs,
 		"chat_mode": "group", "group_message_type": "thread",
 	}, &out)
@@ -199,12 +203,12 @@ func (c *client) createChat(ctx context.Context, name, description string, userI
 	return out.Data.ChatID, nil
 }
 
-// addMembers adds users (Feishu user_id) to a chat.
+// addMembers adds people (Feishu IDs of idType) to a chat.
 func (c *client) addMembers(ctx context.Context, chatID string, userIDs []string) error {
 	return c.members(ctx, http.MethodPost, chatID, userIDs)
 }
 
-// removeMembers removes users (Feishu user_id) from a chat.
+// removeMembers removes people (Feishu IDs of idType) from a chat.
 func (c *client) removeMembers(ctx context.Context, chatID string, userIDs []string) error {
 	return c.members(ctx, http.MethodDelete, chatID, userIDs)
 }
@@ -215,7 +219,7 @@ func (c *client) members(ctx context.Context, method, chatID string, userIDs []s
 		return err
 	}
 	var out struct{ apiResp }
-	return c.do(ctx, method, "/open-apis/im/v1/chats/"+url.PathEscape(chatID)+"/members?member_id_type=user_id", tok,
+	return c.do(ctx, method, "/open-apis/im/v1/chats/"+url.PathEscape(chatID)+"/members?member_id_type="+c.idType, tok,
 		map[string]any{"id_list": userIDs}, &out)
 }
 

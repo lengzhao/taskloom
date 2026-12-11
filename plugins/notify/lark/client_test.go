@@ -50,7 +50,7 @@ func TestClientSendsAndUpdatesWithCachedToken(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	c := newClient(srv.URL, "app", "sec", srv.Client())
+	c := newClient(srv.URL, "app", "sec", "user_id", srv.Client())
 	ctx := context.Background()
 	id, err := c.send(ctx, "u1", []byte(`{"a":1}`))
 	if err != nil || id != "om_1" {
@@ -88,7 +88,7 @@ func TestClientRefreshesExpiredToken(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":0,"data":{"message_id":"m"}}`))
 	}))
 	defer srv.Close()
-	c := newClient(srv.URL, "a", "s", srv.Client())
+	c := newClient(srv.URL, "a", "s", "user_id", srv.Client())
 	now := time.Unix(1000, 0)
 	c.now = func() time.Time { return now }
 	_, _ = c.send(context.Background(), "u", []byte(`{}`))
@@ -163,7 +163,7 @@ func TestClientDropsInvalidToken(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"code":0,"data":{"message_id":"m"}}`))
 		}))
-		c := newClient(srv.URL, "a", "s", srv.Client())
+		c := newClient(srv.URL, "a", "s", "user_id", srv.Client())
 		if _, err := c.send(context.Background(), "u", []byte(`{}`)); err == nil {
 			t.Fatalf("%d: rejected send succeeded", code)
 		}
@@ -211,7 +211,7 @@ func TestClientChatAndThreadCalls(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	c := newClient(srv.URL, "app", "sec", srv.Client())
+	c := newClient(srv.URL, "app", "sec", "user_id", srv.Client())
 	ctx := context.Background()
 
 	if id, err := c.createChat(ctx, "proj", "desc", []string{"u1", "u2"}); err != nil || id != "oc_1" {

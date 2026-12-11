@@ -13,13 +13,27 @@ import (
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 )
 
-// actionFromSDK converts a long-connection card event into an action.
-func actionFromSDK(ev *larkcallback.CardActionTriggerEvent) (action, error) {
+// errNoOperator is a card action without the operator ID of the configured
+// idType.
+var errNoOperator = errors.New("notify/lark: card action event without operator id")
+
+// actionFromSDK converts a long-connection card event into an action; the
+// operator is named by idType.
+func actionFromSDK(ev *larkcallback.CardActionTriggerEvent, idType string) (action, error) {
 	var a action
 	if ev == nil || ev.EventV2Base == nil || ev.EventV2Base.Header == nil || ev.Event == nil ||
-		ev.Event.Operator == nil || ev.Event.Operator.UserID == nil || *ev.Event.Operator.UserID == "" ||
-		ev.Event.Action == nil || ev.Event.Context == nil {
+		ev.Event.Operator == nil || ev.Event.Action == nil || ev.Event.Context == nil {
 		return a, errors.New("notify/lark: incomplete card action event")
+	}
+	op := ev.Event.Operator.OpenID
+	if idType != "open_id" {
+		op = ""
+		if ev.Event.Operator.UserID != nil {
+			op = *ev.Event.Operator.UserID
+		}
+	}
+	if op == "" {
+		return a, errNoOperator
 	}
 	raw, err := json.Marshal(ev.Event.Action.Value)
 	if err != nil {
@@ -28,7 +42,7 @@ func actionFromSDK(ev *larkcallback.CardActionTriggerEvent) (action, error) {
 	if err := json.Unmarshal(raw, &a.Value); err != nil {
 		return a, err
 	}
-	a.EventID, a.OperatorUserID = ev.EventV2Base.Header.EventID, *ev.Event.Operator.UserID
+	a.EventID, a.OperatorID = ev.EventV2Base.Header.EventID, op
 	a.OpenMessageID, a.FormValue = ev.Event.Context.OpenMessageID, ev.Event.Action.FormValue
 	return a, nil
 }
@@ -41,7 +55,10 @@ func (n *Notifier) runWS(ctx context.Context) error {
 	handler := larkdispatcher.NewEventDispatcher("", "").
 		OnP2CardActionTrigger(func(ctx context.Context, ev *larkcallback.CardActionTriggerEvent) (*larkcallback.CardActionTriggerResponse, error) {
 			kind, text := "error", ""
-			if a, err := actionFromSDK(ev); err != nil {
+			if a, err := actionFromSDK(ev, n.c.IDType); err != nil {
+				if errors.Is(err, errNoOperator) {
+					n.warnNoOperator()
+				}
 				text = toastStale
 			} else {
 				ctx, cancel := context.WithTimeout(ctx, callbackBudget)

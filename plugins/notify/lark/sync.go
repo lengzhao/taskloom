@@ -28,11 +28,15 @@ const (
 // the first run (or when the cursor fell below pruned events). Run calls it
 // every PollSeconds. Only storage errors are returned; then the cursor stays
 // and the batch is handled again. Feishu failures are logged and not retried
-// (topic replies are retried a few times first). With topics on, the root
-// cards held back by the refresh interval are flushed at the end.
+// (topic replies are retried a few times first). With topics on, the due
+// group creates are retried (retryGroups) and the root cards held back by the
+// refresh interval are flushed at the end.
 func (n *Notifier) Sync(ctx context.Context) error {
 	n.names, n.active = nil, nil
 	if err := n.syncEvents(ctx); err != nil || !n.c.Topics {
+		return err
+	}
+	if err := n.retryGroups(ctx); err != nil {
 		return err
 	}
 	return n.flushDirty(ctx)
@@ -531,8 +535,13 @@ func (n *Notifier) larkMembers(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// isLark says the subject is a Feishu member Taskloom can name to Feishu:
+// it carries the provider prefix and, under idType open_id, an open_id
+// ("ou_..."). A lark:<user_id> identity left from before a switch to open_id
+// gets no cards and is in no group.
 func (n *Notifier) isLark(subject string) bool {
-	return strings.HasPrefix(subject, n.c.Provider+":") && len(subject) > len(n.c.Provider)+1
+	return strings.HasPrefix(subject, n.c.Provider+":") && len(subject) > len(n.c.Provider)+1 &&
+		(n.c.IDType != "open_id" || strings.HasPrefix(n.feishuID(subject), "ou_"))
 }
 
 func (n *Notifier) link(taskID string) string { return n.c.AppURL + "#/task/" + taskID }

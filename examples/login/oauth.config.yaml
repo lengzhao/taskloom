@@ -18,6 +18,9 @@ oauth-login:
     providers:
       # Feishu enterprise self-built app. user_id needs the permission
       # contact:user.employee_id:readonly; register redirectURL in the app.
+      # With notify-lark idType: open_id, use the notify app's credentials
+      # and subject: data.open_id (open_id differs per app); see
+      # docs/configuration.md#飞书通知.
       - id: lark
         label: 飞书
         clientID: cli_xxxxxxxxxxxxxxxx

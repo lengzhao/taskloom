@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
@@ -35,8 +37,7 @@ func TestClientOpenIDAddressing(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	c := newClient(srv.URL, "app", "sec", srv.Client())
-	c.idType = "open_id"
+	c := newClient(srv.URL, "app", "sec", "open_id", srv.Client())
 	ctx := context.Background()
 	if _, err := c.send(ctx, "ou_1", []byte(`{}`)); err != nil {
 		t.Fatal(err)
@@ -90,9 +91,14 @@ func TestConfigIDType(t *testing.T) {
 func TestTopicOpenIDAddressing(t *testing.T) {
 	e := newTopicEnv(t)
 	e.idType = "open_id"
+	e.extra = []string{"lark:ou_owner", "lark:ou_u1", "lark:ou_u2", "lark:ou_x1"}
+	e.w.projects["p1"] = catalog.Project{ID: "p1", Name: "P1", Owner: "lark:ou_owner", Members: []string{"lark:ou_u1"}}
 	e.w.addTask("t1", "p1", 1)
-	e.w.ask("t1", "q1", "lark:u1")
-	e.w.ask("t1", "q2", "lark:x1") // outside the project: DM
+	tk := e.w.tasks["t1"]
+	tk.Owner = "lark:ou_owner"
+	e.w.tasks["t1"] = tk
+	e.w.ask("t1", "q1", "lark:ou_u1")
+	e.w.ask("t1", "q2", "lark:ou_x1") // outside the project: DM
 	n := e.notifier(t, true, stubEvents{})
 	mustSync(t, n)
 	creates := e.f.ops("create")
@@ -101,18 +107,18 @@ func TestTopicOpenIDAddressing(t *testing.T) {
 	}
 	var dm *feishuCall
 	for _, s := range e.f.ops("send") {
-		if s.Target == "x1" {
+		if s.Target == "ou_x1" {
 			dm = &s
 		}
 	}
 	if dm == nil || dm.Query != "receive_id_type=open_id" {
 		t.Fatalf("outsider DM %+v", dm)
 	}
-	mustContain(t, "root card", fmt.Sprint(e.f.ops("send")[0].Body["content"]), `\u003cat id=owner\u003e`)
-	mustContain(t, "topic card", fmt.Sprint(e.f.ops("reply")), `\u003cat id=u1\u003e`)
+	mustContain(t, "root card", fmt.Sprint(e.f.ops("send")[0].Body["content"]), `\u003cat id=ou_owner\u003e`)
+	mustContain(t, "topic card", fmt.Sprint(e.f.ops("reply")), `\u003cat id=ou_u1\u003e`)
 
 	p := e.w.projects["p1"]
-	p.Members = []string{"lark:u2"}
+	p.Members = []string{"lark:ou_u2"}
 	e.w.projects["p1"] = p
 	n.names, n.active = nil, nil
 	if _, _, err := n.syncGroup(context.Background(), "p1"); err != nil {
@@ -177,5 +183,73 @@ func TestCallbackOpenIDOperator(t *testing.T) {
 	ev.Event.Operator.OpenID = ""
 	if _, err := actionFromSDK(ev, "open_id"); err == nil {
 		t.Fatal("missing open_id accepted")
+	}
+}
+
+// Under idType open_id a subject whose ID is not an open_id (an old
+// lark:<user_id> identity) cannot be named to Feishu: it is kept out of new
+// groups, and dropped from a saved group without any Feishu call (the same
+// person is likely in the group under the new identity), warned once.
+func TestTopicOpenIDDropsUnaddressableMember(t *testing.T) {
+	e := newTopicEnv(t)
+	e.idType = "open_id"
+	e.extra = []string{"lark:ou_owner", "lark:ou_u1"}
+	e.w.projects["p1"] = catalog.Project{ID: "p1", Name: "P1", Owner: "lark:ou_owner", Members: []string{"lark:u1", "lark:ou_u1"}}
+	e.w.projects["p2"] = catalog.Project{ID: "p2", Name: "P2", Owner: "lark:u1", Members: []string{"lark:ou_u1"}}
+	e.st.chats = map[string]notify.ProjectChat{"p1": {Tenant: "t", ProjectID: "p1", ChatID: "oc_9", Name: "P1",
+		Members: []string{"lark:ou_owner", "lark:u1"}}}
+	n := e.notifier(t, true, stubEvents{})
+	ctx := context.Background()
+	warns := countWarns(t, "unaddressable", func() {
+		for range 2 {
+			n.names, n.active = nil, nil
+			if _, _, err := n.syncGroup(ctx, "p1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := n.syncGroup(ctx, "p2"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if rm := e.f.ops("remove"); len(rm) != 0 {
+		t.Fatalf("removes %+v", rm)
+	}
+	adds := e.f.ops("add")
+	if len(adds) != 1 || fmt.Sprint(adds[0].Body["id_list"]) != "[ou_u1]" {
+		t.Fatalf("adds %+v", adds)
+	}
+	if got := e.st.chats["p1"].Members; fmt.Sprint(got) != "[lark:ou_owner lark:ou_u1]" {
+		t.Fatalf("saved members %v", got)
+	}
+	if cr := e.f.ops("create"); len(cr) != 1 || fmt.Sprint(cr[0].Body["user_id_list"]) != "[ou_u1]" {
+		t.Fatalf("creates %+v", cr)
+	}
+	if warns != 1 {
+		t.Fatalf("%d warnings", warns)
+	}
+}
+
+// A click whose operator has no ID of the configured type is refused and
+// warned about at most once a minute, with a hint at idType.
+func TestCallbackMissingOperatorWarnsRateLimited(t *testing.T) {
+	e := newTopicEnv(t)
+	e.idType = "open_id"
+	n := e.notifier(t, false, stubEvents{})
+	a := action{EventID: "ev1", OpenMessageID: "om1", Value: cbValue{A: "answer", T: "t1", Q: "q1"}}
+	warns := countWarns(t, "check idType", func() {
+		for range 3 {
+			if _, toast := n.act(context.Background(), a); toast != toastStale {
+				t.Fatalf("toast %q", toast)
+			}
+		}
+		e.clock = e.clock.Add(time.Minute)
+		n.act(context.Background(), a)
+	})
+	if warns != 2 {
+		t.Fatalf("%d warnings", warns)
+	}
+	ev := sdkEvent()
+	if _, err := actionFromSDK(ev, "open_id"); !errors.Is(err, errNoOperator) {
+		t.Fatalf("ws error %v", err)
 	}
 }

@@ -38,11 +38,11 @@ type client struct {
 	expires time.Time
 }
 
-func newClient(base, appID, secret string, hc *http.Client) *client {
+func newClient(base, appID, secret, idType string, hc *http.Client) *client {
 	if hc == nil {
 		hc = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &client{base: strings.TrimRight(base, "/"), appID: appID, secret: secret, idType: "user_id", hc: hc, now: time.Now}
+	return &client{base: strings.TrimRight(base, "/"), appID: appID, secret: secret, idType: idType, hc: hc, now: time.Now}
 }
 
 // apiResp is the envelope every Feishu endpoint returns.

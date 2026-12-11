@@ -99,6 +99,10 @@ type Notifier struct {
 	// startWS runs the long connection until ctx ends (callbackMode
 	// "websocket"); tests replace it.
 	startWS func(context.Context) error
+	// opWarnAt is when a click without operator ID was last logged; the
+	// callback runs beside Sync, hence its own lock.
+	opWarnMu sync.Mutex
+	opWarnAt time.Time
 
 	mu      sync.Mutex
 	started bool
@@ -121,9 +125,8 @@ func New(c Config, d Deps) (*Notifier, error) {
 	if c.Topics && (d.Projects == nil || d.Commits == nil || d.Files == nil) {
 		return nil, errors.New("notify/lark: projects, commits and files are required when topics is on")
 	}
-	n := &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{}),
+	n := &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, c.IDType, nil), done: make(chan struct{}),
 		sleep: sleepCtx, now: time.Now}
-	n.api.idType = c.IDType
 	n.retries = map[string]*groupRetry{}
 	n.startWS = n.runWS
 	return n, nil

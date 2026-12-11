@@ -264,6 +264,7 @@ func (s worldFiles) ListFiles(_ context.Context, _, taskID, _ string) ([]file.Fi
 type namedMembers struct {
 	stubMembers
 	inactive map[string]bool
+	extra    []string
 }
 
 func (m namedMembers) ListActiveMembers(_ context.Context, _ string, q az.MemberQuery) ([]az.MemberOption, error) {
@@ -280,6 +281,9 @@ func (m namedMembers) ListActiveMembers(_ context.Context, _ string, q az.Member
 	for i := range 120 {
 		out = append(out, az.MemberOption{Subject: fmt.Sprintf("lark:m%03d", i)})
 	}
+	for _, s := range m.extra {
+		out = append(out, az.MemberOption{Subject: s})
+	}
 	return out, nil
 }
 
@@ -295,6 +299,8 @@ type topicEnv struct {
 	// questions, when set, replaces nopQuestion.
 	idType    string
 	questions question.Commands
+	// extra are more active members (see namedMembers).
+	extra []string
 }
 
 func newTopicEnv(t *testing.T) *topicEnv {
@@ -310,7 +316,7 @@ func (e *topicEnv) notifier(t *testing.T, topics bool, ev stubEvents) *Notifier 
 	}
 	n, err := New(Config{Tenant: "t", Provider: "lark", AppID: "a", AppSecret: "s", EncryptKey: "k",
 		APIBase: e.f.srv.URL, AppURL: "http://127.0.0.1:8080/", Topics: topics, IDType: e.idType},
-		Deps{Events: ev, Vouch: stubVouch{}, Members: namedMembers{inactive: e.inactive}, Tasks: worldTasks{e.w},
+		Deps{Events: ev, Vouch: stubVouch{}, Members: namedMembers{inactive: e.inactive, extra: e.extra}, Tasks: worldTasks{e.w},
 			Queries: worldQueries{w: e.w}, Store: e.st, Executions: nopExec{}, Reviews: nopReview{}, Questions: qs,
 			Projects: worldProjects{e.w}, Commits: worldCommits{w: e.w}, Files: worldFiles{e.w}})
 	if err != nil {

@@ -12,10 +12,10 @@ import (
 	"github.com/lengzhao/taskloom/cap/notify"
 )
 
-// countWarns counts the "chat create failed" warnings logged while f runs.
-func countWarns(t *testing.T, f func()) int {
+// countWarns counts the warnings containing msg logged while f runs.
+func countWarns(t *testing.T, msg string, f func()) int {
 	t.Helper()
-	h := &warnCounter{}
+	h := &warnCounter{msg: msg}
 	old := slog.Default()
 	slog.SetDefault(slog.New(h))
 	defer slog.SetDefault(old)
@@ -26,13 +26,14 @@ func countWarns(t *testing.T, f func()) int {
 }
 
 type warnCounter struct {
-	mu sync.Mutex
-	n  int
+	mu  sync.Mutex
+	msg string
+	n   int
 }
 
 func (h *warnCounter) Enabled(context.Context, slog.Level) bool { return true }
 func (h *warnCounter) Handle(_ context.Context, r slog.Record) error {
-	if strings.Contains(r.Message, "chat create failed") {
+	if strings.Contains(r.Message, h.msg) {
 		h.mu.Lock()
 		h.n++
 		h.mu.Unlock()
@@ -58,7 +59,7 @@ func TestTopicGroupCreateFailureFallsBackToDirect(t *testing.T) {
 		return 0
 	})
 	n := e.notifier(t, true, stubEvents{})
-	warns := countWarns(t, func() {
+	warns := countWarns(t, "chat create failed", func() {
 		mustSync(t, n)
 		mustTopic(t, n, "t2")
 		mustTopic(t, n, "t1")

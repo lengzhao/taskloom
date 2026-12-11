@@ -535,8 +535,13 @@ func (n *Notifier) larkMembers(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// isLark says the subject is a Feishu member Taskloom can name to Feishu:
+// it carries the provider prefix and, under idType open_id, an open_id
+// ("ou_..."). A lark:<user_id> identity left from before a switch to open_id
+// gets no cards and is in no group.
 func (n *Notifier) isLark(subject string) bool {
-	return strings.HasPrefix(subject, n.c.Provider+":") && len(subject) > len(n.c.Provider)+1
+	return strings.HasPrefix(subject, n.c.Provider+":") && len(subject) > len(n.c.Provider)+1 &&
+		(n.c.IDType != "open_id" || strings.HasPrefix(n.feishuID(subject), "ou_"))
 }
 
 func (n *Notifier) link(taskID string) string { return n.c.AppURL + "#/task/" + taskID }

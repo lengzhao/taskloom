@@ -13,6 +13,10 @@ import (
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 )
 
+// errNoOperator is a card action without the operator ID of the configured
+// idType.
+var errNoOperator = errors.New("notify/lark: card action event without operator id")
+
 // actionFromSDK converts a long-connection card event into an action; the
 // operator is named by idType.
 func actionFromSDK(ev *larkcallback.CardActionTriggerEvent, idType string) (action, error) {
@@ -29,7 +33,7 @@ func actionFromSDK(ev *larkcallback.CardActionTriggerEvent, idType string) (acti
 		}
 	}
 	if op == "" {
-		return a, errors.New("notify/lark: card action event without operator " + idType)
+		return a, errNoOperator
 	}
 	raw, err := json.Marshal(ev.Event.Action.Value)
 	if err != nil {
@@ -52,6 +56,9 @@ func (n *Notifier) runWS(ctx context.Context) error {
 		OnP2CardActionTrigger(func(ctx context.Context, ev *larkcallback.CardActionTriggerEvent) (*larkcallback.CardActionTriggerResponse, error) {
 			kind, text := "error", ""
 			if a, err := actionFromSDK(ev, n.c.IDType); err != nil {
+				if errors.Is(err, errNoOperator) {
+					n.warnNoOperator()
+				}
 				text = toastStale
 			} else {
 				ctx, cancel := context.WithTimeout(ctx, callbackBudget)

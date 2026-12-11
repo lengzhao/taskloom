@@ -150,7 +150,11 @@ func (n *Notifier) open(raw []byte) (callback, error) {
 // command as them; it returns the toast type and text.
 func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 	v := a.Value
-	if a.OperatorID == "" || v.T == "" || a.OpenMessageID == "" || a.EventID == "" {
+	if a.OperatorID == "" {
+		n.warnNoOperator()
+		return "error", toastStale
+	}
+	if v.T == "" || a.OpenMessageID == "" || a.EventID == "" {
 		return "error", toastStale
 	}
 	subject := n.c.Provider + ":" + a.OperatorID
@@ -208,6 +212,23 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 		_, err = n.d.Executions.Assign(ctx, token, key, execution.Assignment{TaskID: v.T, Subject: v.S})
 	}
 	return n.outcome(v, err)
+}
+
+// warnNoOperator logs, at most once a minute, a click that came without the
+// operator ID of the configured idType: usually idType does not match the
+// login, or the app lacks the permission to see that ID.
+func (n *Notifier) warnNoOperator() {
+	now := n.now()
+	n.opWarnMu.Lock()
+	due := n.opWarnAt.IsZero() || now.Sub(n.opWarnAt) >= time.Minute
+	if due {
+		n.opWarnAt = now
+	}
+	n.opWarnMu.Unlock()
+	if due {
+		slog.Default().Warn("lark callback without operator id; check idType and the app's permissions",
+			slog.String("idType", n.c.IDType))
+	}
 }
 
 // notMine answers a click on a card that is not the clicker's: a card in a

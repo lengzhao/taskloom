@@ -87,6 +87,23 @@ func (n *Notifier) syncGroup(ctx context.Context, projectID string) (notify.Proj
 			chat.Name, changed = p.Name, true
 		}
 	}
+	// A saved member Feishu cannot be named to (see isLark) is dropped
+	// without a Feishu call: removing it would send its old ID as the
+	// configured type and be refused on every sync, and the same person is
+	// likely in the group under their new identity.
+	var kept, dropped []string
+	for _, m := range chat.Members {
+		if n.isLark(m) {
+			kept = append(kept, m)
+		} else {
+			dropped = append(dropped, m)
+		}
+	}
+	if len(dropped) > 0 {
+		slog.Default().Warn("lark notify: unaddressable group members dropped without a Feishu call",
+			slog.String("chat", chat.ChatID), slog.String("idType", n.c.IDType), slog.Any("subjects", dropped))
+		chat.Members, changed = kept, true
+	}
 	have := map[string]bool{}
 	for _, m := range chat.Members {
 		have[m] = true
@@ -395,7 +412,12 @@ func (n *Notifier) openTopic(ctx context.Context, projectID string, isNew bool, 
 // changed to name the topic card and the DM card turned static
 // (noteMovedToGroup). A failed send or a storage fault leaves the DM card and
 // its record as they were (the move is not retried: the DM card still
-// works). A wait known but not pushed is pushed into the topic. A wait that changed is left to reconcile, which runs next.
+// works). A wait known but not pushed is pushed into the topic. A wait that
+// changed is skipped: on the event path reconcile runs next for the task;
+// on the retry path (retryGroups) there is no reconcile, which relies on
+// syncEvents having reconciled every changed task earlier in the same Sync,
+// so the records already match the waits (a later change brings its own
+// event).
 func (n *Notifier) moveCards(ctx context.Context, chat notify.ProjectChat, view taskview.View) error {
 	ds, err := n.d.Store.TaskDeliveries(ctx, n.c.Tenant, view.Task.ID)
 	if err != nil {

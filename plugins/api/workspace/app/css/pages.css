@@ -36,3 +36,28 @@ label.check input { width: auto }
 .agent-group { margin: 14px 0 6px }
 .panel > h3 + .agent-group { margin-top: 4px }
 .page > p.muted + .panel { margin-top: 14px }
+/* 凭证与 Agent: compact rows, name left and actions right */
+.setup-section { max-width: 860px; margin-top: 22px }
+.setup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px }
+.setup-head h3 { font-size: 14px; margin: 0 }
+.setup-list { padding: 0 16px }
+.setup-row { border-bottom: 1px solid var(--line); padding: 12px 0 }
+.setup-row:last-child { border-bottom: 0 }
+.setup-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+.setup-name { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap }
+.setup-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.setup-slot:not(:empty) { margin-top: 10px }
+.setup-empty { margin: 0; padding: 18px 0 }
+.setup-create { display: flex; align-items: center; gap: 10px }
+.setup-create input { flex: 1 1 auto; min-width: 0 }
+.setup-create button { flex: none }
+.inline-field { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: normal; margin: 0 }
+.inline-field select { width: auto; padding: 4px 6px; margin: 0 }
+button.link.danger-link, .more-list button.danger-link { color: var(--danger) }
+.more-menu { position: relative }
+.more-menu > summary { list-style: none; cursor: pointer; padding: 2px 8px; border-radius: var(--r); color: var(--muted); font-size: 16px; line-height: 1.4; user-select: none }
+.more-menu > summary::-webkit-details-marker { display: none }
+.more-menu > summary:hover, .more-menu[open] > summary { background: var(--bg); color: var(--ink) }
+.more-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 120px; background: var(--surface); border: 1px solid var(--line2); border-radius: var(--r); box-shadow: 0 6px 20px rgba(0,0,0,.08); padding: 4px; display: grid }
+.more-list button { border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: var(--r) }
+.more-list button:hover { background: var(--bg) }

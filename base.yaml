@@ -71,6 +71,7 @@ security:
     members: sql
     audit: sql
     events: sql
+    agents: sql
 catalog:
   use: catalog/projects
   config:

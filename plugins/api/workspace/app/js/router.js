@@ -61,13 +61,16 @@ function leavePage() {
 // data-query (我负责的 is #/tasks?owner=me) lights when the address carries
 // all of its query values, other filters aside; a plain entry of the same
 // page (全部任务) lights only when none of those does.
-function markNav() {
+// navEntry is that entry (or none); the task list names its page after it.
+function navEntry() {
   const r = parseRoute(location.hash), page = r.name === 'project' ? 'projects' : r.name;
-  const links = [...document.querySelectorAll('#sidebar a[data-route]')];
   const fits = a => [...new URLSearchParams(a.dataset.query)].every(([k, v]) => r.query.get(k) === v);
-  const mine = links.filter(a => a.dataset.route === page && !a.hidden);
-  const on = mine.find(a => a.dataset.query && fits(a)) || mine.find(a => !a.dataset.query);
-  for (const a of links) {
+  const mine = [...document.querySelectorAll('#sidebar a[data-route]')].filter(a => a.dataset.route === page && !a.hidden);
+  return mine.find(a => a.dataset.query && fits(a)) || mine.find(a => !a.dataset.query) || null;
+}
+function markNav() {
+  const on = navEntry();
+  for (const a of document.querySelectorAll('#sidebar a[data-route]')) {
     a.classList.toggle('on', a === on);
     if (a === on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }

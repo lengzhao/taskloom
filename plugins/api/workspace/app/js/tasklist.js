@@ -64,6 +64,8 @@ function assigneeMatches(a, v) {
 }
 const assigneeText = v => v === 'me' ? '我' : v === 'none' ? '未分配' : v === 'agents' ? '我的 Agent' : who(v);
 
+function agentSetupLink() { const a = el('a', '去凭证与 Agent 新建'); a.href = formatRoute('agent-setup'); return a }
+
 function renderTaskList(container, { preset = {}, hideProject = false, head = null, signal = undefined } = {}) {
   const f = readListFilters();
   if (parseRoute(location.hash).query.get('level') === 'goal') writeListFilters(f);
@@ -163,6 +165,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
       f.level ? chipOf('level', '层级：' + levelText[f.level]) : null,
     ].filter(Boolean));
     results.replaceChildren(shown.length ? (f.layout === 'board' ? boardOf(shown, kids) : tableOf(shown, kids))
+      : f.assignee === 'agents' && !myAgents().length ? h('p', 'empty', '你名下还没有 Agent。', agentSetupLink())
       : el('p', taskCache.some(d => listMatches(d, {}, preset, kids, '')) ? '没有符合条件的任务' : '还没有任务', 'empty'));
   }
   activeList = { root, paint };
@@ -245,10 +248,12 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const status = el('p', '', 'form-error'); status.setAttribute('role', 'alert');
   // Only what a task cannot start without shows; the rest has defaults and
   // waits under 更多.
+  // A preset project (project page, parent) stays in sight: it is where the task lands.
+  const projectField = field('所属项目', project);
   const more = h('details', 'form-more', el('summary', '更多'),
-    field('所属项目', project), field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance),
+    projectID ? null : projectField, field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance),
     h('div', null, el('span', '标签（可选）', 'small'), picker.node));
-  const form = h('form', null, field('标题', title), field('期望结果', goal), field('处理人（可选）', assignee), more,
+  const form = h('form', null, field('标题', title), field('期望结果', goal), field('处理人（可选）', assignee), projectID ? projectField : null, more,
     status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
   const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
   dlg.node.classList.add('wide');
@@ -290,7 +295,8 @@ function listPage(name, options) {
   });
 }
 const heading = text => () => h('div', 'page-head', el('h2', text));
-listPage('tasks', () => ({ head: heading('全部任务') }));
+// 全部任务 takes the name of a lit filter link (我负责的 …) while its filter holds.
+listPage('tasks', () => ({ head: () => { const n = navEntry(); return heading(n?.dataset.query ? n.textContent : '全部任务')() } }));
 listPage('joined', () => ({ preset: { joined: true }, head: heading('我参与的') }));
 listPage('project', r => ({ preset: { project: r.id }, hideProject: true, head: () => projectHead(r.id) }));
 

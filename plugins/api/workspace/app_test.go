@@ -78,7 +78,7 @@ func TestAppManagesOwnAgents(t *testing.T) {
 // sidebar counts, and space settings are for administrators only.
 func TestAppListsAreFilterLinks(t *testing.T) {
 	s := string(page)
-	for _, want := range []string{`href="#/tasks?owner=me"`, `href="#/tasks?assignee=me"`, `href="#/tasks?assignee=agents"`, "data-query=", "function assigneeMatches", "'我的 Agent 处理的'", `id="nav-settings"`, "form[data-dirty]", "{ ok: true }", "'form-more'"} {
+	for _, want := range []string{`href="#/tasks?owner=me"`, `href="#/tasks?assignee=me"`, `href="#/tasks?assignee=agents"`, "data-query=", "function assigneeMatches", "'我的 Agent 处理的'", `id="nav-settings"`, "form[data-dirty]", "{ ok: true }", "'form-more'", "function navEntry", "projectID ? projectField : null", "你名下还没有 Agent。"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("page lacks %q", want)
 		}

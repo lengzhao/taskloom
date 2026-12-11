@@ -171,3 +171,10 @@ func (s *Store) RevokeSubjectSessions(ctx context.Context, tenant, subject strin
 		return db.Model(&credentialRecord{}).Where("principal_key = ? AND session = ?", key(tenant, subject), true).Update("revoked", true).Error
 	})
 }
+
+// RevokeSubjectIssued revokes only issued credentials of a subject; login sessions stay valid.
+func (s *Store) RevokeSubjectIssued(ctx context.Context, tenant, subject string) error {
+	return s.use(ctx, true, func(db *gorm.DB) error {
+		return db.Model(&credentialRecord{}).Where("principal_key = ? AND session = ?", key(tenant, subject), false).Update("revoked", true).Error
+	})
+}

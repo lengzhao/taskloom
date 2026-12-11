@@ -54,6 +54,7 @@ func (m *Module) Routes() []httpapi.Route {
 		{"GET", "/app", "ui.app"}, {"POST", "/session", "session.login"}, {"DELETE", "/session", "session.logout"},
 		{"GET", "/me", "session.viewer"}, {"POST", "/account/password", "identity.password.change"},
 		{"POST", "/account/profile", "identity.rename.self"},
+		{"POST", "/account/credential", "credential.self.issue"}, {"POST", "/account/credential/revoke", "credential.self.revoke"},
 		{"GET", "/space", "space.read"}, {"PATCH", "/space", "space.edit"},
 		{"GET", "/projects", "projects.list"}, {"POST", "/projects", "project.create"}, {"PATCH", "/projects/{id}", "project.edit"},
 		{"GET", "/tags", "tags.list"}, {"POST", "/tags", "tag.create"}, {"PATCH", "/tags/{id}", "tag.edit"},
@@ -93,6 +94,13 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	// match the "/projects" or "/credentials" cases below.
 	case strings.HasSuffix(path, "/agents"), strings.Contains(path, "/agents/"):
 		result, err = m.agents(w, r, token)
+		if err == errDecoded {
+			return
+		}
+	// Before the administration case: "/account/credential" must not be taken
+	// for the administrator's "/credentials".
+	case strings.HasSuffix(path, "/account/credential"), strings.HasSuffix(path, "/account/credential/revoke"):
+		result, err = m.ownCredential(w, r, token)
 		if err == errDecoded {
 			return
 		}

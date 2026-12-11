@@ -51,8 +51,10 @@
 | POST /admin/identities | 管理员：创建用户（需 Password；ID 不能含 `:`，该前缀留给[外部登录](architecture.md#外部登录)）或 Agent（需 OwnerID，为同租户有效用户）；可选 Name 为昵称 |
 | POST /admin/identities/rename | 管理员修改同租户身份的昵称（Subject、Name；Name 留空清除） |
 | POST /admin/users/password | 管理员重置同租户用户密码（Subject、Password；外部登录的身份没有密码，400）；两类改密都撤销目标的全部登录会话，已签发凭据保持有效（见[身份、凭据与审计](architecture.md#身份凭据与审计)） |
-| POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭据（Subject、ExpiresAt，最长 360 天）；明文只在首次响应中返回，重放只返回编号 |
+| POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭据（Subject、ExpiresAt，最长 360 天），替换该成员原有的签发凭据（规则见[身份、凭据与审计](architecture.md#身份凭据与审计)）；明文只在首次响应中返回，重放只返回编号 |
 | POST /admin/credentials/revoke | 管理员：按 CredentialID 撤销 |
+| POST /account/credential | 人类本人签发自己的个人凭证（ExpiresAt，规则同 `POST /admin/credentials`），替换原有的，登录会话不受影响；返回 `{ID, Secret, ExpiresAt}`，重放 `Secret` 为空。只对人类开放，主体固定为调用者，Agent 调用 403 |
+| POST /account/credential/revoke | 人类本人作废自己的个人凭证（请求体为 `{}`，空体按格式错误拒绝）；返回 `{ok:true}`，登录会话不受影响 |
 | GET /admin/audit?limit=N | 管理员：本租户最近审计记录（默认 100，最多 500） |
 
 ## 我的 Agent
@@ -63,8 +65,8 @@
 | --- | --- |
 | GET /agents | 调用者名下全部 Agent（含已停用）`[{Subject, Name, Kind, OwnerID, Role, Active}]`；只对人类开放 |
 | POST /agents | 新建（Name）；返回 `{Subject}`，Subject 由服务端生成（`agent-` 加 12 位小写十六进制），客户端不传 ID 与所属人；所属人固定为调用者。有效 Agent 已满 10 个返回 409 `agent_limit`，停用的不计；同一键重放不重复建、不重复计数 |
-| POST /agents/{id}/credentials | 签发凭据（ExpiresAt，规则与 [`POST /admin/credentials`](#会话身份与管理)相同，最长 360 天）；返回 `{ID, Secret, ExpiresAt}`，明文只在首次响应出现，重放 `Secret` 为空。重新签发不会使旧凭据失效 |
-| POST /agents/{id}/credentials/revoke | 作废该 Agent 的全部凭据（无请求体）；不提供逐张撤销 |
+| POST /agents/{id}/credentials | 签发凭据（ExpiresAt，规则与 [`POST /admin/credentials`](#会话身份与管理)相同，最长 360 天）；返回 `{ID, Secret, ExpiresAt}`，明文只在首次响应出现，重放 `Secret` 为空。签发替换该 Agent 原有的凭据，旧执行端下次请求即被拒绝 |
+| POST /agents/{id}/credentials/revoke | 作废该 Agent 的凭据（请求体为 `{}`，空体按格式错误拒绝） |
 | POST /agents/{id}/active | 停用或启用（Active）；重新启用时同样受 10 个有效 Agent 的上限，超限 409 `agent_limit` |
 | POST /agents/{id}/rename | 改昵称（Name，规则同[昵称](#会话身份与管理)） |
 
@@ -176,7 +178,7 @@
 | `#/inbox`（默认） | 收件箱：按待验收、待我处理、等待子任务分组，右侧预览选中的任务并可直接操作；宽度低于 1100px 不显示预览，点击进入详情 |
 | `#/owned`、`#/assigned` | 我负责的、我处理的 |
 | `#/agents` | 我的 Agent：名下有有效 Agent 时出现；每个有效 Agent 下按列表行的 `Agents` 列出它参与的任务，分为等我处理、在处理、参与过（默认最近 10 条）；任务页里所属人可留言，Agent 正在处理时可"我来接手"（改派给自己） |
-| `#/agent-setup` | Agent 接入（导航「管理」分组）：有效人类成员始终可见；新建 Agent，列出名下全部 Agent（含已停用），可签发凭据、作废全部凭据、停用/启用、改名（路由见[我的 Agent](#我的-agent)）；明文只在本次访问内显示 |
+| `#/agent-setup` | 凭证与 Agent（导航「管理」分组）：有效人类成员始终可见；「我的凭证」可签发新凭证（替换旧的）或作废自己的凭证；新建 Agent，列出名下全部 Agent（含已停用），可签发新凭证、作废凭证、停用/启用、改名（路由见[我的 Agent](#我的-agent)）；明文只在本次访问内显示 |
 | `#/goals`、`#/projects`、`#/projects/{id}` | 目标、项目列表、项目任务 |
 | `#/tasks?q=&project=&status=&tag=&owner=&assignee=&level=&layout=` | 全部任务；筛选和列表/看板视图写在地址里，刷新或分享链接得到同一视图 |
 | `#/task/{id}` | 任务详情；ID 不存在或无权查看时提示并回到收件箱 |

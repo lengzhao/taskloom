@@ -65,6 +65,8 @@ type Credentials interface {
 	RevokeCredential(ctx context.Context, tenant, credentialID string) error
 	RevokeSubjectCredentials(ctx context.Context, tenant, subject string) error
 	RevokeSubjectSessions(ctx context.Context, tenant, subject string) error
+	// RevokeSubjectIssued revokes the subject's issued credentials, never its login sessions.
+	RevokeSubjectIssued(ctx context.Context, tenant, subject string) error
 }
 
 // BootstrapClaim belongs exclusively to the offline administration entry point.

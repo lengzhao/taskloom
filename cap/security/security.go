@@ -33,6 +33,12 @@ type Administration interface {
 	RevokeOwnAgent(ctx context.Context, credential, idempotencyKey, subject string) error
 	// SetOwnAgentActive deactivates or re-enables an Agent the caller manages.
 	SetOwnAgentActive(ctx context.Context, credential, idempotencyKey, subject string, active bool) error
+	// IssueOwnCredential issues the caller's own personal credential,
+	// replacing the previous issued one; login sessions are kept. subject must
+	// be the caller, a person. A replay returns only the ID.
+	IssueOwnCredential(ctx context.Context, credential, idempotencyKey, subject string, expiresAt time.Time) (Issued, error)
+	// RevokeOwnCredential revokes the caller's issued credential, not sessions.
+	RevokeOwnCredential(ctx context.Context, credential, idempotencyKey, subject string) error
 	// RenameOwnAgent sets the display name of an Agent the caller manages;
 	// a person is never a valid target.
 	RenameOwnAgent(ctx context.Context, credential, idempotencyKey, subject, name string) error

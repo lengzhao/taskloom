@@ -403,6 +403,17 @@ func TestAgentOwnerSelfService(t *testing.T) {
 		cases = append(cases, tc{"admin " + op, admin, human("boss"), op, "agent-other", true})
 	}
 	cases = append(cases, tc{"inactive create", inactive{}, human("zs"), "agent.create", "zs", false})
+	for _, op := range []string{"credential.self.issue", "credential.self.revoke"} {
+		cases = append(cases,
+			tc{op + " own", member, human("zs"), op, "zs", true},
+			tc{op + " admin own", admin, human("boss"), op, "boss", true},
+			tc{op + " other", member, human("zs"), op, "ls", false},
+			tc{op + " admin other", admin, human("boss"), op, "zs", false},
+			tc{op + " agent", member, agent, op, "agent-own", false},
+			tc{op + " inactive", inactive{}, human("zs"), op, "zs", false},
+		)
+	}
+	cases = append(cases, tc{"legacy credential.self denied", member, human("zs"), "credential.self", "zs", false})
 	for _, c := range cases {
 		s, e := access.New(access.Deps{Store: c.store, Tasks: taskLookup{}, Projects: projects{}, Principals: people{}})
 		if e != nil {

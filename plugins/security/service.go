@@ -196,6 +196,9 @@ func (s *Service) Issue(ctx context.Context, token, key string, in capsecurity.I
 		if err != nil {
 			return nil, err
 		}
+		if err = s.d.Credentials.RevokeSubjectIssued(tx, in.Tenant, in.Subject); err != nil {
+			return nil, err
+		}
 		if err = s.d.Credentials.SaveCredential(tx, c); err != nil {
 			return nil, err
 		}
@@ -338,6 +341,9 @@ func (s *Service) EnrollAgent(ctx context.Context, in AgentEnrollment) (capsecur
 		}
 		c, out, e := credential(p, in.ExpiresAt)
 		if e != nil {
+			return e
+		}
+		if e = s.d.Credentials.RevokeSubjectIssued(tx, p.Tenant, p.ID); e != nil {
 			return e
 		}
 		if e = s.d.Credentials.SaveCredential(tx, c); e != nil {

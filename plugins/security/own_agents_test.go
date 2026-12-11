@@ -142,23 +142,43 @@ func TestIssueOwnAgent(t *testing.T) {
 	}
 }
 
+func TestIssueOwnAgentReplacesPrevious(t *testing.T) {
+	v := newEnv(t)
+	zs, _ := owners(t, v)
+	ctx := context.Background()
+	mine, _ := v.Security.CreateOwnAgent(ctx, zs, "c", "zs", "mine")
+	exp := expiry()
+	a, e := v.Security.IssueOwnAgent(ctx, zs, "i1", mine, exp)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e := v.Security.IssueOwnAgent(ctx, zs, "i2", mine, exp)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if usable(v, a.Secret) || !usable(v, b.Secret) {
+		t.Fatal("old credential must fail, new must work")
+	}
+	again, e := v.Security.IssueOwnAgent(ctx, zs, "i2", mine, exp)
+	if e != nil || again.ID != b.ID || again.Secret != "" || !usable(v, b.Secret) {
+		t.Fatalf("replay %+v %v", again, e)
+	}
+}
+
 func TestRevokeOwnAgent(t *testing.T) {
 	v := newEnv(t)
 	zs, _ := owners(t, v)
 	ctx := context.Background()
 	mine, _ := v.Security.CreateOwnAgent(ctx, zs, "c", "zs", "mine")
-	a, _ := v.Security.IssueOwnAgent(ctx, zs, "i1", mine, expiry())
 	b, _ := v.Security.IssueOwnAgent(ctx, zs, "i2", mine, expiry())
-	if !usable(v, a.Secret) || !usable(v, b.Secret) {
-		t.Fatal("issued credentials unusable")
+	if !usable(v, b.Secret) {
+		t.Fatal("issued credential unusable")
 	}
 	if e := v.Security.RevokeOwnAgent(ctx, zs, "r", mine); e != nil {
 		t.Fatal(e)
 	}
-	for _, s := range []string{a.Secret, b.Secret} {
-		if _, e := v.Identity.Authenticate(ctx, s); e == nil {
-			t.Fatal("revoked credential authenticates")
-		}
+	if _, e := v.Identity.Authenticate(ctx, b.Secret); e == nil {
+		t.Fatal("revoked credential authenticates")
 	}
 }
 

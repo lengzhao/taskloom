@@ -83,12 +83,12 @@ type Notifier struct {
 	c   Config
 	d   Deps
 	api *client
-	// names and active cache the active members' display names and
-	// subjects for one Sync (topics only); sleep and now
+	// names, active and agents cache the active members' display names,
+	// subjects and which are Agents for one Sync (topics only); sleep and now
 	// are the backoff wait (replies, long connection restarts) and the clock,
 	// replaced in tests.
-	names  map[string]string
-	active map[string]bool
+	names          map[string]string
+	active, agents map[string]bool
 	// topicsStart is the recorded sequence topics started from (nil until
 	// the first Sync with topics on reads it).
 	topicsStart *int64

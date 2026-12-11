@@ -52,7 +52,7 @@ func topicStatus(v taskview.View, name func(subject string) string) string {
 		return "等待子任务"
 	}
 	if v.Assignee != "" {
-		return name(v.Assignee) + " 执行中"
+		return name(v.Assignee) + " 处理中"
 	}
 	return "等 " + owner + " 安排"
 }
@@ -101,12 +101,12 @@ func renderTopicRoot(in topicInput) []byte {
 }
 
 var replyLabels = map[string]string{
-	"comment": "进度", "question": "提问", "answer": "回答", "result": "提交结果",
-	"review.approved": "验收通过", "review.rejected": "验收退回", "question.closed": "撤回问题",
+	"comment": "留言", "question": "提问", "answer": "回答", "result": "提交结果",
+	"review.approved": "验收通过", "review.rejected": "验收退回", "question.closed": "关闭问题",
 }
 
 var systemKinds = map[string]string{
-	"task.created": "创建了任务", "task.project": "归入项目", "task.owner": "移交负责人",
+	"task.created": "创建了任务", "task.project": "归入项目", "task.owner": "更换负责人",
 	"plan.changed": "调整了子任务", "task.basis": "修改了任务要求", "task.renamed": "改了任务名称",
 }
 

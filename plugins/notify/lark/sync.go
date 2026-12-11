@@ -5,12 +5,15 @@ import (
 	"errors"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/record"
@@ -22,7 +25,11 @@ const (
 	eventBatch = 100
 	via        = "lark"
 	noteMoved  = "已变化"
-	noteDone   = "已处理"
+	// The note a card ends with once the task stops waiting on the person.
+	noteDone      = "已处理"
+	noteCompleted = "任务已完成"
+	noteCancelled = "任务已取消"
+	noteHandedOn  = "已转交他人"
 	// roleJoined records someone who takes part in a task that does not wait
 	// on them: told about it once if they were explicitly added, never again.
 	roleJoined = "participant"
@@ -36,7 +43,7 @@ const (
 // group creates are retried (retryGroups) and the root cards held back by the
 // refresh interval are flushed at the end.
 func (n *Notifier) Sync(ctx context.Context) error {
-	n.names, n.active = nil, nil
+	n.names, n.active, n.agents = nil, nil, nil
 	if err := n.syncEvents(ctx); err != nil || !n.c.Topics {
 		return err
 	}
@@ -281,6 +288,7 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		had[d.Subject], candidates[d.Subject] = d, true
 	}
 	title := "任务"
+	var owned *taskview.View // the owner's view, when readable
 	t, err := n.d.Tasks.GetTask(ctx, tenant, taskID)
 	switch {
 	case err == nil:
@@ -288,6 +296,7 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		view, err := n.read(ctx, t.Owner, taskID)
 		switch {
 		case err == nil:
+			owned = &view
 			candidates[view.Task.Owner] = true
 			waits[view.Task.Owner] = waitOf(view)
 			for _, p := range view.Participants {
@@ -317,6 +326,8 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		switch {
 		case w.waiting() && has && w.same(d):
 		case w.waiting():
+			// A new basis for the same handler: the requirement changed.
+			w.updated = has && d.Role == string(taskview.ActorAssignee) && w.role == taskview.ActorAssignee
 			if has && d.MessageID != "" {
 				n.expire(ctx, d.MessageID, title, link, noteMoved)
 			}
@@ -330,14 +341,14 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 				continue
 			}
 			if d.MessageID != "" {
-				n.expire(ctx, d.MessageID, title, link, noteDone)
+				n.expire(ctx, d.MessageID, title, link, endNote(owned, d))
 			}
 			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: tenant, Subject: subject, TaskID: taskID, Role: roleJoined}); err != nil {
 				return err
 			}
 		case has:
 			if d.MessageID != "" {
-				n.expire(ctx, d.MessageID, title, link, noteDone)
+				n.expire(ctx, d.MessageID, title, link, endNote(owned, d))
 			}
 			if err = n.d.Store.DeleteDelivery(ctx, tenant, subject, taskID); err != nil {
 				return err
@@ -380,7 +391,7 @@ func (n *Notifier) sendCard(ctx context.Context, subject, taskID string, w wait)
 	if ownAction(w.view, by) {
 		return rec, nil
 	}
-	in := n.cardFor(ctx, w.view, subject, w.role)
+	in := n.cardFor(ctx, subject, w)
 	if renderCard(in) == nil {
 		return rec, nil
 	}
@@ -439,13 +450,32 @@ func (n *Notifier) nameOf(ctx context.Context, subject string) string {
 	return subject
 }
 
+// endNote says why a task stopped waiting on the person d recorded, from
+// the owner's view (nil when unreadable): it ended, the person's part went to
+// someone else, or anything else.
+func endNote(v *taskview.View, d notify.Delivery) string {
+	switch {
+	case v == nil:
+		return noteDone
+	case v.Position.Status == flow.PhaseCompleted:
+		return noteCompleted
+	case v.Position.Status == flow.PhaseCancelled:
+		return noteCancelled
+	case d.Role == string(taskview.ActorAssignee) && v.Assignee != "" && v.Assignee != d.Subject,
+		d.Role == string(taskview.ActorOwner) && v.Task.Owner != d.Subject:
+		return noteHandedOn
+	}
+	return noteDone
+}
+
 func (n *Notifier) expire(ctx context.Context, messageID, title, link, note string) {
 	if err := n.api.update(ctx, messageID, renderDone(title, link, note)); err != nil {
 		slog.Default().Warn("lark notify: card update failed", slog.String("message", messageID), slog.String("error", err.Error()))
 	}
 }
 
-func (n *Notifier) cardFor(ctx context.Context, v taskview.View, subject string, role taskview.Actor) cardInput {
+func (n *Notifier) cardFor(ctx context.Context, subject string, w wait) cardInput {
+	v, role := w.view, w.role
 	in := cardInput{TaskID: v.Task.ID, Title: v.Task.Title, Role: string(role), Link: n.link(v.Task.ID), Summary: v.Task.Goal}
 	switch role {
 	case taskview.ActorAddressee:
@@ -462,6 +492,13 @@ func (n *Notifier) cardFor(ctx context.Context, v taskview.View, subject string,
 		in.Agents = n.agentsOf(ctx, subject)
 	case taskview.ActorAssignee:
 		in.Agents = n.agentsOf(ctx, subject)
+		switch r := v.Review; {
+		case r != nil && r.Outcome == acceptance.OutcomeRejected && r.BasisVersion == v.Task.BasisVersion:
+			in.Head, in.Summary = headReturned, r.Reason
+		case w.updated || (v.ResultCommit != nil && v.ResultCommit.BasisVersion < v.Task.BasisVersion):
+			// The handler's card or result predates the requirement.
+			in.Head = headUpdated
+		}
 	}
 	return in
 }
@@ -503,11 +540,13 @@ func refused(err error) bool {
 
 // wait is what a task waits on one person for: the role, and the object that
 // role acts on (see notify.Delivery), with the person's own view it was judged
-// from, for the card and the own-action check to reuse.
+// from, for the card and the own-action check to reuse. updated says the
+// person's earlier handler card was on an older basis.
 type wait struct {
-	role   taskview.Actor
-	object string
-	view   taskview.View
+	role    taskview.Actor
+	object  string
+	view    taskview.View
+	updated bool
 }
 
 // waiting says the task waits on the person: a role was found (an empty wait
@@ -540,6 +579,9 @@ func waitOf(v taskview.View) wait {
 		}
 	case taskview.ActorReviewer:
 		w.object = resultOf(v)
+	case taskview.ActorAssignee:
+		// A new basis is a new waiting: the handler must act on it again.
+		w.object = strconv.FormatInt(v.Task.BasisVersion, 10)
 	}
 	return w
 }

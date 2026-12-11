@@ -16,7 +16,7 @@ import (
 )
 
 // replyKind names a topic reply by what it is: an action card, or the label
-// of a timeline line ("进度", "提问", ...); a system line is "系统".
+// of a timeline line ("留言", "提问", ...); a system line is "系统".
 func replyKind(t *testing.T, r larkReply) string {
 	t.Helper()
 	if r.MsgType == "interactive" {
@@ -150,7 +150,9 @@ func TestTopicsEndToEnd(t *testing.T) {
 	for _, r := range f.lark.threadReplies(roots["A"]) {
 		got = append(got, replyKind(t, r))
 	}
-	if want := "进度,进度,提问,处理卡片,回答,提交结果"; strings.Join(got, ",") != want {
+	// bot's comments only move the root card's 最新 line, and its question
+	// is the action card @-ing the owner: neither is replied on its own.
+	if want := "处理卡片,回答,提交结果"; strings.Join(got, ",") != want {
 		t.Fatal("A's topic", got, "want", want)
 	}
 	var parentLines []string

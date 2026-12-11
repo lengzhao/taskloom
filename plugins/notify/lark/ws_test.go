@@ -2,6 +2,10 @@ package lark
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +98,50 @@ func TestRunStopsWSClient(t *testing.T) {
 	case <-exited:
 	default:
 		t.Fatal("run returned before the ws client exited")
+	}
+}
+
+// The long connection asks the configured apiBase, not the SDK default host.
+func TestRunWSUsesAPIBase(t *testing.T) {
+	hit := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case hit <- r.URL.Path:
+		default:
+		}
+		_, _ = w.Write([]byte(`{"code":1,"msg":"denied"}`))
+	}))
+	defer srv.Close()
+	n := newTestNotifier(t, srv.URL, stubQueries{}, &memStore{rows: map[string]notify.Delivery{}})
+	n.c.CallbackMode = "websocket"
+	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+	defer cancel()
+	_ = n.runWS(ctx)
+	select {
+	case p := <-hit:
+		if !strings.Contains(p, "ws") {
+			t.Fatalf("unexpected path %q", p)
+		}
+	default:
+		t.Fatal("connection did not go to apiBase")
+	}
+}
+
+// A long connection that ends by itself stops Run, which returns its error.
+func TestRunReturnsWSFailure(t *testing.T) {
+	n := newTestNotifier(t, "https://x", stubQueries{}, &memStore{rows: map[string]notify.Delivery{}})
+	n.c.CallbackMode = "websocket"
+	n.d.Events = quietEvents{}
+	boom := errors.New("boom")
+	n.startWS = func(context.Context) error { return boom }
+	done := make(chan error, 1)
+	go func() { done <- n.Run(context.Background()) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, boom) {
+			t.Fatalf("run: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("run did not return")
 	}
 }

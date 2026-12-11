@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
 
 	larkdispatcher "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkcallback "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
@@ -47,5 +50,19 @@ func (n *Notifier) runWS(ctx context.Context) error {
 			}
 			return &larkcallback.CardActionTriggerResponse{Toast: &larkcallback.Toast{Type: kind, Content: text}}, nil
 		})
-	return larkws.NewClient(n.c.AppID, n.c.AppSecret, larkws.WithEventHandler(handler)).Start(ctx)
+	// WithDomain keeps the connection on the same host as the cards (Lark
+	// international or a gateway), not the SDK's default open.feishu.cn.
+	return larkws.NewClient(n.c.AppID, n.c.AppSecret, larkws.WithEventHandler(handler),
+		larkws.WithDomain(n.c.APIBase), larkws.WithLogger(slogBridge{})).Start(ctx)
 }
+
+// slogBridge sends the SDK's reconnect and failure logs to Taskloom's logs.
+type slogBridge struct{}
+
+func (slogBridge) log(ctx context.Context, level slog.Level, args []interface{}) {
+	slog.Default().Log(ctx, level, strings.TrimSpace(fmt.Sprintln(args...)), slog.String("component", "lark ws"))
+}
+func (b slogBridge) Debug(ctx context.Context, a ...interface{}) { b.log(ctx, slog.LevelDebug, a) }
+func (b slogBridge) Info(ctx context.Context, a ...interface{})  { b.log(ctx, slog.LevelInfo, a) }
+func (b slogBridge) Warn(ctx context.Context, a ...interface{})  { b.log(ctx, slog.LevelWarn, a) }
+func (b slogBridge) Error(ctx context.Context, a ...interface{}) { b.log(ctx, slog.LevelError, a) }

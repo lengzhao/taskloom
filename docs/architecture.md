@@ -24,7 +24,7 @@ Taskloom 是人与 Agent 协作的任务系统，采用模块化单体：公共�
 | identity（identity/local）、access（access/default） | 凭据认证；按成员角色/负责人/参与/项目成员关系授权，另以 `tenant.member`、`tenant.admin` 两个租户角色供任务领域外的模块使用，不含 skill 规则 | 1、3 |
 | command-runtime（commands/runtime） | 命令事务、幂等回执、审计 | 5 |
 | flow（task/flow） | 阶段/轮次唯一写入者，步骤由事实推导（含直接必需子任务） | 6 |
-| task-commands（commands/task） | 任务命令：创建（含原子建为子任务、执行中的 Agent 拆分本任务）/依据修改/评论/参与者/项目归属/标签 | 13 |
+| task-commands（commands/task） | 任务命令：创建（含原子建为子任务、执行中的 Agent 拆分本任务）/依据修改/评论/参与者/标签 | 13 |
 | directory（query/directory） | 只读：当前会话主体（`/me`）、有效成员目录、管理员成员列表 | 4 |
 | changes（query/changes） | 只读：变化补拉，按游标读事件并逐条重新鉴权 | 4 |
 | execution-commands、result-commands、question-commands、flow-commands | 分配与认领；提交与验收；提问与回答；取消与开新轮 | 8、7、9、5 |

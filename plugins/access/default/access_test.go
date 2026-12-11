@@ -91,7 +91,7 @@ func TestTaskWritesImplyRead(t *testing.T) {
 						for _, id := range []string{"owner", "other"} {
 							p := identity.Principal{Tenant: "t", ID: id, Kind: kind, CredentialID: "c"}
 							read := s.Check(ctx, p, "task.read", "task")
-							for _, op := range []string{"task.edit", "commit.append", "participant.set", "execution.assign", "execution.open", "result.submit", "result.review", "task.cancel", "task.restart", "task.project", "task.owner"} {
+							for _, op := range []string{"task.edit", "commit.append", "participant.set", "execution.assign", "execution.open", "result.submit", "result.review", "task.cancel", "task.restart", "task.owner"} {
 								if s.Check(ctx, p, op, "task") == nil && read != nil {
 									t.Fatalf("%s allowed without task.read: role=%s participant=%v assigned=%v assigner=%s kind=%s id=%s", op, role, participant, assigned, assigner, kind, id)
 								}
@@ -134,7 +134,7 @@ func TestProjectMembersActAsParticipants(t *testing.T) {
 				t.Fatal(p.ID, op, e)
 			}
 		}
-		for _, op := range []string{"task.edit", "participant.set", "execution.assign", "task.cancel", "task.restart", "task.plan", "task.project", "task.owner", "result.review"} {
+		for _, op := range []string{"task.edit", "participant.set", "execution.assign", "task.cancel", "task.restart", "task.plan", "task.owner", "result.review"} {
 			// The project's owner (a person) may change who handles a filed task.
 			if op == "execution.assign" && p.ID == "lead" {
 				if e := s.Check(ctx, p, op, "task"); e != nil {
@@ -149,11 +149,6 @@ func TestProjectMembersActAsParticipants(t *testing.T) {
 	}
 	if e := s.Check(ctx, identity.Principal{Tenant: "t", ID: "outsider", Kind: "human"}, "task.read", "task"); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("non-member reads a filed task", e)
-	}
-	// A participant may comment but no longer re-file the task.
-	s, _ = access.New(access.Deps{Store: fixedRelations{"member", true, false, ""}, Tasks: taskLookup{}, Projects: projects{}})
-	if e := s.Check(ctx, identity.Principal{Tenant: "t", ID: "other", Kind: "human"}, "task.project", "task"); !errors.Is(e, az.ErrForbidden) {
-		t.Fatal("participant files the task", e)
 	}
 }
 
@@ -315,7 +310,7 @@ func TestOwnerActsForOwnAgents(t *testing.T) {
 	ctx := context.Background()
 	boss := identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}
 	participantOps := []string{"task.read", "commit.append", "file.upload"}
-	never := []string{"task.edit", "participant.set", "task.cancel", "task.restart", "task.plan", "task.split", "task.project", "task.owner", "task.tag", "result.review", "result.submit", "execution.open"}
+	never := []string{"task.edit", "participant.set", "task.cancel", "task.restart", "task.plan", "task.split", "task.owner", "task.tag", "result.review", "result.submit", "execution.open"}
 	check := func(w agentWorld, tasks task.Reader, p identity.Principal, op string) error {
 		s, e := access.New(access.Deps{Store: w, Tasks: tasks, Projects: botProjects{}})
 		if e != nil {

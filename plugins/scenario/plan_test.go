@@ -234,7 +234,8 @@ func TestPlacementGuards(t *testing.T) {
 		t.Fatal("agent changed the plan", e)
 	}
 
-	// Projects only organize: a tree may span projects and a node may move alone.
+	// Placing an existing task under a parent is about work, not projects:
+	// a task filed elsewhere may still be linked.
 	cat, ok := build.GetByID[catalog.Service](f.graph, "catalog")
 	if !ok {
 		t.Fatal("catalog not built")
@@ -243,11 +244,8 @@ func TestPlacementGuards(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = f.tasks.Commands.SetProject(f.ctx, f.owner, "move-b", taskcommand.ProjectMove{TaskID: b.Task.ID, ProjectID: project}); e != nil {
-		t.Fatal("tree node could not move project", e)
-	}
-	lone := f.named(t, "lone")
-	if e = f.tasks.Commands.SetProject(f.ctx, f.owner, "move-lone", taskcommand.ProjectMove{TaskID: lone.Task.ID, ProjectID: project}); e != nil {
+	lone, e := f.tasks.Create(f.ctx, f.owner, "lone", taskcommand.Create{Title: "lone", Goal: "goal", Criteria: "criteria", ProjectID: project})
+	if e != nil {
 		t.Fatal(e)
 	}
 	if e = place("cross", plan.Placement{ChildID: lone.Task.ID, ParentID: a.Task.ID}); e != nil {
@@ -415,5 +413,76 @@ func TestCreateUnderParentIsAtomic(t *testing.T) {
 	}
 	if _, e = f.tasks.Commands.Create(f.ctx, f.owner, "orphan-required", taskcommand.Create{Title: "x", Goal: "g", Criteria: "c", Required: true}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("Required without a parent was accepted", e)
+	}
+}
+
+// A subtask shares its parent's project unless it names another, even when
+// its creator could not file there itself; naming another project needs
+// filing rights there.
+func TestSubtaskProject(t *testing.T) {
+	f := setup(t, nil)
+	cat, ok := build.GetByID[catalog.Service](f.graph, "catalog")
+	if !ok {
+		t.Fatal("catalog not built")
+	}
+	project, e := cat.SaveProject(f.ctx, f.owner, "project", catalog.ProjectEdit{Name: "p", Owner: "owner"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	other, e := cat.SaveProject(f.ctx, f.owner, "other", catalog.ProjectEdit{Name: "o", Owner: "owner"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	d, e := f.tasks.Create(f.ctx, f.owner, "parent", taskcommand.Create{Title: "parent", Goal: "goal", Criteria: "criteria", ProjectID: project})
+	if e != nil {
+		t.Fatal(e)
+	}
+	f.open(t, d)
+	parent := d.Task.ID
+	projectOf := func(id string) string {
+		t.Helper()
+		v, e := f.query.Read(f.ctx, f.owner, id, taskview.TimelineFilter{})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.Task.ProjectID
+	}
+	// The Agent is no project member, yet its split stays in the parent's project.
+	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "agent-part", taskcommand.Create{Title: "part", ParentID: parent})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got := projectOf(ref.TaskID); got != project {
+		t.Fatalf("agent subtask project = %q, want %q", got, project)
+	}
+	// Naming the parent's own project is the same request.
+	ref, e = f.tasks.Commands.Create(f.ctx, f.owner, "same", taskcommand.Create{Title: "part", ParentID: parent, ProjectID: project})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got := projectOf(ref.TaskID); got != project {
+		t.Fatalf("subtask project = %q, want %q", got, project)
+	}
+	ref, e = f.tasks.Commands.Create(f.ctx, f.owner, "elsewhere", taskcommand.Create{Title: "part", ParentID: parent, ProjectID: other})
+	if e != nil {
+		t.Fatal("subtask could not name another project", e)
+	}
+	if got := projectOf(ref.TaskID); got != other {
+		t.Fatalf("subtask project = %q, want %q", got, other)
+	}
+	// The Agent belongs to neither project, so it cannot file a split elsewhere.
+	if _, e = f.tasks.Commands.Create(f.ctx, f.agent, "agent-elsewhere", taskcommand.Create{Title: "part", ParentID: parent, ProjectID: other}); !errors.Is(e, az.ErrForbidden) {
+		t.Fatal("agent filed a subtask into a project it is not in", e)
+	}
+	// Archiving closes a project to new top-level tasks, not to splitting work already in it.
+	if _, e = cat.SaveProject(f.ctx, f.owner, "archive", catalog.ProjectEdit{ID: project, Name: "p", Owner: "owner", Archived: true, ExpectedVersion: 1}); e != nil {
+		t.Fatal(e)
+	}
+	ref, e = f.tasks.Commands.Create(f.ctx, f.owner, "archived", taskcommand.Create{Title: "part", ParentID: parent})
+	if e != nil {
+		t.Fatal("subtask of a task in an archived project refused", e)
+	}
+	if got := projectOf(ref.TaskID); got != project {
+		t.Fatalf("archived parent's subtask project = %q, want %q", got, project)
 	}
 }

@@ -47,7 +47,6 @@ func (m *Module) Routes() []httpapi.Route {
 		h("PATCH", "/tasks/{id}", "tasks.edit", m.edit),
 		h("POST", "/tasks/{id}/commits", "commits.append", m.comment),
 		h("POST", "/tasks/{id}/participants", "participants.set", m.participants),
-		h("POST", "/tasks/{id}/project", "task.project", m.project),
 		h("POST", "/tasks/{id}/tags", "task.tag", m.tags),
 		h("POST", "/tasks/{id}/owner", "task.owner", m.owner),
 		h("POST", "/tasks/{id}/parent", "task.plan", m.parent),
@@ -157,17 +156,6 @@ func (m *Module) participants(w http.ResponseWriter, r *http.Request) {
 	in.TaskID = r.PathValue("id")
 	token := httpx.Credential(r)
 	err := m.d.Tasks.SetParticipant(r.Context(), token, key(r), in)
-	httpx.View(r.Context(), w, m.d.Views, token, in.TaskID, err)
-}
-
-func (m *Module) project(w http.ResponseWriter, r *http.Request) {
-	var in api.ProjectMove
-	if !httpx.Decode(w, r, &in) {
-		return
-	}
-	in.TaskID = r.PathValue("id")
-	token := httpx.Credential(r)
-	err := m.d.Tasks.SetProject(r.Context(), token, key(r), in)
 	httpx.View(r.Context(), w, m.d.Views, token, in.TaskID, err)
 }
 

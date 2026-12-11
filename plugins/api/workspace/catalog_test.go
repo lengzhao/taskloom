@@ -22,7 +22,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 )
@@ -110,17 +109,12 @@ func TestWorkspaceProjectsLifecycle(t *testing.T) {
 		t.Fatalf("project shares %d tasks, want 2", len(visible))
 	}
 	// Filing shares the task, so alice cannot file into a project she is not in.
-	call(alice.Secret, "POST", "/tasks/"+task.Task.ID+"/project", "move-denied", api.ProjectMove{ProjectID: other.ID}, 403)
-	call(admin.Secret, "POST", "/tasks/"+task.Task.ID+"/project", "move", api.ProjectMove{ProjectID: other.ID}, 200)
-	var moved taskview.View
-	json.Unmarshal(call(alice.Secret, "GET", "/tasks/"+task.Task.ID, "", nil, 200), &moved)
-	if moved.Task.BasisVersion != task.Task.BasisVersion || !reflect.DeepEqual(moved.Position, task.Position) || moved.Task.ProjectID != other.ID {
-		t.Fatal("move changed workflow/basis")
-	}
+	call(alice.Secret, "POST", "/tasks", "file-denied", api.Create{Title: "No", ProjectID: other.ID}, 403)
+	// A task is filed once, at creation: there is no route to move it.
+	call(admin.Secret, "POST", "/tasks/"+task.Task.ID+"/project", "move", map[string]string{"ProjectID": other.ID}, 404)
 	archive := catalog.ProjectEdit{Name: other.Name, Owner: other.Owner, Archived: true, ExpectedVersion: 1}
 	call(admin.Secret, "PATCH", "/projects/"+other.ID, "archive", archive, 200)
 	call(alice.Secret, "POST", "/tasks", "archived", api.Create{Title: "No", ProjectID: other.ID}, 409)
-	call(alice.Secret, "POST", "/tasks/"+task.Task.ID+"/project", "out", api.ProjectMove{}, 200)
 	call(admin.Secret, "PATCH", "/projects/"+other.ID, "stale-project", archive, 409)
 	archive.Archived = false
 	archive.ExpectedVersion = 2

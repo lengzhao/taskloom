@@ -86,10 +86,6 @@ func (s *Store) AdvanceBasis(ctx context.Context, tenant, taskID string) (task.T
 	return s.updateTask(ctx, tenant, taskID, func(t *task.Task) { t.BasisVersion++ })
 }
 
-func (s *Store) SetProject(ctx context.Context, tenant, taskID, projectID string) (task.Task, error) {
-	return s.updateTask(ctx, tenant, taskID, func(t *task.Task) { t.ProjectID = projectID })
-}
-
 func (s *Store) SetTags(ctx context.Context, tenant, taskID string, tags []string) (task.Task, error) {
 	return s.updateTask(ctx, tenant, taskID, func(t *task.Task) { t.Tags = tags })
 }

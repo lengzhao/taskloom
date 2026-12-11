@@ -183,14 +183,15 @@ func (s *Service) Create(ctx context.Context, token, key string, in api.Create) 
 		if e != nil {
 			return nil, e
 		}
-		if e := s.projectOpen(tx, p, in.ProjectID); e != nil {
+		project, e := s.creationProject(tx, p, in)
+		if e != nil {
 			return nil, e
 		}
 		tags, e := s.tags(tx, p.Tenant, nil, in.Tags, nil)
 		if e != nil {
 			return nil, e
 		}
-		t := task.Task{ProjectID: in.ProjectID, Tenant: p.Tenant, ID: id(), Title: in.Title, Goal: in.Goal, Criteria: in.Criteria, Owner: owner, BasisVersion: 1, Tags: tags}
+		t := task.Task{ProjectID: project, Tenant: p.Tenant, ID: id(), Title: in.Title, Goal: in.Goal, Criteria: in.Criteria, Owner: owner, BasisVersion: 1, Tags: tags}
 		if e := s.d.Tasks.CreateTask(tx, t); e != nil {
 			return nil, e
 		}
@@ -432,6 +433,25 @@ func (s *Service) SetParticipant(ctx context.Context, token, key string, in api.
 	return e
 }
 
+// creationProject decides the project a new task is filed under; it never
+// changes afterwards. A requested project needs filing rights there, unless it
+// is the parent's own. A subtask that names none shares its parent's project:
+// the parent is already shared with that project's people, so it needs no
+// filing rights, even when that project is archived.
+func (s *Service) creationProject(ctx context.Context, p identity.Principal, in api.Create) (string, error) {
+	if in.ParentID == "" {
+		return in.ProjectID, s.projectOpen(ctx, p, in.ProjectID)
+	}
+	parent, e := s.d.Tasks.GetTask(ctx, p.Tenant, in.ParentID)
+	if e != nil {
+		return "", e
+	}
+	if in.ProjectID == "" || in.ProjectID == parent.ProjectID {
+		return parent.ProjectID, nil
+	}
+	return in.ProjectID, s.projectOpen(ctx, p, in.ProjectID)
+}
+
 // projectOpen checks that p may file a task under project id: the project is
 // not archived, and access allows project.file (filing shares the task with
 // the project's people).
@@ -447,33 +467,6 @@ func (s *Service) projectOpen(ctx context.Context, p identity.Principal, id stri
 		return fault.Conflict("project_archived")
 	}
 	return s.d.Authorization.Check(ctx, p, "project.file", id)
-}
-
-func (s *Service) SetProject(ctx context.Context, token, key string, in api.ProjectMove) error {
-	_, e := command.Run(ctx, s.d.Commands, capcommand.Request{Token: token, Key: key, Operation: "task.project", Resource: in.TaskID}, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
-		if e := s.projectOpen(tx, p, in.ProjectID); e != nil {
-			return nil, e
-		}
-		before, e := s.d.Tasks.GetTask(tx, p.Tenant, in.TaskID)
-		if e != nil {
-			return nil, e
-		}
-		t, e := s.d.Tasks.SetProject(tx, p.Tenant, in.TaskID, in.ProjectID)
-		if e != nil {
-			return nil, e
-		}
-		if _, e = s.append(tx, p, t, "task.project", in.ProjectID, ""); e != nil {
-			return nil, e
-		}
-		// Leaving a project may take the task away from its people, which a
-		// per-task change cannot tell them, so everyone re-reads access. Filing
-		// only adds readers, and the task change reaches them once they can read.
-		if before.ProjectID != "" && before.ProjectID != t.ProjectID {
-			return nil, s.d.Events.AppendEvent(tx, record.Event{Tenant: t.Tenant, Resource: t.ID, Kind: record.EventAccessChanged})
-		}
-		return nil, s.event(tx, t)
-	})
-	return e
 }
 
 // tags merges add and remove into current. Added tags must exist and be

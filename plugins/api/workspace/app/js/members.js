@@ -1,4 +1,4 @@
-// ---------- Issued credential (shared with #/agents) ----------
+// ---------- Issued credential (shared with #/agent-setup) ----------
 // issuedCredentialView shows a freshly issued credential: the plaintext once
 // (copy or download taskloom-credential.json) or, on an idempotent replay,
 // only its ID. onRevoke revokes this one credential; null hides the button
@@ -13,7 +13,7 @@ function issuedCredentialView(issued, input, onRevoke) {
       const url = URL.createObjectURL(blob), a = el('a'); a.href = url; a.download = 'taskloom-credential.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
     view.append(el('p', '请立即复制或下载并妥善保管。离开本页后将不再展示明文；签发会替换该成员原有的凭据。', 'muted'), field('本次生成的凭据', secret),
-      h('div', 'actions', button('复制凭据', async () => { await navigator.clipboard.writeText(issued.Secret); notice('凭据已复制') }), button('下载凭据文件', download)));
+      h('div', 'actions', button('复制凭据', async () => { await navigator.clipboard.writeText(issued.Secret); notice('凭据已复制', { ok: true }) }), button('下载凭据文件', download)));
   }
   view.append(el('p', '凭据编号：' + issued.ID, 'muted small'));
   if (onRevoke) view.append(button('撤销本次凭据', async () => { await onRevoke(); view.replaceChildren(el('p', '凭据已撤销')) }, 'danger'));
@@ -69,7 +69,7 @@ async function paintMembers(box, r, preselect = '') {
     const human = kind.value === 'human';
     people = null; await directory();
     await reload(human ? '' : subjectID);
-    notice(human ? '用户已创建，可用用户名和密码登录。' : 'Agent 已添加，请签发接入凭据。');
+    notice(human ? '用户已创建，可用用户名和密码登录。' : 'Agent 已添加，请签发接入凭据。', { ok: true });
   });
   box.append(create);
 
@@ -139,5 +139,5 @@ $('change-password').onsubmit = handle(async () => {
   await api(target ? '/admin/users/password' : '/account/password', 'POST', body);
   $('change-password').reset(); $('password-dialog').close();
   if (!target || target === subject) { await api('/session', 'DELETE'); showLogin(); $('username').value = subject; notice('密码已设置，请用用户名和新密码登录。') }
-  else notice('用户密码已更新，旧会话已失效，已签发的凭据不受影响。');
+  else notice('用户密码已更新，旧会话已失效，已签发的凭据不受影响。', { ok: true });
 });

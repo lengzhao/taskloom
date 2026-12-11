@@ -1,7 +1,8 @@
 // ---------- Task list component and its pages ----------
-// One component serves 全部任务, 我负责的, 我处理的 and a project's tasks.
-// Filters live in the address (#/tasks?project=…&status=…), so a reload or a
-// shared link shows the same list; a preset (owner, assignee, project) is a
+// One component serves 全部任务, 我参与的 and a project's tasks. Filters live
+// in the address (#/tasks?project=…&status=…), so a reload or a shared link
+// shows the same list; 我负责的, 我处理的 and 我的 Agent are links to filters
+// (owner=me, assignee=me, assignee=agents). A preset (joined, project) is a
 // fixed part of the page and never appears in the address.
 const LIST_STATUSES = [['', '全部'], ['unassigned', '待分配'], ['handling', '处理中'], ['blocked', '已阻塞'], ['accepting', '验收中'], ['completed', '已完成'], ['cancelled', '已取消']];
 const LIST_LEVELS = [['', '全部层级'], ['top', '顶层任务'], ['sub', '子任务']];
@@ -38,28 +39,33 @@ function writeListFilters(f) {
   const hash = formatRoute(cur.name, cur.id, q);
   history.replaceState(history.state, '', location.pathname + location.search + hash);
   lastListHash = hash;
+  markNav();
 }
 
 function listMatches(d, f, preset, kids, search) {
   const o = overview.get(d.Task.ID) || {}, me = v => v === 'me' ? viewer.Subject : v;
-  if (preset.owner && d.Task.Owner !== preset.owner) return false;
-  if (preset.assignee && (o.Assignee || '') !== preset.assignee) return false;
   if (preset.project && d.Task.ProjectID !== preset.project) return false;
   // Joined: tasks the viewer only takes part in; their own work has its own pages.
   if (preset.joined && !(o.Joined && d.Task.Owner !== viewer.Subject && o.Assignee !== viewer.Subject)) return false;
   if (f.project && !preset.project && (f.project === 'none' ? d.Task.ProjectID : d.Task.ProjectID !== f.project)) return false;
   if (f.owner && d.Task.Owner !== me(f.owner)) return false;
-  if (f.assignee && (f.assignee === 'none' ? o.Assignee : (o.Assignee || '') !== me(f.assignee))) return false;
+  if (f.assignee && !assigneeMatches(o.Assignee || '', f.assignee)) return false;
   if (f.tag && !(d.Task.Tags || []).includes(f.tag)) return false;
   if (f.level && levelOf(d) !== f.level) return false;
   return !search || [d.Task.Title, d.Task.Goal, d.Task.ID].some(x => (x || '').toLowerCase().includes(search));
 }
 
+// The assignee filter takes a subject, me, none (unassigned) or agents: any
+// of the viewer's own Agents (from the member directory).
+function assigneeMatches(a, v) {
+  if (v === 'none') return !a;
+  if (v === 'agents') return !!a && myAgents().some(m => m.Subject === a);
+  return a === (v === 'me' ? viewer.Subject : v);
+}
+const assigneeText = v => v === 'me' ? '我' : v === 'none' ? '未分配' : v === 'agents' ? '我的 Agent' : who(v);
+
 function renderTaskList(container, { preset = {}, hideProject = false, head = null, signal = undefined } = {}) {
   const f = readListFilters();
-  // A preset fixes its key: a stray URL value for it is ignored, not shown as a chip.
-  if (preset.owner) f.owner = '';
-  if (preset.assignee) f.assignee = '';
   if (parseRoute(location.hash).query.get('level') === 'goal') writeListFilters(f);
   const root = h('div', 'tl');
   const headSlot = h('div', 'tl-head');
@@ -110,8 +116,9 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
     pop = h('div', 'tl-pop');
     pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '更多筛选');
     if (tags.length) pop.append(popField('标签', '筛选标签', 'tag', [['', '全部标签'], ...tags.map(t => [t.ID, tagLabel(t) + (t.Archived ? '（已归档）' : '')])]));
-    if (!preset.owner) pop.append(popField('负责人', '筛选负责人', 'owner', peopleOptions('全部负责人', '我负责的', new Set(taskCache.map(d => d.Task.Owner)))));
-    if (!preset.assignee) pop.append(popField('处理人', '筛选处理人', 'assignee', peopleOptions('全部处理人', '我处理的', new Set([...overview.values()].map(o => o.Assignee)), [['none', '未分配']])));
+    pop.append(popField('负责人', '筛选负责人', 'owner', peopleOptions('全部负责人', '我负责的', new Set(taskCache.map(d => d.Task.Owner)))));
+    const agents = myAgents().length || f.assignee === 'agents' ? [['agents', '我的 Agent 处理的']] : [];
+    pop.append(popField('处理人', '筛选处理人', 'assignee', peopleOptions('全部处理人', '我处理的', new Set([...overview.values()].map(o => o.Assignee)), [...agents, ['none', '未分配']])));
     pop.append(popField('层级', '筛选层级', 'level', LIST_LEVELS));
     moreWrap.append(pop); more.setAttribute('aria-expanded', 'true');
     // Keep the popover on screen when the button sits near the right edge.
@@ -131,8 +138,8 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
 
   function paint() {
     if (preset.project && !projects.some(p => p.ID === preset.project)) {
+      navigate(formatRoute('projects'), { replace: true }); // clears the notice before its first wait
       notice('该项目不存在或你已无权查看');
-      navigate(formatRoute('projects'), { replace: true });
       return;
     }
     headSlot.replaceChildren(...(head ? [].concat(head() || []) : []));
@@ -152,7 +159,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
     chips.replaceChildren(...[
       f.tag ? chipOf('tag', '标签：' + (tag ? tagLabel(tag) : f.tag)) : null,
       f.owner ? chipOf('owner', '负责人：' + (f.owner === 'me' ? '我' : who(f.owner))) : null,
-      f.assignee ? chipOf('assignee', '处理人：' + (f.assignee === 'me' ? '我' : f.assignee === 'none' ? '未分配' : who(f.assignee))) : null,
+      f.assignee ? chipOf('assignee', '处理人：' + assigneeText(f.assignee)) : null,
       f.level ? chipOf('level', '层级：' + levelText[f.level]) : null,
     ].filter(Boolean));
     results.replaceChildren(shown.length ? (f.layout === 'board' ? boardOf(shown, kids) : tableOf(shown, kids))
@@ -236,9 +243,12 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const required = el('input'); required.type = 'checkbox'; required.checked = true; required.style.width = 'auto';
   const requiredLabel = el('label', ' 必需：完成后本任务才能提交结果'); requiredLabel.prepend(required);
   const status = el('p', '', 'form-error'); status.setAttribute('role', 'alert');
-  const form = h('form', null, field('标题', title), field('所属项目', project), field('期望结果', goal),
-    field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance), field('处理人（可选）', assignee),
-    h('div', null, el('span', '标签（可选）', 'small'), picker.node),
+  // Only what a task cannot start without shows; the rest has defaults and
+  // waits under 更多.
+  const more = h('details', 'form-more', el('summary', '更多'),
+    field('所属项目', project), field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance),
+    h('div', null, el('span', '标签（可选）', 'small'), picker.node));
+  const form = h('form', null, field('标题', title), field('期望结果', goal), field('处理人（可选）', assignee), more,
     status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
   const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
   dlg.node.classList.add('wide');
@@ -281,8 +291,6 @@ function listPage(name, options) {
 }
 const heading = text => () => h('div', 'page-head', el('h2', text));
 listPage('tasks', () => ({ head: heading('全部任务') }));
-listPage('owned', () => ({ preset: { owner: viewer.Subject }, head: heading('我负责的') }));
-listPage('assigned', () => ({ preset: { assignee: viewer.Subject }, head: heading('我处理的') }));
 listPage('joined', () => ({ preset: { joined: true }, head: heading('我参与的') }));
 listPage('project', r => ({ preset: { project: r.id }, hideProject: true, head: () => projectHead(r.id) }));
 

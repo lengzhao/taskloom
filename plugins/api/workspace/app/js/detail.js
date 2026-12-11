@@ -62,7 +62,7 @@ async function settle(view, id) {
 async function afterWrite(view, id) {
   if (accessDropped) return;
   if (selected !== id || parseRoute(location.hash).id !== id) {
-    notice(view ? '已保存' : '该任务已不在你的可见范围内');
+    notice(view ? '已保存' : '该任务已不在你的可见范围内', { ok: !!view });
     return;
   }
   detailKeep = null;
@@ -95,7 +95,7 @@ function makeContext(d, onDone) {
 
 // ---------- Page ----------
 route('task', async r => {
-  const missing = () => { selected = ''; notice('该任务不存在或你已无权查看'); return navigate('#/inbox', { replace: true }) };
+  const missing = async () => { selected = ''; await navigate('#/inbox', { replace: true }); notice('该任务不存在或你已无权查看') };
   selected = ''; detailKeep = null;
   if (!taskCache.some(d => d.Task.ID === r.id)) await list();
   if (!r.current()) return;
@@ -648,7 +648,7 @@ function renderProps(ctx) {
     const form = h('form', null, field('移交负责人', to), field('原因', reason), h('div', 'actions', el('button', '移交')));
     form.onsubmit = handle(() => confirmThen('移交后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {
       await settle(await api(path + '/owner', 'POST', { Owner: to.value, SeenOwner: d.Task.Owner, Reason: reason.value }), d.Task.ID);
-      notice('已移交给 ' + to.value);
+      notice('已移交给 ' + to.value, { ok: true });
     }));
     owner.append(h('details', null, el('summary', '移交'), form));
   }

@@ -28,7 +28,15 @@ function h(tag, cls, ...children) {
   for (const c of children) if (c !== null && c !== undefined && c !== false) n.append(c);
   return n;
 }
-function notice(s) { $('project-notice').textContent=$('project-dialog').open?s:''; $('notice').textContent = s; $('password-notice').textContent = $('password-dialog').open ? s : '' }
+// notice shows one line at the top (and in an open project or password
+// dialog). An error stays until the next notice or page; a success passed
+// with { ok: true } clears itself after 4 seconds.
+let noticeTimer = 0;
+function notice(s, { ok = false } = {}) {
+  $('project-notice').textContent=$('project-dialog').open?s:''; $('notice').textContent = s; $('password-notice').textContent = $('password-dialog').open ? s : '';
+  clearTimeout(noticeTimer);
+  if (ok && s) noticeTimer = setTimeout(() => { if ($('notice').textContent === s) notice('') }, 4000);
+}
 function formdata(form) { return Object.fromEntries(new FormData(form)) }
 function handle(fn) {
   return async e => {

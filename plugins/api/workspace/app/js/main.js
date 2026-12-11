@@ -76,10 +76,10 @@ function closeTask() {
 $('desktop-notify').onclick = handle(async () => {
   const r = await Notification.requestPermission();
   $('desktop-notify').hidden = true;
-  notice(r === 'granted' ? '已开启桌面通知：页面打开期间，有任务新开始等你时会弹出提醒。' : '浏览器未允许桌面通知。');
+  notice(r === 'granted' ? '已开启桌面通知：页面打开期间，有任务新开始等你时会弹出提醒。' : '浏览器未允许桌面通知。', { ok: r === 'granted' });
 });
 
-function showViewer() { $('nav-members').hidden = !viewer.CanAdmin; const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject; $('account').textContent = [...(viewer.Name || viewer.Subject)][0].toUpperCase() }
+function showViewer() { $('nav-members').hidden = $('nav-settings').hidden = !viewer.CanAdmin; const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject; $('account').textContent = [...(viewer.Name || viewer.Subject)][0].toUpperCase() }
 async function renameSelf() {
   const name = await promptDialog({ title: '修改昵称', label: '昵称（最多 64 个字符，留空则显示 ID）', value: viewer.Name || '', maxlength: 64 });
   if (name === null) return;

@@ -12,25 +12,19 @@ let inbox = null;
 // Below this width the preview is hidden and a row opens the task page.
 const inboxNarrow = matchMedia('(max-width: 1099.98px)');
 
-// mineBlocked: my own work (as handler, or as owner when human) waiting on its
-// required subtasks; display only, the server decides who is next.
-function mineBlocked(x) { return !x.ForMe && x.Position.WaitingOnSubtasks && (x.Assignee === viewer.Subject || (viewer.Kind === 'human' && x.Task.Owner === viewer.Subject)) }
-// inboxGroups splits rows into 待验收, 待我处理 and 等待子任务, newest
-// activity first; empty groups are left out.
+// inboxGroups splits the rows waiting on the viewer (ForMe, the same rows the
+// sidebar counts) into 待验收 and 待我处理, newest activity first; empty
+// groups are left out. Work waiting on its subtasks is marked 已阻塞 in the lists.
 function inboxGroups(rows) {
-  const review = [], todo = [], waiting = [];
-  for (const x of rows) {
-    if (x.ForMe) (x.NextActor === 'reviewer' ? review : todo).push(x);
-    else if (mineBlocked(x)) waiting.push(x);
-  }
+  const review = [], todo = [];
+  for (const x of rows) if (x.ForMe) (x.NextActor === 'reviewer' ? review : todo).push(x);
   const newest = list => list.sort((a, b) => (b.UpdatedAt || '').localeCompare(a.UpdatedAt || ''));
-  return [['review', '待验收', review], ['todo', '待我处理', todo], ['waiting', '等待子任务', waiting]]
+  return [['review', '待验收', review], ['todo', '待我处理', todo]]
     .filter(g => g[2].length).map(([key, label, list]) => ({ key, label, rows: newest(list) }));
 }
 // inboxSummary: what is asked of me · who handles it · how long ago.
 function inboxSummary(x) {
-  const ask = !x.ForMe && x.Position?.WaitingOnSubtasks ? '等待子任务' : MINE_LABEL[x.NextActor] || (x.ForMe ? '等你处理' : '等待子任务');
-  return [ask, '处理人 ' + (x.Assignee ? personText(x.Assignee) : '未分配'), x.UpdatedAt ? ago(x.UpdatedAt) : null].filter(Boolean).join(' · ');
+  return [MINE_LABEL[x.NextActor] || '等你处理', '处理人 ' + (x.Assignee ? personText(x.Assignee) : '未分配'), x.UpdatedAt ? ago(x.UpdatedAt) : null].filter(Boolean).join(' · ');
 }
 
 route('inbox', async r => {

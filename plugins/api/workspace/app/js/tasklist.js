@@ -224,9 +224,9 @@ function boardOf(rows, kids) {
 async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = false } = {}) {
   const members = await directory();
   const title = el('input'); title.name = 'Title'; title.required = true; title.maxLength = 200;
-  const project = el('select'); project.name = 'ProjectID'; projectOptions(project, false);
+  // A subtask starts in its parent's project, kept selectable even when archived.
+  const project = el('select'); project.name = 'ProjectID'; projectOptions(project, false, parentID ? projectID : '');
   project.value = projectID; if (project.value !== projectID) project.value = '';
-  project.disabled = !!parentID;
   const goal = textarea('Goal', false, '要达成什么');
   const criteria = textarea('Criteria', false, '怎样算完成；不填则由负责人验收时判断');
   const acceptance = el('select'); acceptance.name = 'Acceptance'; acceptanceOptions(acceptance);
@@ -248,7 +248,7 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
       const v = formdata(form);
       checkCreate(v, goal);
       const body = { ...v, Tags: asGoal ? [...picker.value(), GOAL_TAG] : picker.value() };
-      if (parentID) Object.assign(body, { ProjectID: projectID, ParentID: parentID, Required: required.checked });
+      if (parentID) Object.assign(body, { ParentID: parentID, Required: required.checked });
       const d = await api('/tasks', 'POST', body);
       dlg.close();
       // A subtask placed under the open task changes that task too. With a

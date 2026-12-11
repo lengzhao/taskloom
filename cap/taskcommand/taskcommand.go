@@ -57,9 +57,6 @@ type Ownership interface {
 	Handover(ctx context.Context, credential, idempotencyKey string, value Handover) (Ref, error)
 }
 
-// ProjectMove only re-files a task; the last move wins and pins no version.
-type ProjectMove struct{ TaskID, ProjectID string }
-
 // Edit pins the basis version the editor saw.
 type Edit struct {
 	TaskID, Title, Goal, Criteria string
@@ -85,7 +82,6 @@ type Participation struct {
 	Present         bool
 }
 type Commands interface {
-	SetProject(ctx context.Context, credential, idempotencyKey string, value ProjectMove) error
 	SetParticipant(ctx context.Context, credential, idempotencyKey string, value Participation) error
 	Create(ctx context.Context, credential, idempotencyKey string, value Create) (Ref, error)
 	Edit(ctx context.Context, credential, idempotencyKey string, value Edit) (Ref, error)

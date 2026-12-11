@@ -97,7 +97,6 @@ type OwnerSetter interface {
 
 // Store is the task use-case consumer's cohesive read/write capability.
 type Store interface {
-	SetProject(ctx context.Context, tenant, taskID, projectID string) (Task, error)
 	// SetTags replaces the task's tags; it alters no basis.
 	SetTags(ctx context.Context, tenant, taskID string, tags []string) (Task, error)
 	Lister

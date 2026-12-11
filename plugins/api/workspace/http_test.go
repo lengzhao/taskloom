@@ -686,3 +686,92 @@ func TestOwnAgentRoutes(t *testing.T) {
 	_, w = create(alice.Secret, "eleventh-retry", "n")
 	must(w, 200)
 }
+
+func TestAccountCredentialRoutes(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	overlay := filepath.Join(dir, "config.json")
+	raw, _ := json.Marshal(map[string]any{"sql": map[string]any{"config": map[string]any{"dsn": filepath.Join(dir, "db")}}})
+	if e := os.WriteFile(overlay, raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	_, graph, e := config.BuildFiles(ctx, "../../../base.yaml", overlay)
+	if e != nil {
+		t.Fatal(e)
+	}
+	storage, _ := build.GetByID[lifecycle.Resource](graph, "sql")
+	if e = storage.Open(ctx); e != nil {
+		t.Fatal(e)
+	}
+	defer storage.Close(ctx)
+	sec, _ := build.GetByID[*security.Service](graph, "security")
+	if e := sec.Bootstrap(ctx, security.AdminInput{Tenant: "t", Subject: "admin", Operator: "test", Reason: "fixture", Password: "AdminPassword123!"}); e != nil {
+		t.Fatal(e)
+	}
+	admin, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "admin", Password: "AdminPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	mux, _ := build.GetByID[http.Handler](graph, "http")
+	request := func(token, method, path, key string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(method, "/v1"+path, bytes.NewReader(b))
+		r.Header.Set("Origin", "http://127.0.0.1:8080")
+		r.Header.Set("X-Taskloom-Request", "1")
+		r.Header.Set("Idempotency-Key", key)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	must := func(w *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		if w.Code != status {
+			t.Fatalf("status %d expected %d: %s", w.Code, status, w.Body.String())
+		}
+	}
+	must(request(admin.Secret, "POST", "/admin/identities", "user-alice", map[string]any{"Subject": "alice", "Kind": "human", "Password": "userPassword123!"}), 200)
+	alice, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "alice", Password: "userPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	expires := time.Now().Add(time.Hour)
+	issue := func(token, key string) capsecurity.Issued {
+		w := request(token, "POST", "/account/credential", key, map[string]any{"ExpiresAt": expires})
+		must(w, 200)
+		var out capsecurity.Issued
+		json.Unmarshal(w.Body.Bytes(), &out)
+		if out.Secret == "" {
+			t.Fatal("no secret")
+		}
+		return out
+	}
+	a := issue(alice.Secret, "c1")
+	must(request(a.Secret, "GET", "/me", "", nil), 200)
+	b := issue(alice.Secret, "c2")
+	must(request(a.Secret, "GET", "/me", "", nil), 401)
+	must(request(b.Secret, "GET", "/me", "", nil), 200)
+	must(request(alice.Secret, "GET", "/me", "", nil), 200)
+	// A person may also reissue with their own issued credential.
+	c := issue(b.Secret, "c3")
+	must(request(b.Secret, "GET", "/me", "", nil), 401)
+	must(request(alice.Secret, "POST", "/account/credential/revoke", "r1", map[string]any{}), 200)
+	must(request(c.Secret, "GET", "/me", "", nil), 401)
+	must(request(alice.Secret, "GET", "/me", "", nil), 200)
+
+	// Agents are refused on both routes.
+	w := request(alice.Secret, "POST", "/agents", "mk", map[string]any{"Name": "bot"})
+	must(w, 200)
+	var ag struct{ Subject string }
+	json.Unmarshal(w.Body.Bytes(), &ag)
+	wi := request(alice.Secret, "POST", "/agents/"+ag.Subject+"/credentials", "ai", map[string]any{"ExpiresAt": expires})
+	must(wi, 200)
+	var agent capsecurity.Issued
+	json.Unmarshal(wi.Body.Bytes(), &agent)
+	must(request(agent.Secret, "POST", "/account/credential", "ag1", map[string]any{"ExpiresAt": expires}), 403)
+	must(request(agent.Secret, "POST", "/account/credential/revoke", "ag2", map[string]any{}), 403)
+	must(request(agent.Secret, "GET", "/me", "", nil), 200)
+}

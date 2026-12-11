@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,21 +130,75 @@ func TestRunWSUsesAPIBase(t *testing.T) {
 	}
 }
 
-// A long connection that ends by itself stops Run, which returns its error.
-func TestRunReturnsWSFailure(t *testing.T) {
+// countingEvents counts the syncs that reached the event log.
+type countingEvents struct {
+	quietEvents
+	syncs *atomic.Int32
+}
+
+func (e countingEvents) EventFloor(ctx context.Context) (int64, error) {
+	e.syncs.Add(1)
+	return e.quietEvents.EventFloor(ctx)
+}
+
+// A long connection that ends by itself is restarted with a doubling backoff
+// capped at a minute; Run and polling go on, and Stop still ends both.
+func TestRunRestartsWSFailure(t *testing.T) {
 	n := newTestNotifier(t, "https://x", stubQueries{}, &memStore{rows: map[string]notify.Delivery{}})
 	n.c.CallbackMode = "websocket"
-	n.d.Events = quietEvents{}
-	boom := errors.New("boom")
-	n.startWS = func(context.Context) error { return boom }
+	syncs := &atomic.Int32{}
+	n.d.Events = countingEvents{syncs: syncs}
+	var mu sync.Mutex
+	var waits []time.Duration
+	starts := make(chan struct{}, 100)
+	n.startWS = func(context.Context) error {
+		select {
+		case starts <- struct{}{}:
+		default:
+		}
+		return errors.New("boom")
+	}
+	n.sleep = func(ctx context.Context, d time.Duration) error {
+		mu.Lock()
+		waits = append(waits, d)
+		mu.Unlock()
+		return ctx.Err()
+	}
 	done := make(chan error, 1)
 	go func() { done <- n.Run(context.Background()) }()
+	for range 9 {
+		select {
+		case <-starts:
+		case err := <-done:
+			t.Fatalf("run returned on a ws failure: %v", err)
+		case <-time.After(2 * time.Second):
+			t.Fatal("ws not restarted")
+		}
+	}
 	select {
 	case err := <-done:
-		if !errors.Is(err, boom) {
+		t.Fatalf("run returned on a ws failure: %v", err)
+	default:
+	}
+	if syncs.Load() == 0 {
+		t.Fatal("polling stopped")
+	}
+	if err := n.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
 			t.Fatalf("run: %v", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("run did not return")
+		t.Fatal("run did not return after stop")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second,
+		32 * time.Second, time.Minute, time.Minute}
+	if len(waits) < len(want) || !reflect.DeepEqual(waits[:len(want)], want) {
+		t.Fatalf("backoff %v", waits)
 	}
 }

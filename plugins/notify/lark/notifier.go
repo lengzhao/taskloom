@@ -21,8 +21,12 @@ import (
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
-// maxBackoff bounds the poll interval after failed syncs.
-const maxBackoff = 60 * time.Second
+// maxBackoff bounds the poll interval after failed syncs and the wait before
+// restarting the long connection, whose first wait is wsBackoff.
+const (
+	maxBackoff = 60 * time.Second
+	wsBackoff  = time.Second
+)
 
 // Deps are the capabilities the notifier reads and acts through. Eleven
 // fields: following events, reading as a person (vouch + queries), finding
@@ -68,7 +72,8 @@ type Notifier struct {
 	d   Deps
 	api *client
 	// names caches display names for one Sync (topics only); sleep and now
-	// are the reply backoff wait and the clock, replaced in tests.
+	// are the backoff wait (replies, long connection restarts) and the clock,
+	// replaced in tests.
 	names map[string]string
 	sleep func(context.Context, time.Duration) error
 	now   func() time.Time
@@ -104,7 +109,8 @@ func New(c Config, d Deps) (*Notifier, error) {
 }
 
 // Run syncs at once, then every PollSeconds, backing off up to a minute while
-// syncs fail. It returns nil when ctx is cancelled or Stop is called.
+// syncs fail. It returns nil when ctx is cancelled or Stop is called, and
+// for nothing else.
 func (n *Notifier) Run(parent context.Context) error {
 	n.mu.Lock()
 	if n.started {
@@ -124,17 +130,13 @@ func (n *Notifier) Run(parent context.Context) error {
 	defer cancel()
 
 	// In websocket mode Run owns the long connection: it starts it here,
-	// cancels it on the way out and waits for it. A connection that ends on
-	// its own (not by cancel) is fatal: Run stops and returns its error.
-	var wsErr error
+	// restarts it whenever it ends on its own, cancels it on the way out and
+	// waits for it. A broken connection never stops Run (or the server).
 	wsDone := make(chan struct{})
 	if n.c.CallbackMode == "websocket" {
 		go func() {
 			defer close(wsDone)
-			if err := n.startWS(ctx); err != nil && ctx.Err() == nil {
-				wsErr = err
-				cancel()
-			}
+			n.keepWS(ctx)
 		}()
 	} else {
 		close(wsDone)
@@ -142,7 +144,36 @@ func (n *Notifier) Run(parent context.Context) error {
 	n.poll(ctx)
 	cancel()
 	<-wsDone
-	return wsErr
+	return nil
+}
+
+// keepWS runs the long connection until ctx ends. Each time it ends on its
+// own (a refused app secret, long connection not enabled, reconnects used up)
+// the error is logged and the connection started again after a wait that
+// doubles from wsBackoff to maxBackoff; a connection that lasted maxBackoff
+// starts the wait over.
+func (n *Notifier) keepWS(ctx context.Context) {
+	wait := wsBackoff
+	for {
+		began := n.now()
+		err := n.startWS(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if n.now().Sub(began) >= maxBackoff {
+			wait = wsBackoff
+		}
+		msg := "connection ended"
+		if err != nil {
+			msg = err.Error()
+		}
+		slog.Default().Error("lark notify: long connection ended; restarting", slog.String("tenant", n.c.Tenant),
+			slog.String("error", msg), slog.Duration("retry", wait))
+		if n.sleep(ctx, wait) != nil {
+			return
+		}
+		wait = min(wait*2, maxBackoff)
+	}
 }
 
 func (n *Notifier) poll(ctx context.Context) {

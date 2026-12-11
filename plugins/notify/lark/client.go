@@ -20,6 +20,11 @@ const tokenSkew = 5 * time.Minute
 // or expired: the cached token is dropped so the next call fetches a new one.
 var tokenRejected = map[int]bool{99991663: true, 99991664: true, 99991668: true}
 
+// rateLimited are Feishu codes saying the request was throttled: 99991400 is
+// the app-wide frequency limit (documented in the Lark Go SDK), 230020 the IM
+// operation frequency limit (Feishu IM error codes).
+var rateLimited = map[int]bool{99991400: true, 230020: true}
+
 // client is the minimal Feishu HTTP client: tenant token, send, update.
 type client struct {
 	base, appID, secret string
@@ -155,6 +160,10 @@ type apiError struct {
 func (e *apiError) Error() string {
 	return fmt.Sprintf("lark: %s %s: code %d: %s", e.method, e.path, e.code, e.msg)
 }
+
+// lasting says the refusal is about the request itself, not the token or the
+// call rate: trying again later will not help.
+func (e *apiError) lasting() bool { return !tokenRejected[e.code] && !rateLimited[e.code] }
 
 // dropToken forgets the cached token if it is still the rejected one.
 func (c *client) dropToken(token string) {

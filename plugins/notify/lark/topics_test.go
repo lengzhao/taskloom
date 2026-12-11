@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -23,6 +24,9 @@ import (
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
+
+// The notifier logs every Feishu failure; the tests provoke many on purpose.
+func init() { slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil))) }
 
 // feishuCall is one request the fake Feishu received.
 type feishuCall struct {
@@ -572,5 +576,108 @@ func TestTopicsOffKeepsPhaseOne(t *testing.T) {
 	}
 	if e.st.cursor != 5 {
 		t.Fatal("cursor", e.st.cursor)
+	}
+}
+
+// Only a lasting refusal freezes the root card: a rejected token or rate
+// limiting leaves it Dirty for flushDirty to try again.
+func TestTopicRootTransientRefusalStaysDirty(t *testing.T) {
+	for _, c := range []struct {
+		code   int
+		frozen bool
+	}{{99991663, false}, {99991400, false}, {230020, false}, {230031, true}} {
+		e := newTopicEnv(t)
+		e.w.addTask("t1", "p1", 1)
+		n := e.notifier(t, true, stubEvents{})
+		mustTopic(t, n, "t1")
+		e.f.setFail(func(fc feishuCall, _ int) int {
+			if fc.Op == "update" {
+				return c.code
+			}
+			return 0
+		})
+		e.clock = e.clock.Add(time.Minute)
+		e.w.addCommit("t1", "comment", "x")
+		mustTopic(t, n, "t1")
+		if tp := e.st.topics["t1"]; tp.Frozen != c.frozen || tp.Dirty == c.frozen {
+			t.Fatalf("code %d: topic %+v", c.code, tp)
+		}
+		e.f.setFail(nil)
+		e.clock = e.clock.Add(time.Minute)
+		if err := n.flushDirty(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		want := 2
+		if c.frozen {
+			want = 1
+		}
+		if got := len(e.f.ops("update")); got != want || e.st.topics["t1"].Dirty {
+			t.Fatalf("code %d: %d updates, topic %+v", c.code, got, e.st.topics["t1"])
+		}
+	}
+}
+
+// During an outage one pass backs off once: after the first reply is given
+// up, every later one is tried once.
+func TestTopicReplyOutageBoundedBackoff(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 0)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	for range 3 {
+		e.w.addCommit("t1", "comment", "down")
+	}
+	e.f.setFail(func(c feishuCall, _ int) int {
+		if c.Op == "reply" {
+			return 230001
+		}
+		return 0
+	})
+	mustTopic(t, n, "t1")
+	if !reflect.DeepEqual(e.sleep, []time.Duration{time.Second, 4 * time.Second, 16 * time.Second}) {
+		t.Fatal("backoff", e.sleep)
+	}
+	// 4 tries of the first; then per commit one notice try (it fails, so the
+	// commit itself is not sent).
+	if got := len(e.f.ops("reply")); got != 6 {
+		t.Fatalf("%d reply calls", got)
+	}
+	if tp := e.st.topics["t1"]; tp.Mirrored != 3 || tp.Skipped != 3 {
+		t.Fatalf("topic %+v", tp)
+	}
+}
+
+// A notice that cannot be sent skips its commit too, so the next notice
+// carries the right count and comes before any later reply.
+func TestTopicNoticeFailureSkipsCommit(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 0)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	e.w.addCommit("t1", "comment", "first")
+	e.w.addCommit("t1", "comment", "second")
+	e.f.setFail(func(c feishuCall, _ int) int {
+		body := fmt.Sprint(c.Body["content"])
+		if c.Op == "reply" && (strings.Contains(body, "first") || strings.Contains(body, "未能同步")) {
+			return 230001
+		}
+		return 0
+	})
+	mustTopic(t, n, "t1")
+	for _, l := range e.f.replyLines() {
+		if strings.Contains(l, "second") {
+			t.Fatal("commit sent after its notice failed", e.f.replyLines())
+		}
+	}
+	if tp := e.st.topics["t1"]; tp.Skipped != 2 || tp.Mirrored != 2 {
+		t.Fatalf("topic %+v", tp)
+	}
+	e.f.setFail(nil)
+	e.w.addCommit("t1", "comment", "third")
+	mustTopic(t, n, "t1")
+	lines := e.f.replyLines()
+	last := lines[len(lines)-2:]
+	if !strings.Contains(last[0], "有 2 条动态未能同步") || !strings.Contains(last[1], "third") {
+		t.Fatalf("after recovery: %v", last)
 	}
 }

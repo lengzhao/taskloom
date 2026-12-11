@@ -244,9 +244,13 @@ func (n *Notifier) parentLine(ctx context.Context, child taskview.View, status s
 
 // mirror replies every commit after tp.Mirrored into the topic in order,
 // saving the topic after each. A reply given up on is skipped and announced
-// before the next reply that goes through.
+// before the next reply that goes through; a commit whose announcement cannot
+// be sent is skipped too, so the count never lands after it. Once one reply
+// of this pass is given up, the rest are tried once each without backoff, so
+// an outage costs one backoff sequence per pass, not one per commit.
 func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.TaskTopic, error) {
 	link := n.link(tp.TaskID)
+	retry := true
 	for {
 		cs, err := n.d.Commits.List(ctx, n.c.Tenant, tp.TaskID, tp.Mirrored, commitBatch)
 		if err != nil {
@@ -256,20 +260,20 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.Task
 			if err = ctx.Err(); err != nil {
 				return tp, err
 			}
+			sent, cerr := true, error(nil)
 			if tp.Skipped > 0 {
 				b, _ := json.Marshal(obj{"text": "有 " + strconv.Itoa(tp.Skipped) + " 条动态未能同步，请打开任务查看"})
-				sent, cerr := n.reply(ctx, tp, "text", b)
-				if sent {
+				if sent, cerr = n.reply(ctx, tp, "text", b, retry); sent {
 					tp.Skipped = 0
 				}
-				if cerr != nil {
-					return tp, errors.Join(cerr, n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp))
-				}
 			}
-			msgType, content := replyText(c, n.name(c.Author), link)
-			sent, cerr := n.reply(ctx, tp, msgType, content)
+			if sent && cerr == nil {
+				msgType, content := replyText(c, n.name(c.Author), link)
+				sent, cerr = n.reply(ctx, tp, msgType, content, retry)
+			}
 			if !sent {
 				tp.Skipped++
+				retry = false
 			}
 			tp.Mirrored = c.Sequence
 			if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
@@ -285,11 +289,12 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.Task
 	}
 }
 
-// reply sends one reply into the topic, retrying a refused or failed request
-// after 1s, 4s and 16s. A timeout is not retried: the reply may have arrived.
-// A cancelled ctx returns its error; whether that reply arrived is unknown,
-// and it counts as not sent (a missed reply beats a duplicate).
-func (n *Notifier) reply(ctx context.Context, tp notify.TaskTopic, msgType string, content []byte) (bool, error) {
+// reply sends one reply into the topic. With retry, a refused or failed
+// request is tried again after 1s, 4s and 16s; without, it is tried once. A
+// timeout is not retried: the reply may have arrived. A cancelled ctx returns
+// its error; whether that reply arrived is unknown, and it counts as not sent
+// (a missed reply beats a duplicate).
+func (n *Notifier) reply(ctx context.Context, tp notify.TaskTopic, msgType string, content []byte, retry bool) (bool, error) {
 	for i := 0; ; i++ {
 		_, err := n.api.replyInThread(ctx, tp.RootMessageID, msgType, content)
 		if err == nil {
@@ -298,7 +303,7 @@ func (n *Notifier) reply(ctx context.Context, tp notify.TaskTopic, msgType strin
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		if timedOut(err) || i == len(replyBackoff) {
+		if !retry || timedOut(err) || i == len(replyBackoff) {
 			n.warn("topic reply given up", tp.TaskID, err)
 			return false, nil
 		}
@@ -315,8 +320,9 @@ func timedOut(err error) bool {
 
 // refreshRoot updates the root card from the owner's current view, at most
 // once per refreshInterval unless force; a held-back refresh marks the topic
-// Dirty for flushDirty. A refusal from Feishu (a message over 14 days old)
-// freezes the card for good; other failures leave it Dirty. The topic is
+// Dirty for flushDirty. A lasting refusal from Feishu (a message over 14 days
+// old) freezes the card for good; a rejected token, rate limiting and other
+// failures leave it Dirty. The topic is
 // saved either way.
 func (n *Notifier) refreshRoot(ctx context.Context, tp notify.TaskTopic, force bool) (notify.TaskTopic, error) {
 	save := func() (notify.TaskTopic, error) {
@@ -355,7 +361,7 @@ func (n *Notifier) refreshRoot(ctx context.Context, tp notify.TaskTopic, force b
 	switch {
 	case err == nil:
 		tp.RefreshedAt, tp.Dirty = now, false
-	case errors.As(err, &refusedByFeishu):
+	case errors.As(err, &refusedByFeishu) && refusedByFeishu.lasting():
 		n.warn("topic root refused; no longer refreshed", tp.TaskID, err)
 		tp.Frozen, tp.Dirty = true, false
 	default:

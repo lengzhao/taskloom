@@ -1,0 +1,129 @@
+package lark
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/lengzhao/taskloom/cap/commit"
+	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskview"
+)
+
+func TestTopicStatusPerPosition(t *testing.T) {
+	name := func(s string) string { return "N" + s }
+	active := flow.Position{Status: flow.PhaseActive}
+	cases := []struct {
+		label string
+		v     taskview.View
+		want  string
+	}{
+		{"completed", taskview.View{Snapshot: taskview.Snapshot{Position: flow.Position{Status: flow.PhaseCompleted}}}, "已完成"},
+		{"cancelled", taskview.View{Snapshot: taskview.Snapshot{Position: flow.Position{Status: flow.PhaseCancelled}}}, "已取消"},
+		{"addressee", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active, NextActor: taskview.ActorAddressee,
+			Questions: []taskview.OpenQuestion{{Question: question.Question{Addressee: "q"}}}}}, "等 Nq 回答"},
+		{"reviewer", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active, NextActor: taskview.ActorReviewer}}, "等 No 验收"},
+		{"owner", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active, NextActor: taskview.ActorOwner}}, "等 No 安排"},
+		{"subtasks", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Assignee: "a",
+			Position: flow.Position{Status: flow.PhaseActive, WaitingOnSubtasks: true}}}, "等待子任务"},
+		{"executing", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active, Assignee: "a", NextActor: taskview.ActorAssignee}}, "Na 执行中"},
+		{"unassigned", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active}}, "等 No 安排"},
+	}
+	for _, c := range cases {
+		if got := topicStatus(c.v, name); got != c.want {
+			t.Errorf("%s: got %q want %q", c.label, got, c.want)
+		}
+	}
+}
+
+func rootJSON(t *testing.T, in topicInput) (title, template, body string) {
+	t.Helper()
+	var m struct {
+		Header struct {
+			Title    struct{ Content string }
+			Template string
+		}
+	}
+	b := renderTopicRoot(in)
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	// json escapes < and >; undo that so assertions read naturally.
+	return m.Header.Title.Content, m.Header.Template, strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(string(b))
+}
+
+func TestTopicRootTitleAndMention(t *testing.T) {
+	in := topicInput{TaskID: "t1", Title: "[GCK-3] 性能基线", Status: "bot 执行中", Link: "http://x/t1", Owner: "我", Mention: "ou_1"}
+	title, tpl, body := rootJSON(t, in)
+	if title != "[bot 执行中] [GCK-3] 性能基线" {
+		t.Fatalf("title %q", title)
+	}
+	if tpl != "blue" {
+		t.Fatalf("template %q", tpl)
+	}
+	if !strings.Contains(body, "<at id=ou_1></at>") {
+		t.Fatalf("no mention: %s", body)
+	}
+	in.Mention = ""
+	if _, _, body = rootJSON(t, in); strings.Contains(body, "<at") {
+		t.Fatalf("unexpected mention: %s", body)
+	}
+	for status, want := range map[string]string{"等 x 回答": "orange", "等待子任务": "orange", "已完成": "green", "已取消": "grey"} {
+		in.Status = status
+		if _, tpl, _ = rootJSON(t, in); tpl != want {
+			t.Errorf("%s: template %q want %q", status, tpl, want)
+		}
+	}
+}
+
+func replyParas(t *testing.T, c commit.Commit, link string) (string, []map[string]any) {
+	t.Helper()
+	mt, b := replyText(c, "bot", link)
+	var m struct {
+		ZhCN struct{ Content [][]map[string]any } `json:"zh_cn"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil || len(m.ZhCN.Content) != 1 {
+		t.Fatalf("bad content %s: %v", b, err)
+	}
+	return mt, m.ZhCN.Content[0]
+}
+
+func TestReplyTextKinds(t *testing.T) {
+	cases := map[string]string{
+		"comment": "bot（进度）：hi", "question": "bot（提问）：hi", "answer": "bot（回答）：hi",
+		"result": "bot（提交结果）：hi", "review.approved": "bot（验收通过）：hi",
+		"review.rejected": "bot（验收退回）：hi", "question.closed": "bot（撤回问题）：hi",
+		"task.owner": "bot：移交负责人", "plan.changed": "bot：调整了子任务", "task.created": "bot：创建了任务",
+		"task.project": "bot：归入项目", "task.basis": "bot：修改了任务要求", "weird.kind": "bot：weird.kind",
+	}
+	for kind, want := range cases {
+		mt, p := replyParas(t, commit.Commit{Kind: kind, Body: "hi"}, "http://l")
+		if mt != "post" || len(p) != 1 || p[0]["tag"] != "text" || p[0]["text"] != want {
+			t.Errorf("%s: %s %v", kind, mt, p)
+		}
+	}
+}
+
+func TestReplyTruncatedWithLink(t *testing.T) {
+	_, p := replyParas(t, commit.Commit{Kind: "comment", Body: strings.Repeat("字", maxReplyRunes+1)}, "http://l")
+	if len(p) != 2 || p[1]["tag"] != "a" || p[1]["text"] != "查看全文" || p[1]["href"] != "http://l" {
+		t.Fatalf("%v", p)
+	}
+	if n := len([]rune(p[0]["text"].(string))); n != len([]rune("bot（进度）："))+maxReplyRunes {
+		t.Fatalf("len %d", n)
+	}
+	_, p = replyParas(t, commit.Commit{Kind: "comment", Body: strings.Repeat("字", maxReplyRunes)}, "http://l")
+	if len(p) != 1 {
+		t.Fatalf("exact fit must not truncate: %v", p)
+	}
+}
+
+func TestReplyBodyIsPlainText(t *testing.T) {
+	body := "[x](http://evil) <at id=all></at>"
+	_, p := replyParas(t, commit.Commit{Kind: "comment", Body: body}, "http://l")
+	if len(p) != 1 || p[0]["tag"] != "text" || !strings.HasSuffix(p[0]["text"].(string), body) {
+		t.Fatalf("%v", p)
+	}
+}

@@ -107,7 +107,7 @@ func TestClientRefreshesExpiredToken(t *testing.T) {
 func TestConfigValidate(t *testing.T) {
 	ok := Config{Tenant: "t", Provider: "lark", AppID: "a", AppSecret: "s", EncryptKey: "k", AppURL: "https://x/v1/app"}
 	ok.SetDefaults()
-	if ok.APIBase != "https://open.feishu.cn" || ok.PollSeconds != 3 {
+	if ok.APIBase != "https://open.feishu.cn" || ok.PollSeconds != 3 || ok.CallbackMode != "http" {
 		t.Fatalf("defaults = %+v", ok)
 	}
 	if err := ok.Validate(); err != nil {
@@ -124,11 +124,19 @@ func TestConfigValidate(t *testing.T) {
 		"appurl":   func(c *Config) { c.AppURL = "http://x/app" },
 		"poll0":    func(c *Config) { c.PollSeconds = 0 },
 		"poll61":   func(c *Config) { c.PollSeconds = 61 },
+		"mode":     func(c *Config) { c.CallbackMode = "grpc" },
 	}
 	for name, f := range cases {
 		if mut(f) == nil {
 			t.Errorf("%s: expected error", name)
 		}
+	}
+	if err := mut(func(c *Config) { c.CallbackMode = "websocket"; c.EncryptKey = "" }); err != nil {
+		t.Errorf("websocket without encryptKey rejected: %v", err)
+	}
+	if err := mut(func(c *Config) { c.CallbackMode = "grpc" }); err == nil ||
+		err.Error() != "notify/lark: callbackMode must be http or websocket" {
+		t.Errorf("bad callbackMode error = %v", err)
 	}
 	if err := mut(func(c *Config) { c.APIBase = "http://127.0.0.1:8080"; c.AppURL = "http://localhost:3000/app" }); err != nil {
 		t.Errorf("loopback http rejected: %v", err)
@@ -263,5 +271,20 @@ func TestClientChatAndThreadCalls(t *testing.T) {
 
 	if _, err := c.createChat(ctx, "bad", "", nil); err == nil || !strings.Contains(err.Error(), "232009") {
 		t.Fatalf("expected code error, got %v", err)
+	}
+}
+
+// Topics needs the two read-only facts; without Topics they stay optional.
+func TestNewTopicsRequiresReaders(t *testing.T) {
+	c := Config{Tenant: "t", Provider: "lark", AppID: "a", AppSecret: "s", EncryptKey: "k",
+		AppURL: "http://127.0.0.1:8080/", Topics: true}
+	d := Deps{Events: stubEvents{}, Vouch: stubVouch{}, Members: stubMembers{}, Tasks: stubTasks{},
+		Queries: stubQueries{}, Store: &memStore{}, Executions: nopExec{}, Reviews: nopReview{}, Questions: nopQuestion{}}
+	if _, err := New(c, d); err == nil {
+		t.Fatal("topics without projects/commits accepted")
+	}
+	c.Topics = false
+	if _, err := New(c, d); err != nil {
+		t.Fatalf("topics off: %v", err)
 	}
 }

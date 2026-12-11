@@ -10,6 +10,8 @@ import (
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/catalog"
+	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
@@ -22,20 +24,26 @@ import (
 // maxBackoff bounds the poll interval after failed syncs.
 const maxBackoff = 60 * time.Second
 
-// Deps are the capabilities the notifier reads and acts through. Nine fields:
-// following events, reading as a person (vouch + queries), finding Feishu
-// members and their Agents, the task owner to start from, the dedup store,
-// and the three commands a card button may run (used by the callback route).
+// Deps are the capabilities the notifier reads and acts through. Eleven
+// fields: following events, reading as a person (vouch + queries), finding
+// Feishu members and their Agents, the task owner to start from, the dedup
+// store, the three commands a card button may run (used by the callback
+// route), and, for topics only, the project catalog and commit timeline.
+// Projects and Commits are read-only facts; they are not a second notifier:
+// the group, topic and action cards share one cursor, one client and one
+// callback (design doc section 9), so they stay in this plugin's Deps.
 type Deps struct {
-	Events     record.EventLog     `json:"events"`
-	Vouch      identity.Voucher    `json:"vouch"`
-	Members    Directory           `json:"members"`
-	Tasks      TaskFacts           `json:"tasks"`
-	Queries    taskview.Queries    `json:"queries"`
-	Store      notify.Store        `json:"store"`
-	Executions execution.Commands  `json:"executions"`
-	Reviews    acceptance.Commands `json:"reviews"`
-	Questions  question.Commands   `json:"questions"`
+	Events     record.EventLog       `json:"events"`
+	Vouch      identity.Voucher      `json:"vouch"`
+	Members    Directory             `json:"members"`
+	Tasks      TaskFacts             `json:"tasks"`
+	Queries    taskview.Queries      `json:"queries"`
+	Store      notify.Store          `json:"store"`
+	Executions execution.Commands    `json:"executions"`
+	Reviews    acceptance.Commands   `json:"reviews"`
+	Questions  question.Commands     `json:"questions"`
+	Projects   catalog.ProjectReader `json:"projects"`
+	Commits    commit.Reader         `json:"commits"`
 }
 
 // Directory finds the Feishu members and, for the card's buttons, each
@@ -77,6 +85,9 @@ func New(c Config, d Deps) (*Notifier, error) {
 	if d.Events == nil || d.Vouch == nil || d.Members == nil || d.Tasks == nil || d.Queries == nil ||
 		d.Store == nil || d.Executions == nil || d.Reviews == nil || d.Questions == nil {
 		return nil, errors.New("notify/lark: events, vouch, members, tasks, queries, store, executions, reviews and questions are required")
+	}
+	if c.Topics && (d.Projects == nil || d.Commits == nil) {
+		return nil, errors.New("notify/lark: projects and commits are required when topics is on")
 	}
 	return &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, nil), done: make(chan struct{})}, nil
 }

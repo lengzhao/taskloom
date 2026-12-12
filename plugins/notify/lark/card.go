@@ -1,11 +1,15 @@
 package lark
 
-import "encoding/json"
+import (
+	"cmp"
+	"encoding/json"
+)
 
 // cardInput is everything one card shows; built by the worker from the
 // person's own view of the task.
 type cardInput struct {
 	TaskID, Title, Role, Link string
+	Head                      string        // replaces the role's own head when set (被退回, 要求已更新)
 	Summary                   string        // goal / question body / result excerpt, at most 300 runes
 	QuestionID                string        // addressee
 	ResultID                  string        // reviewer: the result commit ID
@@ -15,6 +19,12 @@ type cardInput struct {
 }
 
 type agentOption struct{ Subject, Name string }
+
+// Heads a handler card shows instead of 分给你处理.
+const (
+	headReturned = "被退回"
+	headUpdated  = "要求已更新"
+)
 
 const (
 	maxSummaryRunes = 300
@@ -108,7 +118,7 @@ func renderCard(in cardInput) []byte {
 	var els []any
 	switch in.Role {
 	case "addressee":
-		head = "有人向你提问"
+		head = cmp.Or(in.Head, "有人向你提问")
 		els = append(lead(head, summary), obj{
 			"tag": "form", "name": "answer_form", "elements": []any{
 				input("answer", "输入你的回答"),
@@ -117,7 +127,7 @@ func renderCard(in cardInput) []byte {
 			},
 		})
 	case "reviewer":
-		head = "等你验收"
+		head = cmp.Or(in.Head, "等你验收")
 		els = append(lead(head, summary),
 			callbackButton("通过", "approve", "primary", cbValue{A: "approve", T: in.TaskID, C: in.ResultID}, false),
 			obj{"tag": "form", "name": "reject_form", "elements": []any{
@@ -127,10 +137,10 @@ func renderCard(in cardInput) []byte {
 			}},
 		)
 	case "assignee":
-		head = "分给你处理"
+		head = cmp.Or(in.Head, "分给你处理")
 		els = append(lead(head, summary), assignButtons(in)...)
 	case "owner":
-		head = "等你安排"
+		head = cmp.Or(in.Head, "等你安排")
 		els = lead(head, summary)
 		if in.Self != "" {
 			els = append(els, callbackButton("我来处理", "assign_self", "primary",

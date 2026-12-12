@@ -18,7 +18,7 @@ skill 模块组负责 Agent Skill 从发布到交到宿主手里为止：发布�
 
 1. 认证后读入归档（默认上限 10 MiB），由 `domain/skillpkg` 确定性检查：
    - 拦截：不是 zip、条目超量或解压超限、路径穿越、链接与特殊文件、重复条目、不在唯一根目录下、缺 `SKILL.md`、非 UTF-8、frontmatter 缺失或 `name`/`description` 不合规、`metadata.version` 不是 semver、根目录名不等于 `name`。
-   - 只提示：缺 `when_to_use`、`not_for`、`success_criteria`、`examples`；联网、shell、破坏性命令、凭据相关的风险标记。正则标记不证明安全与否。
+   - 只提示：缺 `when_to_use`、`not_for`、`success_criteria`、`examples`；联网、shell、破坏性命令、凭证相关的风险标记。正则标记不证明安全与否。
 2. 已有同名 capability 走 `skill.release`（拥有者、协作者、管理员），否则走 `skill.create`（任一有效成员）；先写字节，再在命令事务内创建 capability（首次）并追加版本。
 3. 同版本同字节返回已有版本；同版本不同字节或更低版本拒绝（`version-not-increasing`）。失败、重放和相同重试都删除新写的字节，补偿失败只留下不可达字节。
 4. 配置了 embedder 时，提交后在事务外调用 embedding（`name + description`），失败只让该版本暂不参与语义检索；管理员 `reindex` 补齐当前版本缺失的向量；它只经命令生命周期鉴权与审计，回执不存内容，重放时重新计算缺失项。未配置 embedder 时不生成向量，`reindex` 返回不可用。
@@ -55,10 +55,10 @@ trust 为 approved、rejected 或 unreviewed，由最新审核推导。`skill-qu
 
 ## 签名下载
 
-Agent 经 MCP（[skill 工具](mcp-adapter.md#skill-工具)）取得审核通过（含关闭审核时自动通过）版本的签名下载地址，shell 里 HTTP GET 即可下载 zip，不需要业务凭据：
+Agent 经 MCP（[skill 工具](mcp-adapter.md#skill-工具)）取得审核通过（含关闭审核时自动通过）版本的签名下载地址，shell 里 HTTP GET 即可下载 zip，不需要业务凭证：
 
 - 签发：`Grant` 按调用者权限检查可见，且当前审核为 approved；未审核、被拒、不可见一律 404，不签发。
-- 地址：`/skills/releases/{ref}/artifact?t=&s=&e=&sig=`（租户、签发对象、过期 Unix 秒、签名）。签名为 HMAC-SHA256，覆盖除签名外全部字段，字段带长度前缀；改任一字段或过期返回 401 `skill_link_invalid`。不带 `sig` 时仍走凭据读取。
+- 地址：`/skills/releases/{ref}/artifact?t=&s=&e=&sig=`（租户、签发对象、过期 Unix 秒、签名）。签名为 HMAC-SHA256，覆盖除签名外全部字段，字段带长度前缀；改任一字段或过期返回 401 `skill_link_invalid`。不带 `sig` 时仍走凭证读取。
 - 兑现：持有地址即可下载，不再检查可见性；但重新检查版本仍为 approved 且 capability 未归档，之后被拒或归档的地址立即失效（404）。签发对象写在地址里，地址外泄时可看出是谁的；访问日志只记路径，不记签名等查询参数。
 - 配置（`skill-query`）：`linkTTL` 有效期，默认 1h，最长 24h；`linkSecretEnv` 存签名密钥的环境变量名，默认 `TASKLOOM_SKILL_LINK_SECRET`，至少 32 字节。未设置时每个进程随机生成，重启后旧地址失效；多副本须共用同一密钥。密钥不写配置文件。
 - 地址在有效期内可被任何持有者使用，不要写进日志或公开渠道；需要撤回时拒绝或归档该版本。

@@ -62,13 +62,30 @@ func TestAppUploadsSkill(t *testing.T) {
 }
 
 // Agent setup (under 管理) lets owners manage their Agents and shares the
-// issued credential view with the administrator page; 我的 Agent only lists
-// their tasks.
+// issued credential view with the administrator page; each Agent links to the
+// tasks it handles.
 func TestAppManagesOwnAgents(t *testing.T) {
 	s := string(page)
-	for _, want := range []string{"新建 Agent", "'/agents'", "/credentials/revoke", "作废凭证", "/account/credential", "签发新凭证", "/account/credential/revoke", "moreMenu", "凭证与 Agent", "issuedCredentialView", "你名下还没有 Agent", "nav-agent-setup", "'agent-setup'", "renderAgentSetup"} {
+	for _, want := range []string{"新建 Agent", "'/agents'", "/credentials/revoke", "作废凭证", "/account/credential", "签发新凭证", "/account/credential/revoke", "moreMenu", "凭证与 Agent", "issuedCredentialView", "你名下还没有 Agent", "nav-agent-setup", "'agent-setup'", "renderAgentSetup", "查看任务"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("page lacks %q", want)
+		}
+	}
+}
+
+// 我负责的, 我处理的 and 我的 Agent are links to filters of 全部任务, lit by
+// their query; the old pages are gone. The inbox shows exactly what the
+// sidebar counts, and space settings are for administrators only.
+func TestAppListsAreFilterLinks(t *testing.T) {
+	s := string(page)
+	for _, want := range []string{`href="#/tasks?owner=me"`, `href="#/tasks?assignee=me"`, `href="#/tasks?assignee=agents"`, "data-query=", "function assigneeMatches", "'我的 Agent 处理的'", `id="nav-settings"`, "form[data-dirty]", "{ ok: true }", "'form-more'", "function navEntry", "projectID ? projectField : null", "你名下还没有 Agent。"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"#/owned", "#/assigned", `href="#/agents"`, "route('agents'", "renderAgents", "'owned'", "'assigned'", "mineBlocked", "'等待子任务', waiting", "name === 'settings'"} {
+		if strings.Contains(s, gone) {
+			t.Errorf("page still has %q", gone)
 		}
 	}
 }

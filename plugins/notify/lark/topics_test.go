@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/commit"
+	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/file"
 	"github.com/lengzhao/taskloom/cap/flow"
@@ -136,12 +138,14 @@ type world struct {
 	// questions are each task's open questions, asked by the owner.
 	questions map[string][]taskview.OpenQuestion
 	files     map[string]string // file ID -> name
-	seq       int64
+	// tweak, when set for a task, adjusts every view read of it.
+	tweak map[string]func(v *taskview.View)
+	seq   int64
 }
 
 func newWorld() *world {
 	return &world{tasks: map[string]task.Task{}, phase: map[string]flow.Phase{}, parent: map[string]string{},
-		commits: map[string][]commit.Commit{}, questions: map[string][]taskview.OpenQuestion{}, projects: map[string]catalog.Project{
+		commits: map[string][]commit.Commit{}, questions: map[string][]taskview.OpenQuestion{}, tweak: map[string]func(*taskview.View){}, projects: map[string]catalog.Project{
 			"p1": {ID: "p1", Name: "P1", Owner: "lark:owner", Members: []string{"lark:u1", "agent:a1", "admin"}},
 		}}
 }
@@ -167,7 +171,7 @@ func (w *world) ask(taskID, questionID, addressee string) {
 	cs := w.commits[taskID]
 	cs[len(cs)-1].Author = "lark:owner"
 	w.questions[taskID] = append(w.questions[taskID], taskview.OpenQuestion{
-		Question: question.Question{TaskID: taskID, ID: questionID, Addressee: addressee},
+		Question: question.Question{TaskID: taskID, ID: questionID, Addressee: addressee, CommitID: cs[len(cs)-1].ID},
 		Asker:    "lark:owner", Body: "能否确认"})
 }
 
@@ -181,7 +185,7 @@ func (s worldTasks) GetTask(_ context.Context, _, id string) (task.Task, error) 
 	return t, nil
 }
 func (worldTasks) AssignedBy(context.Context, string, string) (string, error) { return "", nil }
-func (worldTasks) InvitedBy(context.Context, az.Participant) (string, error) { return "", nil }
+func (worldTasks) InvitedBy(context.Context, az.Participant) (string, error)  { return "", nil }
 
 type worldQueries struct {
 	taskview.Queries
@@ -209,6 +213,9 @@ func (q worldQueries) Read(_ context.Context, token, id string, _ taskview.Timel
 			v.Participants = append(v.Participants, oq.Addressee)
 			v.ForMe = v.ForMe || oq.Addressee == v.Viewer
 		}
+	}
+	if f := q.w.tweak[id]; f != nil {
+		f(&v)
 	}
 	return v, nil
 }
@@ -274,7 +281,7 @@ func (m namedMembers) ListActiveMembers(_ context.Context, _ string, q az.Member
 	}
 	var out []az.MemberOption
 	for _, o := range []az.MemberOption{{Subject: "lark:owner", Name: "老板"}, {Subject: "lark:u1", Name: "小明"},
-		{Subject: "lark:u2"}, {Subject: "lark:x1", Name: "小红"}} {
+		{Subject: "lark:u2"}, {Subject: "lark:x1", Name: "小红"}, {Subject: "agent:a1", Name: "助手", Kind: "agent"}} {
 		if !m.inactive[o.Subject] {
 			out = append(out, o)
 		}
@@ -371,7 +378,7 @@ func TestTopicBaselineNoReplay(t *testing.T) {
 	mustTopic(t, n, "t1")
 	mustTopic(t, n, "t2")
 	tp := e.st.topics["t1"]
-	if tp.Mirrored != 5 || tp.RootMessageID == "" || tp.Status != "小明 执行中" {
+	if tp.Mirrored != 5 || tp.RootMessageID == "" || tp.Status != "小明 处理中" {
 		t.Fatalf("topic %+v", tp)
 	}
 	sends := e.f.ops("send")
@@ -379,7 +386,7 @@ func TestTopicBaselineNoReplay(t *testing.T) {
 		t.Fatalf("sends %d replies %d", len(sends), len(e.f.ops("reply")))
 	}
 	card := fmt.Sprint(sends[0].Body["content"])
-	for _, want := range []string{"[小明 执行中] title t1", `\u003cat id=owner\u003e`, "小明（进度）：step 5"} {
+	for _, want := range []string{"[小明 处理中] title t1", `\u003cat id=owner\u003e`, "小明（留言）：step 5"} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("root card lacks %q: %s", want, card)
 		}
@@ -774,8 +781,9 @@ func mustContain(t *testing.T, what, got string, wants ...string) {
 	}
 }
 
-// A question on a project task: the question reply lands in the topic first,
-// then the action card as a reply that @s the addressee; nothing by DM.
+// A question on a project task to a group member: the action card, a reply
+// that @s the addressee, is the question's only line in the topic (it is not
+// mirrored as well); nothing by DM.
 func TestTopicActionCardRepliedInThread(t *testing.T) {
 	e := newTopicEnv(t)
 	e.w.addTask("t1", "p1", 1)
@@ -788,11 +796,13 @@ func TestTopicActionCardRepliedInThread(t *testing.T) {
 		t.Fatalf("sends besides the root card: %+v", sends)
 	}
 	replies := e.f.ops("reply")
-	if len(replies) != 2 {
+	if len(replies) != 1 {
 		t.Fatalf("replies %+v", replies)
 	}
-	mustContain(t, "question reply", fmt.Sprint(replies[0].Body["content"]), "老板（提问）")
-	card := replies[1]
+	if e.st.topics["t1"].Mirrored != e.w.seq {
+		t.Fatal("question not counted as mirrored", e.st.topics["t1"].Mirrored)
+	}
+	card := replies[0]
 	if card.Target != root || card.Body["msg_type"] != "interactive" {
 		t.Fatalf("card reply %+v", card)
 	}
@@ -802,7 +812,7 @@ func TestTopicActionCardRepliedInThread(t *testing.T) {
 		t.Fatalf("delivery %+v", d)
 	}
 	e.resync(t, n) // already pushed: not again
-	if got := len(e.f.ops("reply")); got != 2 {
+	if got := len(e.f.ops("reply")); got != 1 {
 		t.Fatalf("%d replies after resync", got)
 	}
 }
@@ -1094,5 +1104,208 @@ func TestTopicMoveKeepsDirectCardOnSendFailure(t *testing.T) {
 	if len(e.f.ops("update")) != 0 || len(e.f.ops("reply")) != 1 || e.st.rows["lark:u1/t1"] != dm {
 		t.Fatalf("after recovery: %d updates %d replies, record %+v",
 			len(e.f.ops("update")), len(e.f.ops("reply")), e.st.rows["lark:u1/t1"])
+	}
+}
+
+// assigned makes lark:u1 the handler the task waits on, on basis version 1.
+func (w *world) assigned(taskID string) {
+	t := w.tasks[taskID]
+	t.BasisVersion = 1
+	w.tasks[taskID] = t
+	w.tweak[taskID] = func(v *taskview.View) {
+		v.NextActor, v.Participants = taskview.ActorAssignee, []string{"lark:u1"}
+		v.ForMe = v.Viewer == "lark:u1"
+	}
+}
+
+// cards are the interactive messages sent or replied, in order.
+func (f *fakeFeishu) cards() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		if (c.Op == "send" || c.Op == "reply") && c.Body["msg_type"] == "interactive" {
+			out = append(out, fmt.Sprint(c.Body["content"]))
+		}
+	}
+	return out
+}
+
+// A requirement change gives the human handler a new card saying so: the new
+// basis is a new waiting, not swallowed as the card already sent.
+func TestCardRequirementUpdatedReachesHandler(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "", 1)
+	e.w.assigned("t1")
+	n := e.notifier(t, false, stubEvents{})
+	mustSync(t, n)
+	if cs := e.f.cards(); len(cs) != 1 || !strings.Contains(cs[0], "分给你处理") {
+		t.Fatalf("first card %v", cs)
+	}
+	e.resync(t, n) // same basis: nothing new
+	if got := len(e.f.cards()); got != 1 {
+		t.Fatalf("%d cards on an unchanged basis", got)
+	}
+	tk := e.w.tasks["t1"]
+	tk.BasisVersion, tk.Goal = 2, "新的期望结果"
+	e.w.tasks["t1"] = tk
+	e.w.addCommit("t1", "task.basis", "")
+	e.resync(t, n)
+	cs := e.f.cards()
+	if len(cs) != 2 {
+		t.Fatalf("cards after the requirement change: %v", cs)
+	}
+	mustContain(t, "updated card", cs[1], "要求已更新", "新的期望结果")
+	if strings.Contains(cs[1], "分给你处理") {
+		t.Fatal("updated card still says assigned", cs[1])
+	}
+	if d := e.st.rows["lark:u1/t1"]; d.Object != "2" || d.MessageID == "" {
+		t.Fatalf("delivery %+v", d)
+	}
+}
+
+// A handler delivery written before deliveries kept the basis (Object "")
+// is the card of the current basis: the first sync after the upgrade neither
+// marks it 已变化 nor sends a 要求已更新 card.
+func TestCardLegacyHandlerDeliveryIsCurrent(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "", 1)
+	e.w.assigned("t1")
+	n := e.notifier(t, false, stubEvents{})
+	mustSync(t, n)
+	d := e.st.rows["lark:u1/t1"]
+	if d.Role != "assignee" || d.MessageID == "" {
+		t.Fatalf("delivery %+v", d)
+	}
+	d.Object = ""
+	e.st.rows["lark:u1/t1"] = d
+	before := len(e.f.calls)
+	e.resync(t, n)
+	if got := len(e.f.cards()); got != 1 {
+		t.Fatalf("%d cards after the upgrade", got)
+	}
+	for _, c := range e.f.calls[before:] {
+		if strings.Contains(fmt.Sprint(c.Body), noteMoved) {
+			t.Fatal("legacy card marked changed", c)
+		}
+	}
+	// The record now keeps the basis, so a later change still reaches them.
+	tk := e.w.tasks["t1"]
+	tk.BasisVersion = 2
+	e.w.tasks["t1"] = tk
+	e.w.addCommit("t1", "task.basis", "")
+	e.resync(t, n)
+	if cs := e.f.cards(); len(cs) != 2 || !strings.Contains(cs[1], "要求已更新") {
+		t.Fatalf("cards after a later change %v", cs)
+	}
+}
+
+// A returned result reaches the handler as 被退回 with the reason as summary.
+func TestCardRejectedShowsReason(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "", 1)
+	e.w.assigned("t1")
+	assign := e.w.tweak["t1"]
+	e.w.tweak["t1"] = func(v *taskview.View) {
+		assign(v)
+		v.Result = &delivery.Result{CommitID: "c9"}
+		v.ResultCommit = &commit.Commit{ID: "c9", Body: "结果正文", BasisVersion: 1}
+		v.Review = &acceptance.Review{CommitID: "c9", Reviewer: "lark:owner", Outcome: acceptance.OutcomeRejected,
+			Reason: "缺少截图", BasisVersion: 1}
+	}
+	mustSync(t, e.notifier(t, false, stubEvents{}))
+	cs := e.f.cards()
+	if len(cs) != 1 {
+		t.Fatalf("cards %v", cs)
+	}
+	mustContain(t, "returned card", cs[0], "被退回", "缺少截图")
+	if strings.Contains(cs[0], "分给你处理") || strings.Contains(cs[0], "结果正文") {
+		t.Fatal("returned card", cs[0])
+	}
+}
+
+// The note a card ends with says what happened.
+func TestCardEndNoteSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		label, want string
+		change      func(w *world)
+	}{
+		{"completed", "任务已完成", func(w *world) { w.phase["t1"], w.tweak["t1"] = flow.PhaseCompleted, nil }},
+		{"cancelled", "任务已取消", func(w *world) { w.phase["t1"], w.tweak["t1"] = flow.PhaseCancelled, nil }},
+		{"handed over", "已转交他人", func(w *world) {
+			w.tweak["t1"] = func(v *taskview.View) { v.Assignee, v.NextActor = "lark:u2", taskview.ActorAssignee }
+		}},
+		{"other", "已处理", func(w *world) { w.tweak["t1"] = nil }},
+	} {
+		e := newTopicEnv(t)
+		e.w.addTask("t1", "", 1)
+		e.w.assigned("t1")
+		n := e.notifier(t, false, stubEvents{})
+		mustSync(t, n)
+		c.change(e.w)
+		e.resync(t, n)
+		ups := e.f.ops("update")
+		if len(ups) != 1 {
+			t.Fatalf("%s: updates %+v", c.label, ups)
+		}
+		mustContain(t, c.label, fmt.Sprint(ups[0].Body["content"]), c.want)
+	}
+}
+
+// A result the owner gets a review card for is not mirrored as well; one
+// nobody reviews is.
+func TestTopicResultWithReviewCardNotMirrored(t *testing.T) {
+	for _, reviewed := range []bool{true, false} {
+		e := newTopicEnv(t)
+		e.w.addTask("t1", "p1", 1)
+		n := e.notifier(t, true, stubEvents{})
+		mustSync(t, n)
+		e.w.addCommit("t1", "result", "做完了")
+		res := e.w.commits["t1"][len(e.w.commits["t1"])-1]
+		e.w.tweak["t1"] = func(v *taskview.View) {
+			v.Result, v.ResultCommit = &delivery.Result{CommitID: res.ID}, &res
+			if reviewed {
+				v.Review = &acceptance.Review{CommitID: res.ID, Reviewer: "lark:owner", Outcome: acceptance.OutcomePending}
+				v.NextActor, v.ForMe = taskview.ActorReviewer, v.Viewer == "lark:owner"
+			}
+		}
+		e.resync(t, n)
+		lines := strings.Join(e.f.replyLines(), "\n")
+		if mirrored := strings.Contains(lines, "（提交结果）"); mirrored == reviewed {
+			t.Fatalf("reviewed=%v: replies %s", reviewed, lines)
+		}
+		if reviewed && !strings.Contains(lines, "等你验收") {
+			t.Fatalf("no review card: %s", lines)
+		}
+	}
+}
+
+// An Agent's comment only moves the root card's 最新 line; a person's comment
+// is still replied into the topic.
+func TestTopicAgentCommentOnlyUpdatesRoot(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustSync(t, n)
+	e.w.addCommit("t1", "comment", "跑完单测")
+	cs := e.w.commits["t1"]
+	cs[len(cs)-1].Author = "agent:a1"
+	e.clock = e.clock.Add(refreshInterval)
+	e.resync(t, n)
+	if lines := e.f.replyLines(); len(lines) != 0 {
+		t.Fatalf("agent comment replied: %v", lines)
+	}
+	if e.st.topics["t1"].Mirrored != e.w.seq {
+		t.Fatal("agent comment not counted", e.st.topics["t1"].Mirrored)
+	}
+	ups := e.f.ops("update")
+	if len(ups) != 1 {
+		t.Fatalf("root updates %+v", ups)
+	}
+	mustContain(t, "root", fmt.Sprint(ups[0].Body["content"]), "最新：助手（留言）：跑完单测")
+	e.w.addCommit("t1", "comment", "看过了")
+	e.resync(t, n)
+	if lines := e.f.replyLines(); len(lines) != 1 || !strings.Contains(lines[0], "小明（留言）：看过了") {
+		t.Fatalf("person comment replies: %v", lines)
 	}
 }

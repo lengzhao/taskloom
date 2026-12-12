@@ -41,17 +41,6 @@ type QueryDeps struct {
 	// Participants tells askers whom a question may name; reviewed as the
 	// twelfth reader of this read-only aggregation, no write capability.
 	Participants az.ParticipantLister `json:"participants"`
-	// Agents names the caller's own Agents, so a list row can say which of
-	// them take part in it; the thirteenth reader, kept because the row is
-	// derived per viewer on read and nothing about it is stored.
-	Agents AgentReader `json:"agents"`
-}
-
-// AgentReader names the caller's own Agents (to skip the per-row read when
-// there are none) and which of them take part in a task.
-type AgentReader interface {
-	az.AgentLister
-	az.AgentParticipation
 }
 type Query struct{ d QueryDeps }
 
@@ -62,7 +51,7 @@ func init() {
 // NewQuery builds the read-only task view aggregation.
 func NewQuery(d QueryDeps) (*Query, error) {
 	{
-		if d.Commits == nil || d.Transactions == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Reviews == nil || d.Identity == nil || d.Authorization == nil || d.Questions == nil || d.Plan == nil || d.Participants == nil || d.Agents == nil {
+		if d.Commits == nil || d.Transactions == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Reviews == nil || d.Identity == nil || d.Authorization == nil || d.Questions == nil || d.Plan == nil || d.Participants == nil {
 			return nil, fault.ErrInput
 		}
 		return &Query{d}, nil
@@ -173,7 +162,7 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			}
 			worker := p.Kind == "agent" || out.Assignee == p.ID
 			out.CanReview = why(taskview.ActionReview, reviewBlock(p, t, *out), out.Review != nil)
-			out.CanOpen = why(taskview.ActionOpen, s.openBlock(tx, p, t, *out), worker)
+			out.CanOpen = why(taskview.ActionOpen, openBlock(p, t, *out), worker)
 			if out.Execution != nil {
 				code := claim.SubmitBlock(p, t, out.Position, *out.Execution)
 				if code == "" {
@@ -279,13 +268,6 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 		if e = s.d.Authorization.Check(tx, p, "tasks.list", p.Tenant); e != nil {
 			return e
 		}
-		// A person sees which of their own Agents take part in each row.
-		var agents []az.MemberOption
-		if p.Kind == "human" {
-			if agents, e = s.d.Agents.AgentsOf(tx, p.Tenant, p.ID); e != nil {
-				return e
-			}
-		}
 		blocked := []taskview.Summary{}
 		// add derives one row; it reports whether the row joined the page.
 		add := func(t task.Task) error {
@@ -302,15 +284,6 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 				return e
 			}
 			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
-			if len(agents) > 0 {
-				in, e := s.d.Agents.AgentParticipants(tx, t.Tenant, t.ID, p.ID)
-				if e != nil {
-					return e
-				}
-				if len(in) > 0 {
-					row.Agents = in
-				}
-			}
 			joined, e := s.d.Participants.ListParticipants(tx, t.Tenant, t.ID)
 			if e != nil {
 				return e
@@ -417,9 +390,10 @@ func reviewBlock(p identity.Principal, t task.Task, out taskview.Snapshot) strin
 	return ""
 }
 
-// openBlock reuses the controller's OpenExecution check instead of guessing from
-// state names, so the UI flag and the Open command cannot drift apart.
-func (s *Query) openBlock(ctx context.Context, p identity.Principal, t task.Task, out taskview.Snapshot) string {
+// openBlock mirrors the Open command's checks, so the UI flag and the command
+// cannot drift apart: an active task assigned to the caller, not yet claimed by
+// it on the current basis.
+func openBlock(p identity.Principal, t task.Task, out taskview.Snapshot) string {
 	switch {
 	case out.Position.Status != flow.PhaseActive:
 		return fault.CodeTaskNotActive
@@ -430,9 +404,6 @@ func (s *Query) openBlock(ctx context.Context, p identity.Principal, t task.Task
 	case out.Execution != nil && out.Execution.Writable && out.Execution.RoundID == out.Position.RoundID && out.Execution.BasisVersion == t.BasisVersion && claim.Owns(p, *out.Execution):
 		// Already claimed by this caller on the current basis: continue it rather than claim again.
 		return fault.CodeExecutionInProgress
-	}
-	if _, e := s.d.Flow.CheckOpen(ctx, t); e != nil {
-		return fault.CodeStepNotOpen
 	}
 	return ""
 }
@@ -450,8 +421,6 @@ func nextActor(out taskview.Snapshot) taskview.Actor {
 		// The next move is on the required subtasks, which reach their own
 		// actors; nobody on this task is waited on until they complete.
 		return ""
-	case pos.State == flow.StepReady:
-		return taskview.ActorOwner
 	case pos.State == flow.StepAccepting && out.Review != nil && out.Review.Outcome == acceptance.OutcomePending:
 		return taskview.ActorReviewer
 	case pos.Waiting == "":

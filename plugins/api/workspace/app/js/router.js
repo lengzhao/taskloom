@@ -3,7 +3,7 @@
 // server serves one page and knows nothing about them. A result has its own
 // address: #/task/<ID>/result shows the current result, #/task/<ID>/result/<RID>
 // one result commit, which never changes.
-const ROUTE_NAMES = new Set(['inbox', 'owned', 'assigned', 'joined', 'agents', 'goals', 'projects', 'tasks', 'skills', 'settings', 'members', 'agent-setup']);
+const ROUTE_NAMES = new Set(['inbox', 'joined', 'goals', 'projects', 'tasks', 'skills', 'settings', 'members', 'agent-setup']);
 const routes = new Map();
 let lastListHash = '#/inbox'; // where "back to the list" goes from a task
 let dispatchSeq = 0;
@@ -57,17 +57,27 @@ function leavePage() {
   const f = leaveFn; leaveFn = null;
   if (f) try { f() } catch (e) { console.error(e) }
 }
-// dispatch clears the page area, marks the sidebar entry and renders. A name
-// without a registered page falls back to the inbox. r.current() tells a slow
-// page whether a newer navigation has replaced it.
-// markNav highlights the sidebar entry for a page name.
-function markNav(entry) {
+// markNav highlights the sidebar entry for the address shown. An entry with
+// data-query (我负责的 is #/tasks?owner=me) lights when the address carries
+// all of its query values, other filters aside; a plain entry of the same
+// page (全部任务) lights only when none of those does.
+// navEntry is that entry (or none); the task list names its page after it.
+function navEntry() {
+  const r = parseRoute(location.hash), page = r.name === 'project' ? 'projects' : r.name;
+  const fits = a => [...new URLSearchParams(a.dataset.query)].every(([k, v]) => r.query.get(k) === v);
+  const mine = [...document.querySelectorAll('#sidebar a[data-route]')].filter(a => a.dataset.route === page && !a.hidden);
+  return mine.find(a => a.dataset.query && fits(a)) || mine.find(a => !a.dataset.query) || null;
+}
+function markNav() {
+  const on = navEntry();
   for (const a of document.querySelectorAll('#sidebar a[data-route]')) {
-    const on = a.dataset.route === entry;
-    a.classList.toggle('on', on);
-    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    a.classList.toggle('on', a === on);
+    if (a === on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
 }
+// dispatch clears the page area and the notice, marks the sidebar entry and
+// renders. A name without a registered page falls back to the inbox.
+// r.current() tells a slow page whether a newer navigation has replaced it.
 async function dispatch() {
   if (!viewer) return;
   // After access changed nothing may be read or shown again until a reload
@@ -83,7 +93,8 @@ async function dispatch() {
   leavePage();
   if (r.name !== 'task' && r.name !== 'result') lastListHash = formatRoute(r.name, r.id, r.query);
   $('content').replaceChildren();
-  markNav(r.name === 'project' ? 'projects' : r.name);
+  notice(''); // a notice belongs to the page it was given on
+  markNav();
   document.body.classList.remove('nav-open');
   dispatching++;
   try { await routes.get(r.name)(r) } catch (e) { notice(e.message) } finally { dispatching-- }

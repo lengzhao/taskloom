@@ -299,7 +299,7 @@ func TestTransportEdges(t *testing.T) {
 	}
 	// A bad credential is explained inside the tool result.
 	f.agent = "bad"
-	if text, isErr := f.tool("inbox", nil); !isErr || !strings.Contains(text, "凭据") {
+	if text, isErr := f.tool("inbox", nil); !isErr || !strings.Contains(text, "凭证") {
 		t.Fatal("bad credential", text)
 	}
 	// Browsers from another origin are rejected by the shared request envelope.
@@ -402,13 +402,13 @@ func TestAgentSplitsATaskThroughMCP(t *testing.T) {
 	var created struct{ Task struct{ ID string } }
 	f.ownerCall("POST", "/tasks", map[string]string{"Title": "报告", "Goal": "写报告", "Criteria": "完整"}, &created)
 	id := created.Task.ID
-	if text, isErr := f.tool("create_task", map[string]string{"parent_task_id": id, "title": "资料"}); !isErr || !strings.Contains(text, "无权") {
+	if text, isErr := f.tool("create_task", map[string]string{"parent_task_id": id, "title": "资料", "goal": "g"}); !isErr || !strings.Contains(text, "无权") {
 		t.Fatal("split before taking part", text)
 	}
 	f.ownerCall("POST", "/tasks/"+id+"/assign", map[string]any{"Subject": "agent"}, nil)
 	basis := f.ok("read_task", map[string]string{"task_id": id})["basis"].(string)
 	basis = f.ok("start_work", map[string]string{"task_id": id, "basis": basis})["basis"].(string)
-	if text, isErr := f.tool("create_task", map[string]string{"parent_task_id": id, "title": "资料", "required": "yes"}); !isErr || !strings.Contains(text, "required") {
+	if text, isErr := f.tool("create_task", map[string]string{"parent_task_id": id, "title": "资料", "goal": "g", "required": "yes"}); !isErr || !strings.Contains(text, "required") {
 		t.Fatal("bad required accepted", text)
 	}
 	out := f.ok("create_task", map[string]any{"parent_task_id": id, "title": "资料", "goal": "收集资料", "required": true})
@@ -427,7 +427,7 @@ func TestAgentSplitsATaskThroughMCP(t *testing.T) {
 		t.Fatal("execution fenced by the Agent's own split")
 	}
 	f.ok("read_task", map[string]string{"task_id": sub})
-	if text, isErr := f.tool("create_task", map[string]string{"parent_task_id": id, "title": "x", "acceptance": "later"}); !isErr || !strings.Contains(text, "acceptance") {
+	if text, isErr := f.tool("create_task", map[string]string{"parent_task_id": id, "title": "x", "goal": "g", "acceptance": "later"}); !isErr || !strings.Contains(text, "acceptance") {
 		t.Fatal("bad acceptance accepted", text)
 	}
 	out = f.ok("create_task", map[string]string{"parent_task_id": id, "title": "自己做", "goal": "g", "criteria": "c", "assignee": "agent"})
@@ -441,7 +441,7 @@ func TestAgentSplitsATaskThroughMCP(t *testing.T) {
 // An Agent states a goal by creating a task with the built-in tag.
 func TestAgentCreatesGoalThroughMCP(t *testing.T) {
 	f := setup(t)
-	out := f.ok("create_task", map[string]any{"title": "季度目标", "tags": []string{"目标"}})
+	out := f.ok("create_task", map[string]any{"title": "季度目标", "goal": "达成季度指标", "tags": []string{"目标"}})
 	id, _ := out["task_id"].(string)
 	if got := fmt.Sprint(f.ok("read_task", map[string]string{"task_id": id})["tags"]); got != "[目标]" {
 		t.Fatal("the goal tag was not carried", got)
@@ -470,13 +470,13 @@ func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 	id := created.Task.ID
 	f.ownerCall("POST", "/tasks/"+id+"/assign", map[string]any{"Subject": "agent"}, nil)
 	f.ok("start_work", map[string]string{"task_id": id, "basis": f.ok("read_task", map[string]string{"task_id": id})["basis"].(string)})
-	if text, isErr := f.tool("create_task", map[string]any{"parent_task_id": id, "title": "x", "tags": "Security"}); !isErr || !strings.Contains(text, "tags") {
+	if text, isErr := f.tool("create_task", map[string]any{"parent_task_id": id, "title": "x", "goal": "g", "tags": "Security"}); !isErr || !strings.Contains(text, "tags") {
 		t.Fatal("tags must be an array", text)
 	}
-	if text, isErr := f.tool("create_task", map[string]any{"parent_task_id": id, "title": "x", "tags": []string{"nope"}}); !isErr || !strings.Contains(text, "list_tags") {
+	if text, isErr := f.tool("create_task", map[string]any{"parent_task_id": id, "title": "x", "goal": "g", "tags": []string{"nope"}}); !isErr || !strings.Contains(text, "list_tags") {
 		t.Fatal("unknown tag name accepted", text)
 	}
-	if text, isErr := f.tool("create_task", map[string]any{"parent_task_id": id, "title": "x", "tags": []string{"旧分类"}}); !isErr || !strings.Contains(text, "归档") {
+	if text, isErr := f.tool("create_task", map[string]any{"parent_task_id": id, "title": "x", "goal": "g", "tags": []string{"旧分类"}}); !isErr || !strings.Contains(text, "归档") {
 		t.Fatal("archived tag accepted", text)
 	}
 	out := f.ok("create_task", map[string]any{"parent_task_id": id, "title": "安全评估", "goal": "g", "tags": []string{"security"}})
@@ -494,7 +494,7 @@ func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 // Agent's owner, which the Agent can then claim.
 func TestAgentCreatesTopLevelTaskThroughMCP(t *testing.T) {
 	f := setup(t)
-	if text, isErr := f.tool("create_task", map[string]any{"title": "x", "required": true}); !isErr || !strings.Contains(text, "ParentID") {
+	if text, isErr := f.tool("create_task", map[string]any{"title": "x", "goal": "g", "required": true}); !isErr || !strings.Contains(text, "ParentID") {
 		t.Fatal("required without a parent accepted", text)
 	}
 	out := f.ok("create_task", map[string]string{"title": "整理周报", "goal": "汇总本周进展", "assignee": "agent"})
@@ -707,5 +707,21 @@ func TestAgentFindsTasksThroughMCP(t *testing.T) {
 	}
 	if text, _ = f.tool("find_tasks", map[string]any{"query": "不存在"}); text != "没有找到标题或期望结果包含这些词的任务。" {
 		t.Fatal("miss", text)
+	}
+}
+
+// The goal is required when a task is created, through HTTP and MCP alike.
+func TestCreateRequiresGoal(t *testing.T) {
+	f := setup(t)
+	for i, goal := range []string{"", "   "} {
+		resp := f.post("/tasks", f.owner, map[string]string{"Title": "t", "Goal": goal}, map[string]string{"Idempotency-Key": fmt.Sprint("nogoal-", i)})
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 400 || !strings.Contains(string(b), "Goal") {
+			t.Fatalf("HTTP goal %q: %d %s", goal, resp.StatusCode, b)
+		}
+		if text, isErr := f.tool("create_task", map[string]string{"title": "t", "goal": goal}); !isErr || !strings.Contains(text, "goal") {
+			t.Fatalf("MCP goal %q: %s", goal, text)
+		}
 	}
 }

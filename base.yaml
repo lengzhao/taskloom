@@ -140,7 +140,6 @@ task-query:
   use: query/task
   deps:
     participants: sql
-    agents: sql
     questions: sql
     commits: sql
     plan: sql
@@ -173,6 +172,7 @@ result-commands:
     results: sql
     commits: sql
     events: sql
+    questions: question-commands
 question-commands:
   use: commands/question
   deps:
@@ -203,6 +203,7 @@ plan-commands:
     plan: sql
     commits: sql
     events: sql
+    assigner: execution-commands
 
 work-api:
   use: api/work

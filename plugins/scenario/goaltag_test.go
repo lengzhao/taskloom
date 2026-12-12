@@ -39,11 +39,11 @@ func TestGoalTag(t *testing.T) {
 	}
 
 	// At creation by anyone, Agents included; afterwards by the owner only.
-	d, e := f.tasks.Create(f.ctx, f.agent, "agent-goal", taskcommand.Create{Title: "g", Tags: []string{catalog.GoalTagID}})
+	d, e := f.tasks.Create(f.ctx, f.agent, "agent-goal", taskcommand.Create{Title: "g", Goal: "g", Tags: []string{catalog.GoalTagID}})
 	if e != nil || !slices.Equal(d.Task.Tags, []string{catalog.GoalTagID}) {
 		t.Fatal("goal at creation", d.Task.Tags, e)
 	}
-	plain, e := f.tasks.Create(f.ctx, f.owner, "plain", taskcommand.Create{Title: "p"})
+	plain, e := f.tasks.Create(f.ctx, f.owner, "plain", taskcommand.Create{Title: "p", Goal: "g"})
 	if e != nil || len(plain.Task.Tags) != 0 {
 		t.Fatal("a new task is a goal by default", plain.Task.Tags, e)
 	}
@@ -69,7 +69,7 @@ func TestGoalTagCountsOnTheTask(t *testing.T) {
 	for i := 0; i < catalog.MaxTaskTags; i++ {
 		ids = append(ids, f.tag(t, fmt.Sprintf("t%d", i)).ID)
 	}
-	d, e := f.tasks.Create(f.ctx, f.owner, "full", taskcommand.Create{Title: "t", Tags: ids})
+	d, e := f.tasks.Create(f.ctx, f.owner, "full", taskcommand.Create{Title: "t", Goal: "g", Tags: ids})
 	if e != nil {
 		t.Fatal(e)
 	}

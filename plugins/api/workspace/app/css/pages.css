@@ -32,7 +32,8 @@ label.check input { width: auto }
 .page .project-grid, .page .toolbar { max-width: 860px }
 .member-row:last-child { border-bottom: 0 }
 .page .member-row .actions { margin-top: 0 }
-#issued-credential textarea { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 96px }
+/* The once-shown secret of issuedCredentialView, on #/members and #/agent-setup */
+.issued-credential textarea { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 96px }
 .agent-group { margin: 14px 0 6px }
 .panel > h3 + .agent-group { margin-top: 4px }
 .page > p.muted + .panel { margin-top: 14px }

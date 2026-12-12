@@ -125,6 +125,13 @@ func (x taskCommands) Create(ctx context.Context, token, key string, in taskcomm
 	}
 	return x.q.Read(ctx, token, ref.TaskID, taskview.TimelineFilter{})
 }
+func (x taskCommands) Rename(ctx context.Context, token, key string, in taskcommand.Rename) (taskview.View, error) {
+	ref, e := x.Commands.Rename(ctx, token, key, in)
+	if e != nil {
+		return taskview.View{}, e
+	}
+	return x.q.Read(ctx, token, ref.TaskID, taskview.TimelineFilter{})
+}
 func (x taskCommands) Edit(ctx context.Context, token, key string, in taskcommand.Edit) (taskview.View, error) {
 	ref, e := x.Commands.Edit(ctx, token, key, in)
 	if e != nil {

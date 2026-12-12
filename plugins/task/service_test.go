@@ -46,6 +46,7 @@ type noAssigner struct{}
 func (noAssigner) AssignCreated(context.Context, string, string, string, string) error {
 	return fault.ErrInput
 }
+func (noAssigner) FollowBasis(context.Context, string, string) error { return nil }
 
 // noPlacer stands in for the plan module; these tests create no subtasks.
 type noPlacer struct{}
@@ -104,7 +105,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	q, e := viewplugin.NewQuery(viewplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Results: s, Reviews: s, Identity: id, Authorization: az, Questions: s, Plan: s, Participants: s, Agents: s})
+	q, e := viewplugin.NewQuery(viewplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Results: s, Reviews: s, Identity: id, Authorization: az, Questions: s, Plan: s, Participants: s})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -123,14 +124,14 @@ func TestCreateReadCommitEditAndRevoke(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	d, e := s.Create(ctx, token, "create", api.Create{Title: "目标"})
+	d, e := s.Create(ctx, token, "create", api.Create{Title: "目标", Goal: "初稿"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if d.Position.RoundID == "" || d.Position.State != "ready" || d.Position.Waiting != "请补充期望结果" {
+	if d.Position.RoundID == "" || d.Position.State != "executing" || d.Position.Waiting != "等待负责人分配处理人" {
 		t.Fatalf("position %+v", d.Position)
 	}
-	again, e := s.Create(ctx, token, "create", api.Create{Title: "目标"})
+	again, e := s.Create(ctx, token, "create", api.Create{Title: "目标", Goal: "初稿"})
 	if e != nil || again.Task.ID != d.Task.ID {
 		t.Fatal("idempotency", e)
 	}
@@ -146,15 +147,15 @@ func TestCreateReadCommitEditAndRevoke(t *testing.T) {
 	if e != nil || len(got.Commits) != 3 || got.Task.BasisVersion != 1 {
 		t.Fatalf("get %+v %v", got, e)
 	}
-	edited, e := s.Edit(ctx, token, "edit", api.Edit{TaskID: d.Task.ID, Title: "目标", Goal: "交付", Criteria: "通过", BasisVersion: 1})
+	edited, e := s.Edit(ctx, token, "edit", api.Edit{TaskID: d.Task.ID, Goal: "交付", Criteria: "通过", BasisVersion: 1})
 	if e != nil || edited.Task.BasisVersion != 2 || edited.Position.RoundID != d.Position.RoundID {
 		t.Fatal("edit", e)
 	}
-	if _, e = s.Edit(ctx, token, "stale", api.Edit{TaskID: d.Task.ID, Title: "stale", BasisVersion: 1}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = s.Edit(ctx, token, "stale", api.Edit{TaskID: d.Task.ID, Goal: "stale", BasisVersion: 1}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("stale", e)
 	}
 	// Saving the same text is a no-op: no new version and no timeline entry.
-	same, e := s.Edit(ctx, token, "same", api.Edit{TaskID: d.Task.ID, Title: "目标", Goal: "交付", Criteria: "通过", BasisVersion: 2})
+	same, e := s.Edit(ctx, token, "same", api.Edit{TaskID: d.Task.ID, Goal: "交付", Criteria: "通过", BasisVersion: 2})
 	if e != nil || same.Task.BasisVersion != 2 || len(same.Commits) != len(edited.Commits) {
 		t.Fatal("unchanged edit advanced the basis", same.Task.BasisVersion, len(same.Commits), len(edited.Commits), e)
 	}
@@ -198,7 +199,7 @@ func TestConcurrentCreateAndSharedCursorIsReauthorized(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d, e := s.Create(ctx, token, "same", api.Create{Title: "one"})
+			d, e := s.Create(ctx, token, "same", api.Create{Title: "one", Goal: "g"})
 			ids <- d.Task.ID
 			errs <- e
 		}()
@@ -256,11 +257,11 @@ func TestCommitPaginationAndForeignReference(t *testing.T) {
 	s, _, token := fixture(t)
 	ctx := context.Background()
 
-	a, e := s.Create(ctx, token, "a", api.Create{Title: "a"})
+	a, e := s.Create(ctx, token, "a", api.Create{Title: "a", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	b, e := s.Create(ctx, token, "b", api.Create{Title: "b"})
+	b, e := s.Create(ctx, token, "b", api.Create{Title: "b", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -304,7 +305,7 @@ func TestMembershipOwnerParticipantsAndImmediateRemoval(t *testing.T) {
 	owner := createUser("owner")
 	participant := createUser("participant")
 	outsider := createUser("outsider")
-	d, e := s.Create(ctx, owner, "create", api.Create{Title: "owner task"})
+	d, e := s.Create(ctx, owner, "create", api.Create{Title: "owner task", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -325,8 +326,11 @@ func TestMembershipOwnerParticipantsAndImmediateRemoval(t *testing.T) {
 	if _, e = s.Comment(ctx, participant, "comment", comment); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Edit(ctx, participant, "edit", api.Edit{TaskID: d.Task.ID, Title: "steal", BasisVersion: 1}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = s.Edit(ctx, participant, "edit", api.Edit{TaskID: d.Task.ID, Goal: "steal", BasisVersion: 1}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant edited", e)
+	}
+	if _, e = s.Service.Rename(ctx, participant, "rename", api.Rename{TaskID: d.Task.ID, Title: "steal", SeenTitle: d.Task.Title}); !errors.Is(e, az.ErrForbidden) {
+		t.Fatal("participant renamed", e)
 	}
 	if e = s.SetParticipant(ctx, participant, "self-add", api.Participation{TaskID: d.Task.ID, Subject: "outsider", Present: true}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant delegated", e)
@@ -385,7 +389,10 @@ func TestReplayReturnsSameRefAndReceiptStoresNoFacts(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Service.Edit(ctx, token, "edit", api.Edit{TaskID: first.TaskID, Title: "新标题", Goal: "goal", Criteria: "criteria", BasisVersion: 1}); e != nil {
+	if _, e = s.Service.Edit(ctx, token, "edit", api.Edit{TaskID: first.TaskID, Goal: "goal2", Criteria: "criteria", BasisVersion: 1}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Service.Rename(ctx, token, "rename", api.Rename{TaskID: first.TaskID, Title: "新标题", SeenTitle: "旧标题"}); e != nil {
 		t.Fatal(e)
 	}
 	replayed, e := s.Service.Create(ctx, token, "create", in)
@@ -399,7 +406,7 @@ func TestReplayReturnsSameRefAndReceiptStoresNoFacts(t *testing.T) {
 	if e != nil || comment.CommitID == "" || comment.TaskID != first.TaskID {
 		t.Fatal("comment ref", comment, e)
 	}
-	for op, key := range map[string]string{"task.create": "create", "task.edit": "edit", "commit.append": "comment"} {
+	for op, key := range map[string]string{"task.create": "create", "task.edit": "edit", "task.rename": "rename", "commit.append": "comment"} {
 		stored, e := db.FindReceipt(ctx, record.RequestKey{Tenant: "t", Subject: "u", Operation: op, Key: key})
 		if e != nil {
 			t.Fatal(op, e)

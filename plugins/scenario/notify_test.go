@@ -348,7 +348,7 @@ func TestNotifyPushesOncePerRoleAndExpires(t *testing.T) {
 		t.Fatal(e)
 	}
 	f.sync(t)
-	if up := f.lark.updates(sent[1].ID); len(up) != 1 || !strings.Contains(up[0], "已处理") {
+	if up := f.lark.updates(sent[1].ID); len(up) != 1 || !strings.Contains(up[0], "任务已取消") {
 		t.Fatal("cancelled card not static", up)
 	}
 	// u2 still takes part: known, with no card left to act on.
@@ -1067,5 +1067,37 @@ func TestCallbackAssignOnlyWhileStillWaiting(t *testing.T) {
 	}
 	if v := f.read(t, handed); v.Assignee != "u1bot" {
 		t.Fatal("assignee", v.Assignee)
+	}
+}
+
+// The owner changes the requirement while a person handles the task: the
+// handler gets a new card saying so (not swallowed as the card already sent),
+// and the old one turns static.
+func TestNotifyRequirementUpdatedReachesHandler(t *testing.T) {
+	f := setupNotify(t)
+	u1 := f.larkUser(t, "lark:u1")
+	f.larkUser(t, "lark:u2")
+	id := f.newTask(t, u1, "regoal")
+	f.sync(t) // baseline
+	f.assign(t, u1, "to-u2", id, "lark:u2")
+	f.sync(t)
+	sent := f.lark.sends()
+	if len(sent) != 1 || !strings.Contains(sent[0].Content, "分给你处理") {
+		t.Fatal("assignee card", sent)
+	}
+	v, e := f.query.Read(f.ctx, u1, id, taskview.TimelineFilter{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.tasks.Edit(f.ctx, u1, "edit", taskcommand.Edit{TaskID: id, Goal: "新的期望结果", Criteria: v.Task.Criteria, BasisVersion: v.Task.BasisVersion}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	sent = f.lark.sends()
+	if len(sent) != 2 || sent[1].User != "u2" || !strings.Contains(sent[1].Content, "要求已更新") || !strings.Contains(sent[1].Content, "新的期望结果") {
+		t.Fatal("requirement card", sent)
+	}
+	if up := f.lark.updates(sent[0].ID); len(up) != 1 || strings.Contains(up[0], "callback") {
+		t.Fatal("old card not static", up)
 	}
 }

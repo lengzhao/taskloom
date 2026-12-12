@@ -57,10 +57,16 @@ type Ownership interface {
 	Handover(ctx context.Context, credential, idempotencyKey string, value Handover) (Ref, error)
 }
 
-// Edit pins the basis version the editor saw.
+// Edit changes the basis and pins the basis version the editor saw.
 type Edit struct {
-	TaskID, Title, Goal, Criteria string
-	BasisVersion                  int64
+	TaskID, Goal, Criteria string
+	BasisVersion           int64
+}
+
+// Rename changes only the title, which is outside the basis; SeenTitle is the
+// title the caller saw, so a concurrent rename is refused, not overwritten.
+type Rename struct {
+	TaskID, Title, SeenTitle string
 }
 
 // Comment may carry files of the same task and links; Body may then be empty.
@@ -85,6 +91,8 @@ type Commands interface {
 	SetParticipant(ctx context.Context, credential, idempotencyKey string, value Participation) error
 	Create(ctx context.Context, credential, idempotencyKey string, value Create) (Ref, error)
 	Edit(ctx context.Context, credential, idempotencyKey string, value Edit) (Ref, error)
+	// Rename needs the same rights as Edit and leaves the basis version alone.
+	Rename(ctx context.Context, credential, idempotencyKey string, value Rename) (Ref, error)
 	Comment(ctx context.Context, credential, idempotencyKey string, value Comment) (Ref, error)
 	// SetTags is for the task's owner or an administrator.
 	SetTags(ctx context.Context, credential, idempotencyKey string, value TagChange) error

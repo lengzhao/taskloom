@@ -62,7 +62,7 @@ async function settle(view, id) {
 async function afterWrite(view, id) {
   if (accessDropped) return;
   if (selected !== id || parseRoute(location.hash).id !== id) {
-    notice(view ? '已保存' : '该任务已不在你的可见范围内');
+    notice(view ? '已保存' : '该任务已不在你的可见范围内', { ok: !!view });
     return;
   }
   detailKeep = null;
@@ -95,7 +95,7 @@ function makeContext(d, onDone) {
 
 // ---------- Page ----------
 route('task', async r => {
-  const missing = () => { selected = ''; notice('该任务不存在或你已无权查看'); return navigate('#/inbox', { replace: true }) };
+  const missing = async () => { selected = ''; await navigate('#/inbox', { replace: true }); notice('该任务不存在或你已无权查看') };
   selected = ''; detailKeep = null;
   if (!taskCache.some(d => d.Task.ID === r.id)) await list();
   if (!r.current()) return;
@@ -187,8 +187,6 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     const done = kids.filter(c => c.Status === 'completed').length;
     title = '阻塞：等待必需子任务完成' + (kids.length ? `（可见 ${done}/${kids.length}）` : '');
   }
-  // Approval is recorded but completion still waits on open questions; say both.
-  else if (w.Review?.Outcome === 'approved' && w.Questions?.length) title = '已通过，等待问题回答后完成';
   else if (w.NextActor) title = mine ? '下一步：' + MINE_LABEL[mine] : '下一步等待：' + ACTOR_LABEL[w.NextActor];
   else title = '暂无需要处理的事项';
   const head = h('div', 'next-head', el('strong', title));
@@ -208,7 +206,10 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     const body = textarea('Body', false, '填写本次任务的处理结果；也可以只交付文件或链接');
     const extra = attachInputs();
     const replacing = !!w.Result;
-    const form = h('form', null, field(replacing ? '新的处理结果（会替换当前结果）' : '提交处理结果', body), extra.node, h('div', 'actions', el('button', replacing ? '替换结果' : '提交结果', replacing ? '' : 'primary')));
+    // The owner handling their own task has nobody to accept it: submitting completes it
+    // and closes what they were asked; only questions to others still hold it.
+    const label = d.Task.Owner === w.Viewer && !w.Questions?.some(q => q.Addressee !== d.Task.Owner) ? '提交并完成' : replacing ? '替换结果' : '提交结果';
+    const form = h('form', null, field(replacing ? '新的处理结果（会替换当前结果）' : '提交处理结果', body), extra.node, h('div', 'actions', el('button', label, replacing ? '' : 'primary')));
     form.onsubmit = handle(async () => { await ctx.send('/results', { ...ctx.ref, Body: body.value, ...await extra.collect(ctx.path, body.value) }); });
     panel.append(replacing ? h('details', null, el('summary', '替换已提交的结果'), form) : compact ? h('details', null, el('summary', '提交处理结果'), form) : form);
   }
@@ -223,10 +224,9 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
       if (outcome === 'rejected' && !reason.value.trim()) { reason.focus(); throw Error('验收不通过时请写明需要修改的地方') }
       return ctx.send('/review', { CommitID: res.CommitID, Outcome: outcome, Reason: reason.value });
     };
-    // When the owner handled the task themself there is no second person checking: it is a confirmation.
-    const own = w.Assignee === d.Task.Owner;
-    panel.append(h('div', 'next-review', el('label', own ? '确认自己的结果' : '验收当前结果'), reason));
-    actions.append(button(own ? '确认完成' : '验收通过', () => verdict('approved'), 'primary'), button(own ? '还要修改' : '不通过，退回修改', () => verdict('rejected'), 'danger'));
+    // The owner's own result completes on submit, so a pending result is always someone else's.
+    panel.append(h('div', 'next-review', el('label', '验收当前结果'), reason));
+    actions.append(button('验收通过', () => verdict('approved'), 'primary'), button('不通过，退回修改', () => verdict('rejected'), 'danger'));
   }
   // Assigning an executor is the owner's next step when nobody is assigned yet.
   // Assigning stays open while blocked on subtasks: only delivery waits, the work may start.
@@ -255,7 +255,7 @@ function restartButton(ctx) {
 
 // ---------- Questions ----------
 // Open requests for input. Only the person each question was asked of gets an
-// answer box; the task is then in their "待我处理". questionBoxes appends one
+// answer box; the task is then in their "等你处理". questionBoxes appends one
 // box per question and says whether one waits on the viewer.
 function questionBoxes(ctx, parent) {
   const qs = ctx.w.Questions || [];
@@ -307,7 +307,6 @@ function memberSelect(members, placeholder) {
 function assignForm(ctx, text) {
   const members = ctx.candidates;
   if (!members.length) return el('p', '暂无可分配的用户或 Agent。请联系管理员登记并启用成员，然后刷新页面。', 'muted');
-  if (!ctx.d.Task.Goal.trim()) return el('p', '请先在「任务要求」中补充期望结果，再选择处理人。', 'muted');
   const input = memberSelect(members, '请选择用户或 Agent');
   const f = h('form', null, field(text, input), h('div', 'actions', el('button', '分配', 'primary')));
   f.onsubmit = handle(() => ctx.send('/assign', { Subject: input.value }));
@@ -326,7 +325,7 @@ function renderResultCard(container, view) {
       card.replaceChildren(el('p', '还没有提交结果。处理人明确提交后会显示在这里；普通评论不算交付。', 'muted'));
       return;
     }
-    const outcome = w.Review ? (OUTCOME_LABEL[w.Review.Outcome] || w.Review.Outcome) : '此流程无需人工验收';
+    const outcome = w.Review ? (OUTCOME_LABEL[w.Review.Outcome] || w.Review.Outcome) : '免验收';
     const c = w.ResultCommit;
     card.replaceChildren(...[
       h('div', 'meta muted small', c ? el('span', who(c.Author) + ' · ' + time(c.CreatedAt)) : null, el('span', outcome, 'pill' + (w.Review?.Outcome === 'approved' ? ' done' : w.Review?.Outcome === 'pending' ? ' review' : '')), c ? resultLink(view.Task.ID, c.ID) : null),
@@ -456,7 +455,7 @@ function resultLink(taskID, rid) {
 function basisText(c) {
   let v;
   try { v = JSON.parse(c.Body) } catch { return c.Body }
-  return ['标题：' + (v.Title || ''), '期望结果：' + (v.Goal || '（空）'), '验收标准：' + (v.Criteria || '（空）')].join('\n');
+  return ['期望结果：' + (v.Goal || '（空）'), '验收标准：' + (v.Criteria || '（空）')].join('\n');
 }
 
 // ownerText turns a task.owner body into words.
@@ -567,35 +566,33 @@ function renderComposer(ctx) {
 function renderBasisView(container, view, { editable = false, onDone } = {}) {
   const { d, w, ex, active, path, done } = makeContext(view, onDone);
   const box = h('div', 'dt-basis',
-    el('p', d.Task.Goal || '待补充', d.Task.Goal ? '' : 'muted'),
+    el('p', d.Task.Goal || '未填写', d.Task.Goal ? '' : 'muted'),
     el('p', '验收标准：' + (d.Task.Criteria || '未填写：由负责人验收时判断'), 'muted small'));
-  // The basis can change while work runs: a claim or result on the old basis must be redone.
+  // The basis can change while work runs: a claim or result on the old basis
+  // must be redone. The title is outside the basis: renaming is its own
+  // command, pinned to the title seen, and keeps work and results.
   if (editable && d.CanEdit && active) {
+    const rename = el('form');
+    const title = el('input'); title.name = 'Title'; title.required = true; title.maxLength = 200; title.value = d.Task.Title;
+    rename.append(field('标题', title), h('div', 'actions', el('button', '改名', 'primary')));
+    rename.onsubmit = handle(async () => { await done(await api(path + '/rename', 'POST', { Title: title.value, SeenTitle: d.Task.Title })) });
+    box.append(h('details', null, el('summary', '改名'), rename));
     const f = el('form');
-    for (const [name, text] of [['Title', '标题'], ['Goal', '期望结果'], ['Criteria', '验收标准']]) {
-      const input = name === 'Title' ? el('input') : el('textarea');
+    for (const [name, text] of [['Goal', '期望结果'], ['Criteria', '验收标准']]) {
+      const input = el('textarea');
       input.name = name;
+      input.required = name === 'Goal';
       input.value = d.Task[name];
       f.append(field(text, input));
     }
-    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', '处理已开始：保存后处理人需要按新要求重新开始，已提交的结果不再算数。', 'muted small'));
+    // A person carries on under the new requirements at once; an Agent claims again.
+    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', ex.CredentialID ? '处理已开始：保存后 Agent 需要按新要求重新开始，已提交的结果不再算数。' : '处理已开始：保存后处理人直接按新要求继续，已提交的结果不再算数。', 'muted small'));
     f.append(h('div', 'actions', el('button', '保存要求', 'primary')));
     f.onsubmit = handle(async () => { await done(await api(path, 'PATCH', { ...formdata(f), BasisVersion: d.Task.BasisVersion })) });
-    const edit = h('details', null, el('summary', '修改要求'), f);
-    edit.dataset.basis = d.Task.ID;
-    // Stays open across refreshes until the goal is filled in.
-    edit.open = expandBasis === d.Task.ID && !d.Task.Goal.trim();
-    box.append(edit);
+    box.append(h('details', null, el('summary', '修改要求'), f));
   }
   container.append(box);
   return box;
-}
-// A task saved with only a title opens its requirements editor right away, so it gets a goal before assignment.
-function openBasisIfIncomplete(t) {
-  if (t.Goal.trim()) return;
-  expandBasis = t.ID;
-  const d = document.querySelector('details[data-basis="' + CSS.escape(t.ID) + '"]');
-  if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); }
 }
 
 // ---------- Subtasks ----------
@@ -619,7 +616,7 @@ function renderPlan(ctx) {
     const li = h('li', null, button(c.Title, open(c.TaskID), 'link'), status(c), el('span', (c.Required ? '必需' : '非必需') + (mode ? ' · ' + mode : ''), 'muted small'));
     if (manage) {
       const seen = { SeenParentID: d.Task.ID, SeenRequired: c.Required };
-      li.append(button(c.Required ? '改为非必需' : '改为必需', () => confirmThen('调整必需子任务会改变本任务的要求，进行中的处理需要按新要求重新开始。继续？', place(c.TaskID, { ...seen, ParentID: d.Task.ID, Required: !c.Required })), 'link dt-kid-action'));
+      li.append(button(c.Required ? '改为非必需' : '改为必需', () => confirmThen('调整必需子任务会改变本任务的要求，已提交的结果不再算数；人工处理人直接按新要求继续，Agent 需要重新开始。继续？', place(c.TaskID, { ...seen, ParentID: d.Task.ID, Required: !c.Required })), 'link dt-kid-action'));
     }
     ul.append(li);
   }
@@ -647,13 +644,13 @@ function renderProps(ctx) {
   const humans = candidates.filter(m => m.Kind === 'human' && m.Subject !== d.Task.Owner);
   if (w.CanManage && humans.length) {
     const to = memberSelect(humans, '选择新的负责人'), reason = el('input');
-    reason.placeholder = '移交原因（可选）'; reason.maxLength = 2000;
-    const form = h('form', null, field('移交负责人', to), field('原因', reason), h('div', 'actions', el('button', '移交')));
-    form.onsubmit = handle(() => confirmThen('移交后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {
+    reason.placeholder = '更换原因（可选）'; reason.maxLength = 2000;
+    const form = h('form', null, field('新的负责人', to), field('原因', reason), h('div', 'actions', el('button', '更换负责人')));
+    form.onsubmit = handle(() => confirmThen('更换后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {
       await settle(await api(path + '/owner', 'POST', { Owner: to.value, SeenOwner: d.Task.Owner, Reason: reason.value }), d.Task.ID);
-      notice('已移交给 ' + to.value);
+      notice('负责人已更换为 ' + to.value, { ok: true });
     }));
-    owner.append(h('details', null, el('summary', '移交'), form));
+    owner.append(h('details', null, el('summary', '更换负责人'), form));
   }
   side.append(owner);
 
@@ -666,8 +663,8 @@ function renderProps(ctx) {
   // A rejected result returns work to the executor; the owner may also hand it to someone else.
   if (w.CanAssign && active && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected')) {
     // The owner of the handling Agent may take its work over in one step.
-    if (myAgents().some(a => a.Subject === w.Assignee) && d.Task.Goal.trim()) handler.append(h('div', 'actions', button('我来接手', () => confirmThen('接手后由你处理并提交结果，' + who(w.Assignee) + ' 当前的执行随即失效。继续？', () => ctx.send('/assign', { Subject: viewer.Subject })))));
-    handler.append(h('details', null, el('summary', '转交处理（用户或 Agent）'), assignForm(ctx, '选择新的处理人')));
+    if (myAgents().some(a => a.Subject === w.Assignee)) handler.append(h('div', 'actions', button('我来接手', () => confirmThen('接手后由你处理并提交结果，' + who(w.Assignee) + ' 当前的执行随即失效。继续？', () => ctx.send('/assign', { Subject: viewer.Subject })))));
+    handler.append(h('details', null, el('summary', '更换处理人（用户或 Agent）'), assignForm(ctx, '选择新的处理人')));
   }
   side.append(handler);
 

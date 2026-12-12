@@ -10,7 +10,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/acceptance"
@@ -119,8 +118,9 @@ const waitingChildren = "等待必需子任务完成"
 
 // derive fills State and Waiting from facts. done reports that an active task
 // satisfies completion: a valid result for the current basis, the owner's
-// approval when acceptance is manual, no open question in the round and every
-// direct required subtask completed.
+// approval when acceptance is manual and someone other than the owner
+// submitted, no open question in the round and every direct required subtask
+// completed.
 func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position) (capflow.Position, bool, error) {
 	if p.Status == capflow.PhaseCompleted {
 		p.State = capflow.StepCompleted
@@ -131,7 +131,7 @@ func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position
 		return p, false, e
 	}
 	p.State, p.Waiting = state, waiting
-	if p.Status == capflow.PhaseActive && state != capflow.StepReady && (state == capflow.StepExecuting || waiting == "") {
+	if p.Status == capflow.PhaseActive && (state == capflow.StepExecuting || waiting == "") {
 		pending, e := c.childrenPending(ctx, t)
 		if e != nil {
 			return p, false, e
@@ -158,12 +158,9 @@ func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position
 
 // result derives the step from the basis, the current result and its review.
 func (c *Controller) result(ctx context.Context, t task.Task, p capflow.Position) (capflow.Step, string, error) {
-	if strings.TrimSpace(t.Goal) == "" {
-		return capflow.StepReady, "请补充期望结果", nil
-	}
 	v, e := c.d.Results.CurrentResult(ctx, t.Tenant, t.ID, p.RoundID)
 	if errors.Is(e, fault.ErrNotFound) {
-		return capflow.StepExecuting, "等待有效结果提交", nil
+		return capflow.StepExecuting, "等待提交结果", nil
 	}
 	if e != nil {
 		return "", "", e
@@ -173,9 +170,11 @@ func (c *Controller) result(ctx context.Context, t task.Task, p capflow.Position
 		return "", "", e
 	}
 	if result.BasisVersion != t.BasisVersion {
-		return capflow.StepExecuting, "结果依据已失效", nil
+		return capflow.StepExecuting, "要求已更新，需按新要求重新提交", nil
 	}
-	if p.Acceptance == capflow.AcceptanceNone {
+	// The owner accepts others' work; a result the owner submitted as handler
+	// needs no acceptance from themselves, whatever the acceptance mode.
+	if p.Acceptance == capflow.AcceptanceNone || result.Author == t.Owner {
 		return capflow.StepExecuting, "", nil
 	}
 	r, e := c.d.Reviews.LatestReview(ctx, t.Tenant, t.ID, v.CommitID)
@@ -276,9 +275,6 @@ func (c *Controller) CheckOpen(ctx context.Context, t task.Task) (capflow.Positi
 	}
 	if p.Status != capflow.PhaseActive {
 		return p, fault.Conflict(fault.CodeTaskNotActive)
-	}
-	if p.State == capflow.StepReady {
-		return p, fault.Conflict("step_not_open")
 	}
 	return p, nil
 }

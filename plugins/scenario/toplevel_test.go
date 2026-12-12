@@ -25,6 +25,9 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 		if in.Title == "" {
 			in.Title = "top"
 		}
+		if in.Goal == "" {
+			in.Goal = "g"
+		}
 		ref, e := f.tasks.Commands.Create(f.ctx, f.agent, key, in)
 		return ref.TaskID, e
 	}
@@ -100,10 +103,10 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 	if e = f.deactivate(t, "lead"); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.tasks.Commands.Create(f.ctx, helper, "orphan", taskcommand.Create{Title: "t"}); !errors.Is(e, fault.ErrInput) {
+	if _, e = f.tasks.Commands.Create(f.ctx, helper, "orphan", taskcommand.Create{Title: "t", Goal: "g"}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("task created for an inactive owner", e)
 	}
-	if _, e = f.tasks.Commands.Create(f.ctx, helper, "orphan-named", taskcommand.Create{Title: "t", Owner: "third"}); e != nil {
+	if _, e = f.tasks.Commands.Create(f.ctx, helper, "orphan-named", taskcommand.Create{Title: "t", Goal: "g", Owner: "third"}); e != nil {
 		t.Fatal(e)
 	}
 }

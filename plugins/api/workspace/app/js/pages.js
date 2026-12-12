@@ -24,7 +24,7 @@ function renderGoals(root) {
   mine.onchange = () => { goalsMine = mine.checked; activeList.paint() };
   const toggle = field(' 只看我负责的目标', mine); toggle.className = 'check';
   const create = () => button('+ 新建目标', () => openCreateTask({ goal: true }), 'primary');
-  root.append(pageHead('目标', create()), el('p', '把想达成的结果立为目标，再自己拆分或交给 Buddy 拆分。这里汇总每个目标的子任务进度，并列出需要你处理的事。', 'muted'), toggle);
+  root.append(pageHead('目标', create()), el('p', '把想达成的结果立为目标，再自己拆分或交给 Agent 拆分。这里汇总每个目标的子任务进度，并列出需要你处理的事。', 'muted'), toggle);
   const rank = d => d.Position.Status === 'active' ? 0 : d.Position.Status === 'completed' ? 1 : 2;
   const goals = taskCache.filter(d => isGoal(d) && (!goalsMine || d.Task.Owner === viewer.Subject))
     .sort((a, b) => rank(a) - rank(b) || (overview.get(b.Task.ID)?.UpdatedAt || '').localeCompare(overview.get(a.Task.ID)?.UpdatedAt || ''));
@@ -58,54 +58,16 @@ function renderGoals(root) {
 route('goals', async r => { plainPage(renderGoals); await list() });
 
 // ---------- My Agents ----------
-// #/agents: the tasks each of the viewer's own active Agents takes part in
-// (row.Agents, judged by the server). The viewer reads them, guides the Agent
-// in the task's comments and, while it handles one, hands the work on or takes
-// it over from the task page; managing and accepting stay with the owner.
-// Creating and managing the Agents themselves is #/agent-setup.
-const myAgents = () => (people || []).filter(m => m.Kind === 'agent' && m.OwnerID === viewer.Subject);
+// 我的 Agent is the task list filtered to the viewer's own Agents
+// (#/tasks?assignee=agents); its sidebar link shows only while they have one.
+// Creating and managing the Agents themselves is #/agent-setup. The viewer's
+// own active Agents, from GET /agents (loaded with the directory).
+const myAgents = () => ownAgents.filter(a => a.Active);
 function syncAgentNav() {
   const n = $('nav-agents'); if (n) n.hidden = !viewer || !myAgents().length;
   const s = $('nav-agent-setup'); if (s) s.hidden = !viewer || viewer.Kind !== 'human';
+  if (viewer) markNav(); // a link that appears or goes may change which entry is lit
 }
-const AGENT_RECENT = 10;
-let agentShowAll = new Set();
-function renderAgents(root) {
-  const agents = myAgents();
-  root.append(pageHead('我的 Agent'), el('p', '你名下 Agent 参与的任务。你可以在任务里留言指导它；它正在处理时，你也可以在任务页改派，或交给自己接手。管理和验收仍归任务负责人。新建 Agent、签发凭证等在「管理 › 凭证与 Agent」。', 'muted'));
-  if (!agents.length) { root.append(h('div', 'empty', el('p', '你名下还没有 Agent。'))); return }
-  const kids = childrenIndex();
-  for (const a of agents) {
-    const rows = taskCache.filter(d => (overview.get(d.Task.ID)?.Agents || []).includes(a.Subject));
-    const waiting = [], handling = [], past = [];
-    for (const d of rows) {
-      const o = overview.get(d.Task.ID) || {};
-      if (inboxMap.has(d.Task.ID)) waiting.push(d);
-      else if (d.Position.Status === 'active' && o.Assignee === a.Subject) handling.push(d);
-      else past.push(d);
-    }
-    const card = h('div', 'panel');
-    card.append(el('h3', '🤖 ' + (a.Name || a.Subject)));
-    if (!rows.length) card.append(el('p', '它还没有参与任何你能看到的任务。', 'muted small'));
-    const section = (label, list, hint) => {
-      if (!list.length) return;
-      card.append(h('div', 'agent-group', el('strong', label + ' ' + list.length), hint ? el('span', ' · ' + hint, 'muted small') : null), tableOf(list, kids));
-    };
-    section('等我处理', waiting, '等你验收、回答，或你已接手');
-    section('在处理', handling, '卡住时可以留言指导，或在任务页改派、接手');
-    if (past.length) {
-      const all = agentShowAll.has(a.Subject);
-      const shown = all ? past : byUpdated(past).slice(0, AGENT_RECENT);
-      section('参与过', shown, '已完成、已取消，或已转交给别人');
-      if (past.length > AGENT_RECENT) card.append(h('div', 'actions', button(all ? '只看最近 ' + AGENT_RECENT + ' 条' : '显示全部 ' + past.length + ' 条', () => {
-        if (all) agentShowAll.delete(a.Subject); else agentShowAll.add(a.Subject);
-        activeList.paint();
-      }, 'link')));
-    }
-    root.append(card);
-  }
-}
-route('agents', async r => { plainPage(renderAgents); await list() });
 
 // ---------- Agent setup ----------
 // #/agent-setup (under 管理, 凭证与 Agent): the viewer's own credential and Agents (GET /agents, inactive
@@ -117,7 +79,7 @@ let ownAgents = [], issuedViews = new Map(), pendingAgentIssue = new Map(), pend
 async function loadOwnAgents() { ownAgents = await api('/agents') }
 async function refreshOwnAgents() {
   const page = activeList; // the setup page that triggered this; the user may leave while we await
-  await loadOwnAgents(); people = null; await directory();
+  people = null; await directory(); // reloads ownAgents too
   if (page && activeList === page && page.root.isConnected) page.paint();
 }
 // The setup page is two compact lists: your personal credential, then your
@@ -134,19 +96,21 @@ function daysSelect() {
 // issueControls: 有效期 + 签发新凭证 for one subject. pending holds the last
 // unanswered request per subject, so retrying with the same days reuses one
 // ExpiresAt (and so one idempotency key). show(view) stores the issued view.
-function issueControls({ confirm, path, subject, pending, show, slot }) {
+// extra joins the request body (the admin path names its Subject there);
+// revoke(issued), when given, adds a 撤销本次凭证 button to the issued view.
+function issueControls({ confirm, path, subject, pending, show, slot, extra = {}, revoke = null }) {
   const days = daysSelect();
   const issue = button('签发新凭证', async () => {
     if (!await confirmDialog(confirm)) return;
     const page = activeList; // the setup page this request belongs to; a repaint may detach slot
     const last = pending.get(subject);
-    const input = last && last.days === days.value ? last.input : { ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
+    const input = last && last.days === days.value ? last.input : { ...extra, ExpiresAt: new Date(Date.now() + Number(days.value) * 86400000).toISOString() };
     pending.set(subject, { days: days.value, input });
     const issued = await api(path, 'POST', input);
     pending.delete(subject);
     const here = !!page && activeList === page && page.root.isConnected;
     if (!slot.isConnected && !here) return; // the visit ended while the request ran: keep no secret
-    const view = issuedCredentialView(issued, { Subject: subject, ...input }, null);
+    const view = issuedCredentialView(issued, { Subject: subject, ...input }, revoke && (() => revoke(issued)));
     show(view);
     if (slot.isConnected) slot.replaceChildren(view); else page.paint(); // repainted meanwhile: show it in the new row
   }, 'primary');
@@ -189,14 +153,14 @@ function createAgentRow() {
   form.onsubmit = handle(async () => {
     await api('/agents', 'POST', { Name: name.value.trim() });
     creatingAgent = false;
-    notice('Agent 已新建，请签发凭证。');
+    notice('Agent 已新建，请签发凭证。', { ok: true });
     await refreshOwnAgents();
   });
   setTimeout(() => name.focus());
   return form;
 }
 function renderAgentSetup(root) {
-  root.append(pageHead('凭证与 Agent'), el('p', '个人凭证给你自己的脚本或 MCP 客户端用；Agent 凭证粘贴到执行端（AgentDock/AgentKit）即可接入，它参与的任务在「我的 Agent」里查看。每人、每个 Agent 只保留一张凭证，签发新的会立即作废旧的。', 'muted'));
+  root.append(pageHead('凭证与 Agent'), el('p', '个人凭证给你自己的脚本或 MCP 客户端用；Agent 凭证粘贴到执行端（AgentDock/AgentKit）即可接入，每个 Agent 的「查看任务」列出它处理的任务。每人、每个 Agent 只保留一张凭证，签发新的会立即作废旧的。', 'muted'));
   root.append(h('section', 'setup-section', h('div', 'setup-head', el('h3', '我的凭证')), h('div', 'panel setup-list', ownCredentialRow())));
   const add = button('+ 新建 Agent', () => { creatingAgent = true; activeList.paint() });
   const list = h('div', 'panel setup-list');
@@ -213,9 +177,10 @@ function agentRow(a) {
   const title = el('strong', '🤖 ' + label);
   const state = el('span', a.Active ? '有效' : '已停用', a.Active ? 'pill done' : 'pill stopped');
   const rename = ['改名', () => renameAgent(a, path)];
+  const tasks = el('a', '查看任务'); tasks.href = formatRoute('tasks', '', { assignee: subject });
   if (!a.Active) {
     const enable = button('启用', async () => { await api(path + '/active', 'POST', { Active: true }); await refreshOwnAgents() });
-    return setupRow(title, [state], [enable, moreMenu([rename])], null);
+    return setupRow(title, [state], [tasks, enable, moreMenu([rename])], null);
   }
   const slot = h('div', 'setup-slot');
   if (issuedViews.has(subject)) slot.append(issuedViews.get(subject));
@@ -236,7 +201,7 @@ function agentRow(a) {
       await api(path + '/active', 'POST', { Active: false }); issuedViews.delete(subject); await refreshOwnAgents();
     }, 'danger-link'],
   ]);
-  return setupRow(title, [state], [...controls, menu], slot);
+  return setupRow(title, [state], [tasks, ...controls, menu], slot);
 }
 async function renameAgent(a, path) {
   const name = await promptDialog({ title: '改名', label: '「' + a.Subject + '」的名称（最多 64 个字符）', value: a.Name || '', required: true, maxlength: 64 });
@@ -288,51 +253,52 @@ $('project-close').onclick = () => $('project-dialog').close();
 $('project-form').onsubmit = handle(async () => {
   const p = editingProject;
   const result = await api(p ? '/projects/' + p.ID : '/projects', p ? 'PATCH' : 'POST', { Name: $('project-name').value, Description: $('project-description').value, Owner: $('project-owner').value, Members: [...$('project-members').querySelectorAll('input:checked')].map(c => c.value).filter(v => v !== $('project-owner').value), Archived: p?.Archived || false, ExpectedVersion: p?.Version || 0 });
-  $('project-dialog').close(); await list(); await navigate(formatRoute('project', result.ID)); notice('项目已保存');
+  $('project-dialog').close(); await list(); await navigate(formatRoute('project', result.ID)); notice('项目已保存', { ok: true });
 });
 
 // ---------- Space settings ----------
-// Administrators edit the space profile and the tag vocabulary; everyone else
-// reads them.
+// Only administrators have this page: they edit the space profile and the tag
+// vocabulary. A form typed into is marked data-dirty, so the change poll
+// leaves the page alone until it is saved (see isEditing).
 function renderSettings(root) {
   const name = el('input'); name.name = 'Name'; name.required = true; name.value = spaceInfo.Name; name.maxLength = 200;
   const description = textarea('Description'); description.value = spaceInfo.Description; description.maxLength = 20000;
-  name.disabled = description.disabled = !viewer.CanAdmin;
-  const form = h('form', 'panel', el('h3', '空间资料'), field('空间名称', name), field('空间说明', description));
-  if (viewer.CanAdmin) {
-    form.append(h('div', 'actions', el('button', '保存空间设置', 'primary')));
-    form.onsubmit = handle(async () => { await api('/space', 'PATCH', { Name: name.value, Description: description.value, ExpectedVersion: spaceInfo.Version }); await list(); notice('空间设置已保存') });
-  } else form.append(el('p', '空间资料由管理员维护。', 'muted'));
+  const form = h('form', 'panel', el('h3', '空间资料'), field('空间名称', name), field('空间说明', description), h('div', 'actions', el('button', '保存空间设置', 'primary')));
+  form.onsubmit = handle(async () => { await api('/space', 'PATCH', { Name: name.value, Description: description.value, ExpectedVersion: spaceInfo.Version }); await list(); notice('空间设置已保存', { ok: true }) });
   root.append(pageHead('空间设置'), form, renderTagAdmin());
 }
-route('settings', async r => { plainPage(renderSettings); await list() });
+route('settings', async r => {
+  if (!viewer.CanAdmin) { await navigate(formatRoute('inbox'), { replace: true }); return }
+  plainPage(renderSettings);
+  activeList.root.addEventListener('input', e => { if (e.target.form) e.target.form.dataset.dirty = '1' });
+  await list();
+});
 
-// renderTagAdmin shows the vocabulary; administrators add, rename and archive.
+// renderTagAdmin shows the vocabulary for administrators to add, rename and archive.
 function renderTagAdmin() {
   const box = h('div', 'panel', el('h3', '标签'), el('p', '标签只用于分类和筛选，不影响流程和权限。归档后不能再加到任务上，已打上的保留。', 'muted small'));
   const rows = h('div', 'tag-admin'); box.append(rows);
   rows.append(h('div', 'meta', el('span', '目标', 'pill goal'), el('span', '内置：标为目标的任务出现在「目标」页，不能改名或归档。', 'muted small')));
-  if (!viewer.CanAdmin) { rows.append(...(plainTags().length ? tagPills(plainTags().filter(t => !t.Archived).map(t => t.ID)) : [el('span', '还没有其他标签。', 'muted small')])); return box }
   // Recommended tags come from the deployment; the administrator previews
   // the missing ones and imports them explicitly.
   const recommend = h('div'); rows.append(recommend);
   api('/tags/recommended').then(missing => {
     if (!missing.length || !recommend.isConnected) return;
     const names = missing.map(r => r.Name).join('、');
-    recommend.append(h('div', 'actions', button('导入推荐标签（' + missing.length + ' 个）', () => confirmThen('将添加：' + names + '。导入后可以像其他标签一样改名或归档。继续？', async () => { await api('/tags/recommended', 'POST'); await list(); notice('已导入推荐标签') }), 'primary'), el('span', names, 'muted small')));
+    recommend.append(h('div', 'actions', button('导入推荐标签（' + missing.length + ' 个）', () => confirmThen('将添加：' + names + '。导入后可以像其他标签一样改名或归档。继续？', async () => { await api('/tags/recommended', 'POST'); await list(); notice('已导入推荐标签', { ok: true }) }), 'primary'), el('span', names, 'muted small')));
   }).catch(e => notice(e.message));
   const save = (t, v) => api(t ? '/tags/' + t.ID : '/tags', t ? 'PATCH' : 'POST', { Name: v.Name, Description: v.Description || '', Archived: v.Archived || false, ExpectedVersion: t?.Version || 0 });
   for (const t of plainTags().sort((a, b) => a.Archived - b.Archived)) {
     const name = el('input'); name.name = 'Name'; name.value = t.Name; name.maxLength = 40; name.required = true;
     const desc = el('input'); desc.name = 'Description'; desc.value = t.Description || ''; desc.placeholder = '说明（可选）';
     const f = h('form', null, name, desc, el('button', '保存'), button(t.Archived ? '恢复' : '归档', async () => { await save(t, { Name: t.Name, Description: t.Description, Archived: !t.Archived }); await list() }), t.Archived ? el('span', '已归档', 'pill stopped') : null);
-    f.onsubmit = handle(async () => { await save(t, { Name: name.value, Description: desc.value, Archived: t.Archived }); await list(); notice('标签已保存') });
+    f.onsubmit = handle(async () => { await save(t, { Name: name.value, Description: desc.value, Archived: t.Archived }); await list(); notice('标签已保存', { ok: true }) });
     rows.append(f);
   }
   const name = el('input'); name.name = 'Name'; name.placeholder = '新标签名称'; name.maxLength = 40; name.required = true;
   const desc = el('input'); desc.name = 'Description'; desc.placeholder = '说明（可选）';
   const add = h('form', null, name, desc, el('button', '添加标签', 'primary'));
-  add.onsubmit = handle(async () => { await save(null, { Name: name.value, Description: desc.value }); await list(); notice('标签已添加') });
+  add.onsubmit = handle(async () => { await save(null, { Name: name.value, Description: desc.value }); await list(); notice('标签已添加', { ok: true }) });
   rows.append(add);
   return box;
 }
@@ -374,7 +340,7 @@ async function renderSkills(root, r) {
           if (reason === null) return;
           if (v === 'rejected' && !reason.trim()) throw Error('拒绝时请写明理由');
           await api('/skills/admin/releases/' + encodeURIComponent(c.Release.Ref) + '/reviews', 'POST', { Verdict: v, Reason: reason });
-          notice(c.Name + ' v' + c.Release.Version + (v === 'approved' ? ' 已通过审核' : ' 已拒绝'));
+          notice(c.Name + ' v' + c.Release.Version + (v === 'approved' ? ' 已通过审核' : ' 已拒绝'), { ok: true });
           await loadSkills();
         };
         actions.append(button('通过审核', verdict('approved'), 'primary'), button('拒绝', verdict('rejected'), 'danger'));

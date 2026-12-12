@@ -37,7 +37,7 @@ function showLogin() {
   $('account-password').hidden=true;$('account-name').hidden=true;closeAccountMenu();setSession(false);
   $('password-dialog').close();$('change-password').reset();
   $('project-dialog').close();activeList=null;leavePage();showArchived=false;goalsMine=true;skillTrust='';skillSearch='';
-  selected = ''; inboxSelected = ''; cursor = ''; people = null; current = null;
+  selected = ''; inboxSelected = ''; cursor = ''; people = null; ownAgents = []; current = null;
   freshIDs = new Set(); ownWrites = new Set(); inboxSeen = false; $('desktop-notify').hidden = true;
   detailKeep = null; earlier = { id: '', commits: [], more: false };
   // The next user's ⌘K must not list this user's recently opened tasks.
@@ -76,12 +76,12 @@ function closeTask() {
 $('desktop-notify').onclick = handle(async () => {
   const r = await Notification.requestPermission();
   $('desktop-notify').hidden = true;
-  notice(r === 'granted' ? '已开启桌面通知：页面打开期间，有任务新开始等你时会弹出提醒。' : '浏览器未允许桌面通知。');
+  notice(r === 'granted' ? '已开启桌面通知：页面打开期间，有任务新开始等你时会弹出提醒。' : '浏览器未允许桌面通知。', { ok: r === 'granted' });
 });
 
-function showViewer() { $('nav-members').hidden = !viewer.CanAdmin; const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject; $('account').textContent = [...(viewer.Name || viewer.Subject)][0].toUpperCase() }
+function showViewer() { $('nav-members').hidden = $('nav-settings').hidden = !viewer.CanAdmin; const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject; $('account').textContent = [...(viewer.Name || viewer.Subject)][0].toUpperCase() }
 async function renameSelf() {
-  const name = await promptDialog({ title: '修改昵称', label: '昵称（最多 64 个字符，留空则显示 ID）', value: viewer.Name || '', maxlength: 64 });
+  const name = await promptDialog({ title: '改名', label: '昵称（最多 64 个字符，留空则显示 ID）', value: viewer.Name || '', maxlength: 64 });
   if (name === null) return;
   await api('/account/profile', 'POST', { Name: name });
   viewer = await api('/me'); showViewer(); people = null; await directory(); await list();

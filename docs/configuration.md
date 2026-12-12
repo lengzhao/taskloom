@@ -6,11 +6,11 @@
 
 运行时仅 base.yaml + config.yaml：base 由项目维护，config 为部署覆盖。同 ID 且 use 不变递归合并，标量覆盖、列表整体替换；use 改变整节点替换。继续使用 AgentKit MergeYAML 与 PluginKit build，不新增 resolver、容器或第三层。顶层 null 删除节点但不修复消费者引用。
 
-当前加载器拒绝重复键、多文档、未知节点字段；字段类型由真实构造检查。只构造根可达图，未被引用的节点不构造也不报错。不进行隐式环境插值。凭据能力随身份/存储实现时引入，日志不打印敏感值。
+当前加载器拒绝重复键、多文档、未知节点字段；字段类型由真实构造检查。只构造根可达图，未被引用的节点不构造也不报错。不进行隐式环境插值。凭证能力随身份/存储实现时引入，日志不打印敏感值。
 
 ## 业务配置边界
 
-未来配置表达连接、凭据引用、限额、保留和服务启用；模块以接口和 Deps 配置组合，涵盖命令、事实能力及路由；内部辅助函数不变成无意义节点。不强制顶层实例，按实际复用选择具名或内联。`flow.config.acceptance`（manual/none，默认 manual）只决定人新建任务且未指定验收方式时的默认值，创建时写入任务位置（Agent 建任务的默认见[交付与验收](core-contracts.md#交付与验收)）；修改部署配置不能暗改旧任务的验收方式或依据。`task-commands.config.agentAssign` 限定 Agent 新建任务时可分配的处理人：`any`（默认，空间内任一有效成员，人或 Agent）、`self`（只能是自己）、`none`（不能分配）；它是部署级的单项策略，不是逐动作授权配置，只约束之后的创建。`catalog.config.recommendedTags` 是推荐标签列表（每项 `name`，可选 `description`；名称 1–40 字、不区分大小写不重复、不能是保留名「目标」，最多 200 个）：`base.yaml` 给出一套通用推荐，`config.yaml` 可整体替换，写成空列表即不推荐。它只是管理员"导入推荐标签"的来源，不会自动写入空间；导入后的标签是普通标签，修改配置不会改动已导入的标签或任务上的标签，见[层级与标签](core-contracts.md#层级与标签)。
+未来配置表达连接、凭证引用、限额、保留和服务启用；模块以接口和 Deps 配置组合，涵盖命令、事实能力及路由；内部辅助函数不变成无意义节点。不强制顶层实例，按实际复用选择具名或内联。`flow.config.acceptance`（manual/none，默认 manual）只决定人新建任务且未指定验收方式时的默认值，创建时写入任务位置（Agent 建任务的默认见[交付与验收](core-contracts.md#交付与验收)）；修改部署配置不能暗改旧任务的验收方式或依据。`task-commands.config.agentAssign` 限定 Agent 新建任务时可分配的处理人：`any`（默认，空间内任一有效成员，人或 Agent）、`self`（只能是自己）、`none`（不能分配）；它是部署级的单项策略，不是逐动作授权配置，只约束之后的创建。`catalog.config.recommendedTags` 是推荐标签列表（每项 `name`，可选 `description`；名称 1–40 字、不区分大小写不重复、不能是保留名「目标」，最多 200 个）：`base.yaml` 给出一套通用推荐，`config.yaml` 可整体替换，写成空列表即不推荐。它只是管理员"导入推荐标签"的来源，不会自动写入空间；导入后的标签是普通标签，修改配置不会改动已导入的标签或任务上的标签，见[层级与标签](core-contracts.md#层级与标签)。
 
 [examples/flows/automatic.config.yaml](../examples/flows/automatic.config.yaml) 把新任务的验收方式改为 none，可真实构建。
 
@@ -22,7 +22,7 @@ server 以 resources 管 SQL、以 components 管 http，http 管各 API 模块�
 
 ## SQL 连接配置
 
-`storage/sql` 内部使用 GORM；连接字段为 `driver` 和 `dsn`。本地默认 `driver: sqlite`、`dsn: taskloom.db`（相对工作目录），生产通过同一 config.yaml 覆盖。切换到 MySQL/PostgreSQL 时同时选择对应 driver 和原生 DSN；同类型数据库只需改 DSN。业务 Deps、接口及状态配置不变，不新增配置层或通用 DSN 猜测规则。携带凭据的 DSN 不进入日志，当前通过受限部署 config 文件提供，不隐式插值环境变量。`eventRetention`（变化事件保留期）与 `receiptRetention`（幂等回执保留期，即同键重放仍返回原结果的窗口）默认都是 `720h`，最少 `24h`；由 sql 资源在 Open 后启动、Close 时停止的清理循环每小时执行一次。
+`storage/sql` 内部使用 GORM；连接字段为 `driver` 和 `dsn`。本地默认 `driver: sqlite`、`dsn: taskloom.db`（相对工作目录），生产通过同一 config.yaml 覆盖。切换到 MySQL/PostgreSQL 时同时选择对应 driver 和原生 DSN；同类型数据库只需改 DSN。业务 Deps、接口及状态配置不变，不新增配置层或通用 DSN 猜测规则。携带凭证的 DSN 不进入日志，当前通过受限部署 config 文件提供，不隐式插值环境变量。`eventRetention`（变化事件保留期）与 `receiptRetention`（幂等回执保留期，即同键重放仍返回原结果的窗口）默认都是 `720h`，最少 `24h`；由 sql 资源在 Open 后启动、Close 时停止的清理循环每小时执行一次。
 
 SQL resource 由 server 打开和关闭。支持范围以实际编入并验证的驱动为准；数据库切换与已有数据搬迁是两件事。存储一致性与迁移见[架构](architecture.md#存储与迁移)。
 
@@ -32,7 +32,7 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 
 `http.config.origin`、loginTenant、会话时长 `security.config.sessionLifetime`、Cookie 与生产 HTTPS 配置见 [API](api.md#通用约定)。
 
-用户登录默认从主体目录确定唯一的人类成员租户，因此单租户部署无需填写租户。多租户数据库须在 `workspace-api.config.loginTenant` 指定本页面的登录租户；不提供匿名租户目录或跨租户用户名搜索。Agent 凭据仍携带可信租户。
+用户登录默认从主体目录确定唯一的人类成员租户，因此单租户部署无需填写租户。多租户数据库须在 `workspace-api.config.loginTenant` 指定本页面的登录租户；不提供匿名租户目录或跨租户用户名搜索。Agent 凭证仍携带可信租户。
 
 ## 外部登录
 
@@ -42,7 +42,7 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 - `providers`：列表，每项为一个来源：
   - `id`：Subject 前缀和路由段，须匹配 `^[a-z][a-z0-9-]{0,31}$` 且不重复。改 id 等于换一批身份。
   - `label`：登录按钮文字。
-  - `clientID`、`clientSecret`：来源应用凭据，只写在 config 文件里，不做环境插值，不进日志。
+  - `clientID`、`clientSecret`：来源应用凭证，只写在 config 文件里，不做环境插值，不进日志。
   - `authURL`、`tokenURL`、`userinfoURL`、`redirectURL`：须为 https，只有回环主机可用 http。`redirectURL` 是 `<origin>/v1/session/oauth/<id>/callback`，须在来源应用里登记。
   - `scopes`：授权范围列表。
   - `subject`、`name`：用户信息 JSON 中的点路径（只逐级访问对象），`subject` 须取到非空字符串。与飞书通知配合时，飞书来源取 `data.user_id` 还是 `data.open_id` 由通知的 [`idType`](#飞书通知) 决定。
@@ -52,12 +52,16 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 
 ## 飞书通知
 
-`notify/lark` 与 `identity/vouched` 不在 base 中，按 [examples/notify/lark.config.yaml](../examples/notify/lark.config.yaml) 与[外部登录](#外部登录)示例一起合并进 config.yaml（`identity` 节点整体换为 `identity/vouched`，并把 `notify-lark` 加进 `server.deps.components` 与 `http.deps.modules`，列表整体替换）。启用后，任务开始等某个飞书成员（处理人、负责人、验收人、被提问人）时给他推一张处理卡片，等待结束后把卡片改为静态；卡片按钮以点击人的身份执行现有命令。另外，负责人或管理员把某个飞书成员显式加入参与者时，给他推一张只带任务链接的说明卡片（谁加入的、期望结果），每次加入只推一次：自己加入自己、其他加入方式、启用前已有的参与者和任务后续进展都不推，任务正在等他时只推等待卡片，移出后再次加入算新的一次；该卡片没有按钮，之后不更新。开启 `topics` 后，每个项目一个飞书话题群、每个任务一个话题，任务时间线逐条回复进话题，项目任务的处理卡片也发在话题里。行为见[设计](superpowers/specs/2026-12-05-human-notify-design.md)与[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md)，回调见 [API](api.md#飞书回调)，模块与 Deps 见[架构](architecture.md#模块装配)。
+`notify/lark` 与 `identity/vouched` 不在 base 中，按 [examples/notify/lark.config.yaml](../examples/notify/lark.config.yaml) 与[外部登录](#外部登录)示例一起合并进 config.yaml（`identity` 节点整体换为 `identity/vouched`，并把 `notify-lark` 加进 `server.deps.components` 与 `http.deps.modules`，列表整体替换）。启用后，任务开始等某个飞书成员（处理人、负责人、验收人、被提问人）时给他推一张处理卡片，等待结束后把卡片改为静态；卡片按钮以点击人的身份执行现有命令。卡片措辞见下方「卡片与话题措辞」一条。另外，负责人或管理员把某个飞书成员显式加入参与者时，给他推一张只带任务链接的说明卡片（谁加入的、期望结果），每次加入只推一次：自己加入自己、其他加入方式、启用前已有的参与者和任务后续进展都不推，任务正在等他时只推等待卡片，移出后再次加入算新的一次；该卡片没有按钮，之后不更新。开启 `topics` 后，每个项目一个飞书话题群、每个任务一个话题，任务时间线回复进话题，项目任务的处理卡片也发在话题里。行为见[设计](superpowers/specs/2026-12-05-human-notify-design.md)与[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md)，回调见 [API](api.md#飞书回调)，模块与 Deps 见[架构](architecture.md#模块装配)。
 
 - `tenant`：被通知的租户（单个）：一个节点只服务一个租户。回调路径固定，一个进程只能装配一个 notify 节点占用它。`provider`：外部登录来源 id，Subject `<provider>:<飞书 ID>` 的前缀；须匹配 `^[a-z][a-z0-9-]{0,31}$`。
-- `appID`、`appSecret`、`encryptKey`：飞书企业自建应用凭据与 Encrypt Key，只写在 config 文件里，不进日志。`encryptKey` 只在 `callbackMode: http` 时必填。
+- `appID`、`appSecret`、`encryptKey`：飞书企业自建应用凭证与 Encrypt Key，只写在 config 文件里，不进日志。`encryptKey` 只在 `callbackMode: http` 时必填。
 - `callbackMode`：卡片回调怎样到达 Taskloom，默认 `http`。`http`：飞书调用[回调地址](api.md#飞书回调)，须能从公网访问 Taskloom，并设置 Encrypt Key。`websocket`：Taskloom 主动连上飞书长连接接收回调（连到 `apiBase` 所在的域），飞书访问不到 Taskloom（如本机 docker）时也能用，不需要 Encrypt Key，也不注册 HTTP 回调路由；长连接随通知组件启停，断线由 SDK 重连，期间的点击由飞书向点击人报错，不补偿。同一飞书应用只能选一种：用 `websocket` 时，开发者后台的回调订阅方式要改为「使用长连接接收回调」。
-- `topics`：默认 `false`，只发单聊处理卡片。`true` 时，属于项目的任务改推到项目的飞书话题群：每个项目一个群（以应用身份创建，成员跟随项目负责人和成员里的飞书身份，Agent 和已停用的成员不进群），每个进行中的任务一个话题，时间线逐条回复进话题，处理卡片也发在话题里；不属于项目的任务、以及等待的人不在项目群里时仍发单聊。项目群建不起来（如应用缺权限）时，该项目的处理卡片照 `topics: false` 发单聊，组件自行定期重试建群（间隔逐步拉长，最长 30 分钟），建成后把单聊卡片挪进话题，细节见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#2-项目--话题群)。开启前已有任务的历史不回放，开启后新建的任务从第一条动态起回复；任务在通知组件第一次处理到它时（通常是它有新变化时）才开话题。例外：已在发单聊卡片的部署开启 `topics` 并重启后，第一次同步就会为已发出单聊卡片、项目还没有群的任务建群，并把卡片挪进话题。话题开好后再移交负责人，首卡片会改显新负责人，但不会重新 @ 他（更新消息不发提醒）；等他处理的事仍由处理卡片 @ 他。完整规则见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#设计)。
+- `topics`：默认 `false`，只发单聊处理卡片。`true` 时，属于项目的任务改推到项目的飞书话题群：每个项目一个群（以应用身份创建，成员跟随项目负责人和成员里的飞书身份，Agent 和已停用的成员不进群），每个进行中的任务一个话题，时间线回复进话题（哪些不回复见下一条），处理卡片也发在话题里；不属于项目的任务、以及等待的人不在项目群里时仍发单聊。项目群建不起来（如应用缺权限）时，该项目的处理卡片照 `topics: false` 发单聊，组件自行定期重试建群（间隔逐步拉长，最长 30 分钟），建成后把单聊卡片挪进话题，细节见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#2-项目--话题群)。开启前已有任务的历史不回放，开启后新建的任务从第一条动态起回复；任务在通知组件第一次处理到它时（通常是它有新变化时）才开话题。例外：已在发单聊卡片的部署开启 `topics` 并重启后，第一次同步就会为已发出单聊卡片、项目还没有群的任务建群，并把卡片挪进话题。话题开好后再更换负责人，首卡片会改显新负责人，但不会重新 @ 他（更新消息不发提醒）；等他处理的事仍由处理卡片 @ 他。完整规则见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#设计)。
+- 卡片与话题措辞（本条是唯一权威说明，来由见 [UX 设计](superpowers/specs/2026-12-11-ux-pass-design.md#飞书通知)）：
+  - 处理人卡片：结果被退回时头为「被退回」、摘要是退回理由；修改依据（期望结果、验收标准或必需子任务）后人工处理人收到一张新卡，头为「要求已更新」（按依据版本去重，同一处理人每个新依据一张，旧卡改为静态）；其余为「分给你处理」，摘要是期望结果。
+  - 卡片改为静态时的结束语：任务已完成 / 任务已取消 / 已转交他人（处理人或负责人换了人）/ 已处理（其余情况）；仍在等此人但对象变了（如换了问题、新依据）时为「已变化」。
+  - 话题回复：Agent 的留言不回复进话题，只更新首卡片的「最新：」一行；人的留言照旧回复。提问和提交结果若已有一张发在本话题、@ 被提问人或验收人的处理卡片，就不再另回复一条；发给群外的人（单聊）或没有处理卡片的（如免验收的结果）照旧回复。回复标签为留言、提问、回答、提交结果、验收通过、验收退回、关闭问题；首卡片状态为「等 X 回答/验收/安排」「等待子任务」「X 处理中」「已完成」「已取消」。
 - `apiBase`：默认 `https://open.feishu.cn`，Lark 国际版改为 `https://open.larksuite.com`。`appURL`：工作台页面地址，即 `<origin>/v1/app`（不是站点根路径，根路径没有页面），卡片链接为 `<appURL>#/task/<id>`。二者须为 https（回环主机可用 http）。
 - `pollSeconds`：事件轮询间隔，默认 3，范围 1 到 60；任务不再等某人后，其卡片通常在下一次同步时改为静态；更新失败时旧卡片留着，但它的按钮会被拒绝。
 - `idType`：Subject 去掉 `<provider>:` 前缀后是哪种飞书 ID，默认 `user_id`，可选 `open_id`，其他值拒绝启动。没有绑定表：凡是指名某个人的飞书调用（单聊发卡片的 `receive_id_type`、建群与增删群成员的 ID 类型、卡片里的 @、回调操作人 `operator.user_id` 或 `operator.open_id`）都直接用这个 ID。两种取值的取舍（本条是唯一权威说明）：
@@ -83,7 +87,7 @@ SQL resource 由 server 打开和关闭。支持范围以实际编入并验证�
 4. **授予管理员角色**：用 `admin` 调 `POST /admin/members`，把 `lark:<飞书 ID>` 设为 `Role=admin`（见 [API](api.md#会话身份与管理)）。
 5. **启用话题推送**：按[飞书通知](#飞书通知)合并 `notify-lark`，设 `topics: true`、`callbackMode: websocket`，在飞书后台完成长连接与权限设置，重启 Taskloom。通知组件第一次启用时，启动后第一次同步只建基线：此时还不会建群，群里看不到任何东西（此前已在发单聊卡片的部署见[飞书通知](#飞书通知) `topics` 一条的例外）。
 6. **移交项目**：用 `admin` 对每个项目（如 `test01`、`gochainkit`）调 `PATCH /projects/{id}`（见 [API](api.md#空间项目与任务)），把 Owner 改为 `lark:<飞书 ID>`。这是整项替换：原样带上 Name、Description、Members 和当前 ExpectedVersion，省略 Members 会清空成员。此时还没有群，也不会建群。
-7. **移交任务**：用 `admin` 读 `GET /tasks`，挑出负责人为 `admin` 且 `Position.Status` 为 `active` 的任务，逐个调 `POST /tasks/{id}/owner`（Owner 为 `lark:<飞书 ID>`，SeenOwner 为 `admin`）。每个任务多一条「移交负责人」时间线记录；已完成和已取消的任务不移交，它们不会再产生待办。几秒内（一个 `pollSeconds`）你会看到：第一个移交的项目任务触发以项目名建话题群，你是群成员；每个移交的任务一个话题，首卡片 @ 你；等你验收或安排的任务，话题里另有一张 @ 你的处理卡片，可以直接验收、退回或转交；Agent 正在执行的任务只有首卡片，之后的进度逐条回复进来。
+7. **移交任务**：用 `admin` 读 `GET /tasks`，挑出负责人为 `admin` 且 `Position.Status` 为 `active` 的任务，逐个调 `POST /tasks/{id}/owner`（Owner 为 `lark:<飞书 ID>`，SeenOwner 为 `admin`）。每个任务多一条「更换负责人」时间线记录；已完成和已取消的任务不移交，它们不会再产生待办。几秒内（一个 `pollSeconds`）你会看到：第一个移交的项目任务触发以项目名建话题群，你是群成员；每个移交的任务一个话题，首卡片 @ 你；等你验收或安排的任务，话题里另有一张 @ 你的处理卡片，可以直接验收、退回或转交；Agent 正在执行的任务只有首卡片，之后 Agent 的留言只更新首卡片的「最新：」一行。
 8. **Agent 的所属人**：暂不处理，Agent 仍归 `admin`。影响见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#已决定)。
 9. **保留 `admin`**：作为本地应急账号，不停用。
 

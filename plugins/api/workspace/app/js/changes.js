@@ -32,13 +32,14 @@ function arrivals(before, read) {
   }
 }
 
-// isEditing is true while the user is typing, a dialog is open or the command
-// palette (#palette) is showing; a refresh must not replace the page then.
+// isEditing is true while the user is typing, a dialog is open, a page form
+// holds unsaved changes (data-dirty, set by the space settings) or the
+// command palette (#palette) is showing; a refresh must not replace the page then.
 function isEditing() {
   const palette = document.getElementById('palette');
   return !!document.activeElement?.matches('input,textarea,select')
     || !!document.querySelector('dialog[open]')
-    || parseRoute(location.hash).name === 'settings' // the space-settings forms are never replaced mid-edit
+    || !!document.querySelector('#content form[data-dirty]')
     || !!(palette && !palette.hidden);
 }
 
@@ -81,7 +82,7 @@ setInterval(async () => {
         await list(); if (ended()) return;
         if (selected) await show();
         if (ended()) return;
-        notice('已重新同步任务列表');
+        notice('已重新同步任务列表', { ok: true });
       } catch (e2) { if (ended()) return; cursor = ''; notice(e2.message + '；请刷新同步。') }
       return;
     }
@@ -118,7 +119,7 @@ function paintDropped() {
   $('content').replaceChildren(h('div', 'panel empty', '访问权限已变更'));
   lastListHash = formatRoute('inbox');
   history.replaceState(history.state, '', location.pathname + location.search + lastListHash);
-  markNav('inbox');
+  markNav();
   $('mine-count').hidden = true; $('bell').classList.remove('dot');
 }
 

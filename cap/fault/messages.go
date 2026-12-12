@@ -20,10 +20,10 @@ var messages = map[string]string{
 	"skill_link_invalid":       "下载链接无效或已过期，请重新获取",
 
 	// Work on a task: command conflicts and the task view's Blocked reasons.
-	"business_credential_required": "需要 Agent 接入凭据",
+	"business_credential_required": "需要 Agent 接入凭证",
 	"not_assigned":                 "任务未分配给你",
 	"execution_in_progress":        "你已在处理，直接继续即可",
-	"step_not_open":                "还不能开始：先补充期望结果",
+	"step_not_open":                "当前没有需要验收的结果",
 	"not_your_execution":           "这不是你正在进行的处理",
 	"execution_fenced":             "你的处理已被取消或转交，不能再提交",
 	"not_reviewer":                 "只有负责人可以验收",

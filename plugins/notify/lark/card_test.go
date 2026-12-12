@@ -178,3 +178,11 @@ func TestSummaryIsPlainText(t *testing.T) {
 		}
 	}
 }
+
+// A head given in the input replaces the role's own head.
+func TestCardHeadOverride(t *testing.T) {
+	b := string(renderCard(cardInput{TaskID: "t", Title: "T", Role: "assignee", Link: "https://x", Head: "被退回", Summary: "缺少截图"}))
+	if !strings.Contains(b, "被退回") || strings.Contains(b, "分给你处理") || !strings.Contains(b, "缺少截图") {
+		t.Fatal(b)
+	}
+}

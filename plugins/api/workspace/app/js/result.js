@@ -9,7 +9,7 @@ route('result', async r => {
   selected = ''; detailKeep = null;
   const d = await showTask(r.id);
   if (!r.current()) return;
-  if (!d) { notice('该任务不存在或你已无权查看'); return navigate('#/inbox', { replace: true }) }
+  if (!d) { await navigate('#/inbox', { replace: true }); notice('该任务不存在或你已无权查看'); return }
   let c = null;
   try { c = await resultCommit(d, r.rid) } catch (e) { if (e.status !== 404) throw e }
   if (!r.current()) return;
@@ -41,7 +41,7 @@ function resultURL(taskID, rid) {
 // copyLink puts an address on the clipboard. Where the browser refuses, the
 // address is shown selected next to the button, to copy by hand.
 async function copyLink(url, actions) {
-  try { await navigator.clipboard.writeText(url); notice('已复制结果链接'); return }
+  try { await navigator.clipboard.writeText(url); notice('已复制结果链接', { ok: true }); return }
   catch {}
   let box = actions.querySelector('input.rs-url');
   if (!box) { box = el('input', null, 'rs-url'); box.readOnly = true; box.setAttribute('aria-label', '结果链接'); actions.append(box) }

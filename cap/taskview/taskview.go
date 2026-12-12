@@ -98,9 +98,6 @@ type Summary struct {
 	ParentID  string `json:",omitempty"`
 	NextActor Actor  `json:",omitempty"`
 	ForMe     bool   `json:",omitempty"`
-	// Agents are the caller's own active Agents taking part in the task (a
-	// person only): the work a person may follow and take over for them.
-	Agents []string `json:",omitempty"`
 	// Joined says the caller is one of the task's own participants; taking
 	// part through a project or an owned Agent does not count.
 	Joined    bool `json:",omitempty"`

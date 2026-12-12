@@ -28,7 +28,7 @@ func TestTopicStatusPerPosition(t *testing.T) {
 		{"owner", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active, NextActor: taskview.ActorOwner}}, "等 No 安排"},
 		{"subtasks", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Assignee: "a",
 			Position: flow.Position{Status: flow.PhaseActive, WaitingOnSubtasks: true}}}, "等待子任务"},
-		{"executing", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active, Assignee: "a", NextActor: taskview.ActorAssignee}}, "Na 执行中"},
+		{"executing", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active, Assignee: "a", NextActor: taskview.ActorAssignee}}, "Na 处理中"},
 		{"unassigned", taskview.View{Task: task.Task{Owner: "o"}, Snapshot: taskview.Snapshot{Position: active}}, "等 No 安排"},
 	}
 	for _, c := range cases {
@@ -55,9 +55,9 @@ func rootJSON(t *testing.T, in topicInput) (title, template, body string) {
 }
 
 func TestTopicRootTitleAndMention(t *testing.T) {
-	in := topicInput{TaskID: "t1", Title: "[GCK-3] 性能基线", Status: "bot 执行中", Link: "http://x/t1", Owner: "我", Mention: "ou_1"}
+	in := topicInput{TaskID: "t1", Title: "[GCK-3] 性能基线", Status: "bot 处理中", Link: "http://x/t1", Owner: "我", Mention: "ou_1"}
 	title, tpl, body := rootJSON(t, in)
-	if title != "[bot 执行中] [GCK-3] 性能基线" {
+	if title != "[bot 处理中] [GCK-3] 性能基线" {
 		t.Fatalf("title %q", title)
 	}
 	if tpl != "blue" {
@@ -92,11 +92,12 @@ func replyParas(t *testing.T, c commit.Commit, link string) (string, []map[strin
 
 func TestReplyTextKinds(t *testing.T) {
 	cases := map[string]string{
-		"comment": "bot（进度）：hi", "question": "bot（提问）：hi", "answer": "bot（回答）：hi",
+		"comment": "bot（留言）：hi", "question": "bot（提问）：hi", "answer": "bot（回答）：hi",
 		"result": "bot（提交结果）：hi", "review.approved": "bot（验收通过）：hi",
-		"review.rejected": "bot（验收退回）：hi", "question.closed": "bot（撤回问题）：hi",
-		"task.owner": "bot：移交负责人", "plan.changed": "bot：调整了子任务", "task.created": "bot：创建了任务",
+		"review.rejected": "bot（验收退回）：hi", "question.closed": "bot（关闭问题）：hi",
+		"task.owner": "bot：更换负责人", "plan.changed": "bot：调整了子任务", "task.created": "bot：创建了任务",
 		"task.project": "bot：归入项目", "task.basis": "bot：修改了任务要求", "weird.kind": "bot：weird.kind",
+		"task.renamed": "bot：改名为「hi」",
 	}
 	for kind, want := range cases {
 		mt, p := replyParas(t, commit.Commit{Kind: kind, Body: "hi"}, "http://l")
@@ -111,7 +112,7 @@ func TestReplyTruncatedWithLink(t *testing.T) {
 	if len(p) != 2 || p[1]["tag"] != "a" || p[1]["text"] != "查看全文" || p[1]["href"] != "http://l" {
 		t.Fatalf("%v", p)
 	}
-	if n := len([]rune(p[0]["text"].(string))); n != len([]rune("bot（进度）："))+maxReplyRunes {
+	if n := len([]rune(p[0]["text"].(string))); n != len([]rune("bot（留言）："))+maxReplyRunes {
 		t.Fatalf("len %d", n)
 	}
 	_, p = replyParas(t, commit.Commit{Kind: "comment", Body: strings.Repeat("字", maxReplyRunes)}, "http://l")

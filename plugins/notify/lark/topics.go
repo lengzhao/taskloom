@@ -342,7 +342,7 @@ func (n *Notifier) topic(ctx context.Context, taskID string) error {
 		return err
 	}
 	before := tp.Mirrored
-	if tp, err = n.mirror(ctx, tp); err != nil {
+	if tp, err = n.mirror(ctx, tp, view); err != nil {
 		return err
 	}
 	if status == tp.Status && tp.Mirrored == before {
@@ -397,7 +397,7 @@ func (n *Notifier) openTopic(ctx context.Context, projectID string, isNew bool, 
 	if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
 		return err
 	}
-	if _, err = n.mirror(ctx, tp); err != nil {
+	if _, err = n.mirror(ctx, tp, view); err != nil {
 		return err
 	}
 	if err = n.moveCards(ctx, chat, view); err != nil {
@@ -548,13 +548,18 @@ func (n *Notifier) parentLine(ctx context.Context, child taskview.View, status s
 }
 
 // mirror replies every commit after tp.Mirrored into the topic in order,
-// saving the topic after each. A reply given up on is skipped and announced
+// saving the topic after each; a quiet commit (see quietOf, judged from the
+// owner's current view) only counts as mirrored. A reply given up on is skipped and announced
 // before the next reply that goes through; a commit whose announcement cannot
 // be sent is skipped too, so the count never lands after it. Once one reply
 // of this pass is given up, the rest are tried once each without backoff, so
 // an outage costs one backoff sequence per pass, not one per commit.
-func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.TaskTopic, error) {
+func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskview.View) (notify.TaskTopic, error) {
 	link := n.link(tp.TaskID)
+	quiet, err := n.quietOf(ctx, tp, view)
+	if err != nil {
+		return tp, err
+	}
 	retry := true
 	var fileNames map[string]string // read when the first commit with files comes
 	for {
@@ -565,6 +570,13 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.Task
 		for _, c := range cs {
 			if err = ctx.Err(); err != nil {
 				return tp, err
+			}
+			if quiet(c) {
+				tp.Mirrored = c.Sequence
+				if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
+					return tp, err
+				}
+				continue
 			}
 			sent, cerr := true, error(nil)
 			if tp.Skipped > 0 {
@@ -602,6 +614,43 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic) (notify.Task
 			return tp, nil
 		}
 	}
+}
+
+// quietOf says which commits are not replied into the topic: an Agent's
+// comment, which only the root card's 最新 line shows, and a question or
+// result that its addressee or reviewer gets an action card for in this
+// topic, which says the same and @s them. A card goes to an active Feishu
+// member of the project's group who did not write the commit, for the first
+// open question to them or the result under review now (see waitOf and
+// ownAction); anything else is replied as before.
+func (n *Notifier) quietOf(ctx context.Context, tp notify.TaskTopic, view taskview.View) (func(commit.Commit) bool, error) {
+	chat, err := n.d.Store.ProjectChat(ctx, n.c.Tenant, tp.ProjectID)
+	if err != nil && !errors.Is(err, fault.ErrNotFound) {
+		return nil, err
+	}
+	if err = n.loadNames(ctx); err != nil {
+		return nil, err
+	}
+	carded := func(subject, author string) bool {
+		return subject != author && n.isLark(subject) && n.active[subject] && inGroup(chat, subject)
+	}
+	return func(c commit.Commit) bool {
+		switch c.Kind {
+		case "comment":
+			return n.agents[c.Author]
+		case "question":
+			for _, q := range view.Questions {
+				if q.CommitID == c.ID {
+					first := questionFor(view, q.Addressee)
+					return first != nil && first.ID == q.ID && carded(q.Addressee, q.Asker)
+				}
+			}
+		case "result":
+			return view.NextActor == taskview.ActorReviewer && view.Review != nil && resultOf(view) == c.ID &&
+				carded(view.Review.Reviewer, c.Author)
+		}
+		return false
+	}, nil
 }
 
 // fileNames maps the task's file IDs to their names. The empty viewer sees
@@ -751,9 +800,10 @@ func (n *Notifier) loadNames(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	n.names, n.active = map[string]string{}, map[string]bool{}
+	n.names, n.active, n.agents = map[string]string{}, map[string]bool{}, map[string]bool{}
 	for _, m := range members {
 		n.active[m.Subject] = true
+		n.agents[m.Subject] = m.Kind == "agent"
 		if m.Name != "" {
 			n.names[m.Subject] = m.Name
 		}

@@ -4,9 +4,9 @@
 
 ## 通用约定
 
-- **认证**：浏览器用用户名和密码登录，或用部署配置的外部登录来源登录（见[外部登录](architecture.md#外部登录)）；两种登录都签发会话凭据，时长由 `security.config.sessionLifetime` 决定（默认 `720h` 即 30 天，范围 1m–8640h，信任用户设备、避免频繁登录），直接放在 HttpOnly、SameSite=Strict Cookie 中，Cookie 有效期与凭据过期时间一致；有效与否只由凭据存储判断，登出、改密或管理员撤销立即失效，进程重启或多实例不影响会话；非浏览器用 `Authorization: Bearer <凭据>`，这类凭据不能换成浏览器会话。
+- **认证**：浏览器用用户名和密码登录，或用部署配置的外部登录来源登录（见[外部登录](architecture.md#外部登录)）；两种登录都签发会话凭证，时长由 `security.config.sessionLifetime` 决定（默认 `720h` 即 30 天，范围 1m–8640h，信任用户设备、避免频繁登录），直接放在 HttpOnly、SameSite=Strict Cookie 中，Cookie 有效期与凭证过期时间一致；有效与否只由凭证存储判断，登出、改密或管理员撤销立即失效，进程重启或多实例不影响会话；非浏览器用 `Authorization: Bearer <凭证>`，这类凭证不能换成浏览器会话。
 - **浏览器写入**：HTTP 传输层对所有路由统一要求：带 Origin 时必须等于 `http.config.origin`；无 Authorization 的非 GET 请求必须带 `X-Taskloom-Request: 1`。origin 只有回环主机（localhost、127.0.0.1、::1）可用 http，其余须 https；会话 Cookie 除回环主机外都是 Secure。多租户库须设置 `workspace-api.config.loginTenant`。
-- **写入**：都需 `Idempotency-Key`（缺少时 400 `idempotency_key_required`）；同键同载荷返回原结果，不同载荷 409 `idempotency_key_reused`。回执只存命令固定的引用与一次性返回值（如新建 ID、凭据编号），不存可推导的事实，见[命令生命周期](architecture.md#命令生命周期)。租户和作者来自认证主体，请求体不能指定。
+- **写入**：都需 `Idempotency-Key`（缺少时 400 `idempotency_key_required`）；同键同载荷返回原结果，不同载荷 409 `idempotency_key_reused`。回执只存命令固定的引用与一次性返回值（如新建 ID、凭证编号），不存可推导的事实，见[命令生命周期](architecture.md#命令生命周期)。租户和作者来自认证主体，请求体不能指定。
 - **载荷**：JSON 使用导出字段名，路径绑定 ID，未知字段拒绝。正文上限 64KiB，业务文本上限 20000 字节。文件上传例外，见[文件](#文件)。响应不含租户（由认证决定）与任务创建序号。
 - **错误**：响应体一律为 `{Code, Message, Field?}`：`Code` 是稳定的 snake_case 原因，程序据此分支；`Message` 是给人看的中文说明（每个 code 的文字只在 `cap/fault` 维护一份，HTTP 错误、MCP 错误和快照 `Blocked` 共用）；`Field` 指出出错的请求字段（如 `Title`、`ExecutionID`、`Idempotency-Key`）。状态码：400 输入无效，401 认证，403 授权（不可读的任务与不存在的任务同样返回 403，不泄露是否存在），404 不存在（不按任务鉴权的资源，如 skill 与文件），409 当前事实不允许（如 `basis_changed`、`round_changed`、`execution_fenced`、`result_changed`、`required_children_pending`），413 超过上限，429 登录过多，500 技术失败。冲突码与快照 `Blocked` 原因码同一套，码与说明文字都只在 `cap/fault` 维护。
 
@@ -17,12 +17,12 @@
 | 身份/关系 | 能力 |
 | --- | --- |
 | 有效人类成员 | 创建任务（默认自己为负责人，也可指定其他有效用户）；读空间与项目目录，创建项目；列出可读任务 |
-| 有效人类管理员 | 管理本租户成员、身份、凭据、空间资料与标签表；读取和管理本租户任务；查询审计 |
-| 任务负责人（有效人类） | 读写约定、追加 commit、管理参与者、分配、取消、重开、验收、调整子任务、增删标签、移交负责人 |
+| 有效人类管理员 | 管理本租户成员、身份、凭证、空间资料与标签表；读取和管理本租户任务；查询审计 |
+| 任务负责人（有效人类） | 读写约定、追加 commit、管理参与者、分配、取消、重开、验收、调整子任务、增删标签、更换负责人 |
 | 当前处理人（人或 Agent，仍参与） | 提交结果（Agent 须先认领）并改派给他人；不取得负责人或验收资格 |
 | 当前分配的派送人（仍参与） | 改派：做出当前这次分配的人或 Agent 可以再改给别人 |
 | 任务参与者 | 读取、评论（只能更正自己的评论）、提问（可问任一有效成员，被问者随之成为参与者） |
-| 项目负责人与项目成员（人或 Agent） | 对项目内每个任务等同参与者；项目负责人还可改派处理人；不能管理、移交负责人或验收 |
+| 项目负责人与项目成员（人或 Agent） | 对项目内每个任务等同参与者；项目负责人还可改派处理人；不能管理、更换负责人或验收 |
 | Agent 的所属人（有效人类） | 对其有效 Agent 能读的任务（Agent 是参与者，或是任务所属项目的成员）等同参与者：读取、留言、提问、上传，用于跟进和指导 Agent；该 Agent 是当前处理人且仍参与时还可改派，包括交给自己接手；不取得负责人、管理或验收资格，不能以 Agent 身份认领或提交；Agent 停用即失效。把任务交给某个 Agent，也就让它的所属人能跟进和接手。另可管理自己名下的 Agent，见[我的 Agent](#我的-agent) |
 | Agent | 不继承所属人任何权限（反过来所属人可代其跟进，见上一行）；须显式参与任务（被分配或被提问）；只能认领分配给自己的任务；可新建顶层任务（负责人默认为所属人），持有当前执行时可在该任务下新建子任务；新建时按部署配置同时分配处理人（默认任一有效成员）、选择标签；可读成员目录与标签表 |
 | Skill（启用时） | 有效成员读取可见目录并新建 skill；拥有者与协作者发布新版本；拥有者管理可见性、协作者与归档；人类管理员管理本租户全部 skill、审核（含自己发布的版本）与重建索引，见 [Skill](skills.md#权限) |
@@ -35,23 +35,23 @@
 
 管理接口统一在 `/admin` 下；`/people` 是任何有效成员可读的成员目录，`participants` 是单个任务的参与者，三者不混用。
 
-身份由 Subject（ID）唯一标识；昵称（Name）可选、可重名、可修改，只用于显示：去首尾空白后最多 64 个字符，不含控制字符，空串表示未设置（显示 ID）。权限、指派、提问、审计与历史只用 Subject；改昵称同事务写 `access.changed`，客户端据此重读成员目录。
+身份由 Subject（ID）唯一标识；昵称（Name）可选、可重名、可修改，只用于显示：去首尾空白后最多 64 个字符，不含控制字符，空串表示未设置（显示 ID）。权限、指派、提问、审计与历史只用 Subject；改名同事务写 `access.changed`，客户端据此重读成员目录。
 
 | 路径 | 说明 |
 | --- | --- |
-| POST /session、DELETE /session | Username/Password 登录（带 Bearer 返回 400）；登出吊销本会话的凭据，不影响其他会话 |
+| POST /session、DELETE /session | Username/Password 登录（带 Bearer 返回 400）；登出吊销本会话的凭证，不影响其他会话 |
 | GET /session/providers | 无需登录：已配置的外部登录来源 `[{ID, Label}]`；未启用外部登录时该路由不存在（404） |
 | GET /session/oauth/{id} | 浏览器跳转到该来源授权（未知来源 404） |
 | GET /session/oauth/{id}/callback | 来源回跳：成功时设置会话 Cookie 并返回跳转到 `app` 的页面；任何失败都 302 到 `app?login=failed`，不区分原因 |
 | POST /account/password | 本人修改密码（CurrentPassword、Password；首次设置不需要旧密码） |
-| POST /account/profile | 本人修改昵称（Name；留空清除） |
+| POST /account/profile | 本人改名（Name；留空清除） |
 | GET /me | Tenant、Subject、Name、Kind、CanAdmin |
-| GET /admin/members | 管理员：本租户用户与 Agent（含停用），无凭据信息 |
+| GET /admin/members | 管理员：本租户用户与 Agent（含停用），无凭证信息 |
 | POST /admin/members | 管理员：设置成员角色与启停（Subject、Role admin/member、Active）；租户取自认证；Agent 不能成为管理员，管理员不能撤销自己 |
 | POST /admin/identities | 管理员：创建用户（需 Password；ID 不能含 `:`，该前缀留给[外部登录](architecture.md#外部登录)）或 Agent（需 OwnerID，为同租户有效用户）；可选 Name 为昵称 |
 | POST /admin/identities/rename | 管理员修改同租户身份的昵称（Subject、Name；Name 留空清除） |
-| POST /admin/users/password | 管理员重置同租户用户密码（Subject、Password；外部登录的身份没有密码，400）；两类改密都撤销目标的全部登录会话，已签发凭据保持有效（见[身份、凭据与审计](architecture.md#身份凭据与审计)） |
-| POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭据（Subject、ExpiresAt，最长 360 天），替换该成员原有的签发凭据（规则见[身份、凭据与审计](architecture.md#身份凭据与审计)）；明文只在首次响应中返回，重放只返回编号 |
+| POST /admin/users/password | 管理员重置同租户用户密码（Subject、Password；外部登录的身份没有密码，400）；两类改密都撤销目标的全部登录会话，已签发凭证保持有效（见[身份、凭证与审计](architecture.md#身份凭证与审计)） |
+| POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭证（Subject、ExpiresAt，最长 360 天），替换该成员原有的签发凭证（规则见[身份、凭证与审计](architecture.md#身份凭证与审计)）；明文只在首次响应中返回，重放只返回编号 |
 | POST /admin/credentials/revoke | 管理员：按 CredentialID 撤销 |
 | POST /account/credential | 人类本人签发自己的个人凭证（ExpiresAt，规则同 `POST /admin/credentials`），替换原有的，登录会话不受影响；返回 `{ID, Secret, ExpiresAt}`，重放 `Secret` 为空。只对人类开放，主体固定为调用者，Agent 调用 403 |
 | POST /account/credential/revoke | 人类本人作废自己的个人凭证（请求体为 `{}`，空体按格式错误拒绝）；返回 `{ok:true}`，登录会话不受影响 |
@@ -65,14 +65,14 @@
 | --- | --- |
 | GET /agents | 调用者名下全部 Agent（含已停用）`[{Subject, Name, Kind, OwnerID, Role, Active}]`；只对人类开放 |
 | POST /agents | 新建（Name）；返回 `{Subject}`，Subject 由服务端生成（`agent-` 加 12 位小写十六进制），客户端不传 ID 与所属人；所属人固定为调用者。有效 Agent 已满 10 个返回 409 `agent_limit`，停用的不计；同一键重放不重复建、不重复计数 |
-| POST /agents/{id}/credentials | 签发凭据（ExpiresAt，规则与 [`POST /admin/credentials`](#会话身份与管理)相同，最长 360 天）；返回 `{ID, Secret, ExpiresAt}`，明文只在首次响应出现，重放 `Secret` 为空。签发替换该 Agent 原有的凭据，旧执行端下次请求即被拒绝 |
-| POST /agents/{id}/credentials/revoke | 作废该 Agent 的凭据（请求体为 `{}`，空体按格式错误拒绝） |
+| POST /agents/{id}/credentials | 签发凭证（ExpiresAt，规则与 [`POST /admin/credentials`](#会话身份与管理)相同，最长 360 天）；返回 `{ID, Secret, ExpiresAt}`，明文只在首次响应出现，重放 `Secret` 为空。签发替换该 Agent 原有的凭证，旧执行端下次请求即被拒绝 |
+| POST /agents/{id}/credentials/revoke | 作废该 Agent 的凭证（请求体为 `{}`，空体按格式错误拒绝） |
 | POST /agents/{id}/active | 停用或启用（Active）；重新启用时同样受 10 个有效 Agent 的上限，超限 409 `agent_limit` |
-| POST /agents/{id}/rename | 改昵称（Name，规则同[昵称](#会话身份与管理)） |
+| POST /agents/{id}/rename | 改名（Name，规则同[昵称](#会话身份与管理)） |
 
 所属人不能改 Agent 的所属人，也不能把它设为管理员。停用或作废后，执行端在下一次请求时被拒绝，进行中的工作不会被主动停止。
 
-所属人被停用后，其 Agent 不受影响：Agent 的认证只看自己的凭据，授权只看 Agent 自己的成员状态，没有随所属人停用的级联。它仍可认证、处理已参与的任务；但新建顶层任务时默认负责人（所属人）已无效，须指定 Owner，否则 400 `owner_ambiguous`；无人能再以所属人身份跟进、停用或作废它，只有管理员可以。
+所属人被停用后，其 Agent 不受影响：Agent 的认证只看自己的凭证，授权只看 Agent 自己的成员状态，没有随所属人停用的级联。它仍可认证、处理已参与的任务；但新建顶层任务时默认负责人（所属人）已无效，须指定 Owner，否则 400 `owner_ambiguous`；无人能再以所属人身份跟进、停用或作废它，只有管理员可以。
 
 ## 空间、项目与任务
 
@@ -85,14 +85,15 @@
 | GET/POST /tags/recommended | 推荐标签：GET 返回配置中推荐、而空间里按名称（忽略大小写，含已归档）还没有的标签 `[{Name, Description}]`，任一有效成员可读；POST 由人类管理员把它们一次导入为普通标签（无请求体），响应为当前标签表；超过空间上限 409，回执只存新建的标签 ID。规则见[层级与标签](core-contracts.md#层级与标签) |
 | GET /tags、POST /tags、PATCH /tags/{id} | 标签表：任一有效成员（含 Agent）可读，按名称排序，含已归档的；人类管理员新建（Name 1–40 字、可选 Description）或编辑/归档（另带 Archived、ExpectedVersion，整项替换）；名称在空间内唯一（忽略大小写），重名 409，最多 200 个；写入响应为该标签当前状态。列表总含内置的目标标签（ID `goal`，`BuiltIn: true`），编辑它返回 409 `tag_builtin`。规则见[层级与标签](core-contracts.md#层级与标签) |
 | GET /people | 有效成员目录（Subject、Name、Kind、OwnerID），任一有效成员（含 Agent）可读；`?q=` 按 Subject 或昵称片段搜索、`kind=human\|agent`、按 Subject 分页（`after`，`limit` 默认 50、最多 200），返回 `{Items, Next}`；供选项目负责人、处理人、参与者和被提问人，不按任务过滤 |
-| GET /tasks | 任务列表，每行是推导出的 `{Task, Position, Assignee, ParentID, NextActor, ForMe, Agents, Joined, UpdatedAt}`（UpdatedAt 为时间线最后一条 commit 的时间；Joined 表示调用者是该任务的直接参与者，经项目或名下 Agent 取得的等同资格不算，假时省略；Agents 只对人有值，是调用者名下正参与该任务的有效 Agent，空时省略），不保存，读取时推导；`?mine=true` 只列调用者的工作：先是 NextActor 指向自己的任务（`ForMe`），再是自己负责或处理、正在等待必需子任务的任务（`Position.WaitingOnSubtasks`）；可重复 `?id=`（最多 100 个，空值 400）只返回这些任务中可读的部分，不存在与不可读一样不出现；`?limit=N`（1–200）分页：响应体仍是数组，还有下一页时响应头 `X-Next-Cursor` 给出游标，用 `?cursor=` 续读，页按任务 ID 排序（`mine` 时页内先 ForMe 后阻塞），`limit` 不与 `id` 同用；不带 `limit` 返回全表（兼容旧客户端）；`?q=` 按空白拆词（最多 8 个，超出 400），每个词都须出现在标题或期望结果（Goal）中（不区分大小写的子串），可与 `mine`、`id`、`limit` 组合，不按状态过滤 |
-| POST /tasks | 创建（Title 必填，Goal、Criteria 可选、可后补；可选 ProjectID：按它归入项目，须有归入资格且项目未归档；带 ParentID 而 ProjectID 留空或与父任务相同时，子任务归属父任务的项目，不需要归入资格（父任务项目已归档也照样归属）；项目创建后不再改变；人和 Agent 都可调用，顶层任务与子任务只差是否带 ParentID；可选 ParentID 与 Required 直接建为子任务，同一事务内创建并放置，需父任务调整子任务的资格，Agent 则需持有父任务当前可写执行，任一步失败都不留下任务；只传 Required 不传 ParentID 返回 400；可选 Owner 为空间内有效人类成员，空时人为本人，Agent 建子任务为父任务负责人、建顶层任务为其所属人（所属人已停用时 400 `owner_ambiguous`），Owner 不是有效人类成员返回 400；创建者不是负责人时成为参与者；可选 Acceptance（`manual`/`none`，其他值 400，空时的默认见[核心契约](core-contracts.md#标识与版本)）；可选 Tags（标签 ID，最多 10 个，须是未归档的标签，否则 400）；可选 Assignee 同事务分配，人的资格同分配命令，Agent 可填的范围由部署配置决定，超出返回 403，缺少期望结果时 409，见[任务拆分](core-contracts.md#任务拆分)） |
+| GET /tasks | 任务列表，每行是推导出的 `{Task, Position, Assignee, ParentID, NextActor, ForMe, Joined, UpdatedAt}`（UpdatedAt 为时间线最后一条 commit 的时间；Joined 表示调用者是该任务的直接参与者，经项目或名下 Agent 取得的等同资格不算，假时省略），不保存，读取时推导；`?mine=true` 只列调用者的工作：先是 NextActor 指向自己的任务（`ForMe`），再是自己负责或处理、正在等待必需子任务的任务（`Position.WaitingOnSubtasks`）；可重复 `?id=`（最多 100 个，空值 400）只返回这些任务中可读的部分，不存在与不可读一样不出现；`?limit=N`（1–200）分页：响应体仍是数组，还有下一页时响应头 `X-Next-Cursor` 给出游标，用 `?cursor=` 续读，页按任务 ID 排序（`mine` 时页内先 ForMe 后阻塞），`limit` 不与 `id` 同用；不带 `limit` 返回全表（兼容旧客户端）；`?q=` 按空白拆词（最多 8 个，超出 400），每个词都须出现在标题或期望结果（Goal）中（不区分大小写的子串），可与 `mine`、`id`、`limit` 组合，不按状态过滤 |
+| POST /tasks | 创建（Title、Goal 必填，全空白视为缺失、返回 400 `field_required`，见[标识与版本](core-contracts.md#标识与版本)；Criteria 可选；可选 ProjectID：按它归入项目，须有归入资格且项目未归档；带 ParentID 而 ProjectID 留空或与父任务相同时，子任务归属父任务的项目，不需要归入资格（父任务项目已归档也照样归属）；项目创建后不再改变；人和 Agent 都可调用，顶层任务与子任务只差是否带 ParentID；可选 ParentID 与 Required 直接建为子任务，同一事务内创建并放置，需父任务调整子任务的资格，Agent 则需持有父任务当前可写执行，任一步失败都不留下任务；只传 Required 不传 ParentID 返回 400；可选 Owner 为空间内有效人类成员，空时人为本人，Agent 建子任务为父任务负责人、建顶层任务为其所属人（所属人已停用时 400 `owner_ambiguous`），Owner 不是有效人类成员返回 400；创建者不是负责人时成为参与者；可选 Acceptance（`manual`/`none`，其他值 400，空时的默认见[核心契约](core-contracts.md#标识与版本)）；可选 Tags（标签 ID，最多 10 个，须是未归档的标签，否则 400）；可选 Assignee 同事务分配，人的资格同分配命令，Agent 可填的范围由部署配置决定，超出返回 403，见[任务拆分](core-contracts.md#任务拆分)） |
 | GET /tasks/{id} | 任务视图：任务、调用者的流程快照（见[执行、交付与验收](#执行交付与验收)）、`CanEdit`/`CanComment` 与一页时间线：默认是最新的 100 条（页内按时间正序），`Earlier: true` 表示前面还有，用 `?before=<页内最早一条的 Sequence>` 往前翻；`?after=<已读 Sequence>` 返回其后最早的 100 条（`after=0` 从头开始），`More: true` 时继续用本页最后的 Sequence 作为 after；两参数互斥，均须非负整数。增量读取仍返回完整当前快照并重新鉴权 |
-| PATCH /tasks/{id} | 修改任务要求（Title、Goal、Criteria、BasisVersion） |
+| PATCH /tasks/{id} | 修改任务要求（Goal 必填、Criteria、BasisVersion），依据版本递增 |
+| POST /tasks/{id}/rename | 改名（Title、SeenTitle）：资格同修改任务要求；当前标题不等于 SeenTitle 时 409 `version_changed`；不改依据版本，规则见[标识与版本](core-contracts.md#标识与版本) |
 | POST /tasks/{id}/commits | 评论或更正（Body、可选 RefID，只能引用自己的评论；可选 Files、Links，见[文件](#文件)，三者至少一项）；已失效执行的 Agent 实例返回 409，见[写入隔离](core-contracts.md#执行与写入隔离) |
-| POST /tasks/{id}/participants | 负责人或管理员加入/移出参与者（Subject、Present）；加入时记录加入人（认证主体），只用于判断是否[通知被加入的人](configuration.md#飞书通知)，其他加入方式（被分配、被提问、创建、移交后留任）不记；对方已是参与者时不改变原记录 |
+| POST /tasks/{id}/participants | 负责人或管理员加入/移出参与者（Subject、Present）；加入时记录加入人（认证主体），只用于判断是否[通知被加入的人](configuration.md#飞书通知)，其他加入方式（被分配、被提问、创建、更换负责人后留任）不记；对方已是参与者时不改变原记录 |
 | POST /tasks/{id}/tags | 任务负责人或管理员增删标签：Add、Remove（标签 ID 列表）；按差量合并，不固定版本，不改变依据；Add 中未知或已归档的标签 400，结果超过 10 个 400；Remove 中不在任务上的忽略；没有实际变化时不写事件；发 `task.changed` |
-| POST /tasks/{id}/owner | 当前负责人或管理员移交负责人：Owner（有效人类成员）、SeenOwner（所见当前负责人，不符即 409）、可选 Reason；任何状态都可移交；写 `task.owner` commit（正文为 `{From, To, Reason}`），原负责人保留为参与者，处理人与执行不变；发 `task.changed`（没有人失去读取）；做出移交的原负责人仍可读任务且所见移交已生效时，可用同一幂等键重试，新请求因所见负责人不符返回 409 `owner_changed` |
+| POST /tasks/{id}/owner | 当前负责人或管理员更换负责人：Owner（有效人类成员）、SeenOwner（所见当前负责人，不符即 409）、可选 Reason；任何状态都可更换；写 `task.owner` commit（正文为 `{From, To, Reason}`），原负责人保留为参与者，处理人与执行不变；发 `task.changed`（没有人失去读取）；做出更换的原负责人仍可读任务且所见更换已生效时，可用同一幂等键重试，新请求因所见负责人不符返回 409 `owner_changed` |
 | POST /tasks/{id}/parent | 放置子任务 {id}：ParentID（必填，不支持解除；子任务须比父任务新，否则冲突）、Required、SeenParentID、SeenRequired（所见当前关系，命令只固定它；父任务的其他变化不冲突）。挂接、切换必需、重挂需要父任务和子任务的负责人或管理员资格，只切换必需只需父任务资格；规则见[任务拆分](core-contracts.md#任务拆分)。新建子任务用带 ParentID 的 POST /tasks |
 
 本节与下一节的每个任务写入（含幂等重放）成功后，响应都是调用者此刻的任务视图，与 `GET /tasks/{id}` 相同；命令回执只存它固定的引用，所以重放看到的是当前事实，不是写入当时的旧状态。写入后调用者已不能读该任务时返回 204。
@@ -104,7 +105,7 @@
 | 路径（/tasks/{id} 下） | 说明 |
 | --- | --- |
 | POST /assign | Subject；分配给人即开始人工执行 |
-| POST /start | BasisVersion；Agent 认领，或人在要求变更后重新开始 |
+| POST /start | BasisVersion；Agent 认领，或人的执行因其他原因失效后重新开始；修改要求或调整必需子任务时人工处理人已同事务重新开始，无需调用 |
 | GET /results/{result_id} | 按稳定结果 commit ID 读取正文分页；可用 `cursor` 续读，见下文 |
 | POST /results | ExecutionID、Body、可选 Files、Links（三者至少一项，见[文件](#文件)） |
 | POST /review | CommitID（当前结果 commit）、Outcome（approved/rejected）、Reason（退回必填） |
@@ -112,7 +113,7 @@
 | POST /restart | RoundID；重开已取消的任务为新一轮；活跃与已完成任务返回冲突（活跃任务用验收退回、转交或修改约定） |
 | POST /questions | RoundID、Body、可选 Addressee（空为负责人；可为任一有效成员，不在任务中时同事务加为参与者，使其可读任务并回答）；已失效执行的 Agent 实例返回 409，同评论 |
 | POST /questions/{qid}/answer | Body；仅被提问人回答当前轮问题 |
-| POST /questions/{qid}/close | Reason（必填）；提问人撤回或负责人关闭当前轮未答问题，写 `question.closed` commit 并视同已结，不再阻止完成；被提问人用回答，不能关闭 |
+| POST /questions/{qid}/close | Reason（必填）；提问人或负责人关闭当前轮未答问题，写 `question.closed` commit 并视同已结，不再阻止完成；被提问人用回答，不能关闭 |
 
 以上写命令的响应同样是任务视图（见上）；命令本身只回执 `Ref`（TaskID、命令后的 RoundID、新开的 ExecutionID、实际提交的 ResultID）。
 
@@ -156,7 +157,7 @@
 | PUT /capabilities/{id}/collaborators | `{Subjects}` 整体替换（最多 50） |
 | POST /capabilities/{id}/archive、/restore | 归档与恢复，不删除历史 |
 | GET /releases/{ref} | 确切版本与 trust；旧版本可读 |
-| GET /releases/{ref}/artifact | 原样 zip，附 `X-Content-SHA256`；带 `t`、`s`、`e`、`sig` 时按[签名下载](skills.md#签名下载)校验，不需要凭据 |
+| GET /releases/{ref}/artifact | 原样 zip，附 `X-Content-SHA256`；带 `t`、`s`、`e`、`sig` 时按[签名下载](skills.md#签名下载)校验，不需要凭证 |
 | POST /capability-decisions | `{ReleaseRef, Host:{Contract, Affordances, Apps}}` → `{State, Reason, Trust, Missing, Action}`；只读 |
 | POST /admin/releases/{ref}/reviews | `{Verdict: approved\|rejected, Reason}`，人类管理员，可审任何版本（含自己发布的）；重放返回该键写入的那条审核 |
 | POST /admin/reindex | 人类管理员，补齐当前版本缺失的检索向量，返回 `{Indexed}` |
@@ -175,17 +176,18 @@
 
 | 地址 | 页面 |
 |---|---|
-| `#/inbox`（默认） | 收件箱：按待验收、待我处理、等待子任务分组，右侧预览选中的任务并可直接操作；宽度低于 1100px 不显示预览，点击进入详情 |
-| `#/owned`、`#/assigned`、`#/joined` | 我负责的、我处理的、我参与的（列表行 `Joined` 为真且自己既非负责人也非处理人的任务） |
-| `#/agents` | 我的 Agent：名下有有效 Agent 时出现；每个有效 Agent 下按列表行的 `Agents` 列出它参与的任务，分为等我处理、在处理、参与过（默认最近 10 条）；任务页里所属人可留言，Agent 正在处理时可"我来接手"（改派给自己） |
-| `#/agent-setup` | 凭证与 Agent（导航「管理」分组）：有效人类成员始终可见；「我的凭证」可签发新凭证（替换旧的）或作废自己的凭证；新建 Agent，列出名下全部 Agent（含已停用），可签发新凭证、作废凭证、停用/启用、改名（路由见[我的 Agent](#我的-agent)）；明文只在本次访问内显示 |
+| `#/inbox`（默认） | 收件箱：只列 `ForMe` 的行（与侧栏计数一致），按待验收、等你处理分组，右侧预览选中的任务并可直接操作；宽度低于 1100px 不显示预览，点击进入详情 |
+| `#/joined` | 我参与的（列表行 `Joined` 为真且自己既非负责人也非处理人的任务） |
+| `#/agent-setup` | 凭证与 Agent（导航「管理」分组）：有效人类成员始终可见；「我的凭证」可签发新凭证（替换旧的）或作废自己的凭证；新建 Agent，列出名下全部 Agent（含已停用），可查看任务（`#/tasks?assignee=<该 Agent>`）、签发新凭证、作废凭证、停用/启用、改名（路由见[我的 Agent](#我的-agent)）；明文只在本次访问内显示 |
 | `#/goals`、`#/projects`、`#/projects/{id}` | 目标、项目列表、项目任务 |
-| `#/tasks?q=&project=&status=&tag=&owner=&assignee=&level=&layout=` | 全部任务；筛选和列表/看板视图写在地址里，刷新或分享链接得到同一视图 |
+| `#/tasks?q=&project=&status=&tag=&owner=&assignee=&level=&layout=` | 全部任务；筛选和列表/看板视图写在地址里，刷新或分享链接得到同一视图。`owner`/`assignee` 取成员 Subject 或 `me`，`assignee` 另可取 `none`（未分配）和 `agents`（处理人是调用者名下任一有效 Agent，按 `GET /agents` 在页面上判断）。导航的我负责的（`?owner=me`）、我处理的（`?assignee=me`）、我的 Agent（`?assignee=agents`，名下有有效 Agent 时出现）就是这些筛选的链接；地址带有某链接的全部查询值时高亮该项，否则高亮全部任务 |
 | `#/task/{id}` | 任务详情；ID 不存在或无权查看时提示并回到收件箱 |
 | `#/task/{id}/result`、`#/task/{id}/result/{result_id}` | 结果页：只显示任务的当前结果，或某个结果 commit（被替换后仍可打开，并标为历史结果、链接到当前结果）；正文按 Markdown 渲染，附带文件与链接。「复制链接」复制固定到该结果 commit 的地址；每次打开都重新登录鉴权，链接本身不授予访问。任务详情的当前结果和时间线里的每条结果都有「单独打开」入口 |
-| `#/skills`、`#/settings`、`#/members` | Skill（装配了 skill 模块组时）、空间设置、成员与 Agent（仅管理员，其他人回到收件箱且不发 `/admin/*` 请求） |
+| `#/skills` | Skill（装配了 skill 模块组时） |
+| `#/settings` | 空间设置（仅管理员，其他人回到收件箱）：空间资料与标签表 |
+| `#/members` | 成员与 Agent，在成员行内签发凭证（仅管理员，其他人回到收件箱且不发 `/admin/*` 请求） |
 
-⌘K / Ctrl+K 打开命令面板，按标题/期望结果关键词（服务端 `q`）和已加载项目名搜索；固定入口「在全部任务中查看」「新建任务」；空输入列出本页最近打开的任务。宽度低于 1100px 详情页改为单列；低于 760px 导航收进顶栏菜单按钮，看板单列，任务表只留"任务"和"状态"两列。留言与提交结果可在"附件与链接"中选择文件（列出已选文件、可逐个移除；按 `GET /files/limits` 在发送前检查数量、单个大小、空文件和链接格式，再逐个上传后引用，失败提示文件名）和填写链接。它只依据快照的 `Can*`/`Blocked`/`NextActor` 决定可用操作，状态名只用于显示；界面不出现依据版本、轮次、执行实例等内部机制名，统一说"任务要求""重新开始"；错误直接显示响应的 `Message` 与 `Field`；取消、重开需二次确认；网络结果不明确时沿用同一幂等键。写入后直接用响应里的任务视图渲染，只按 ID 重读该任务的列表行和文件列表；打开任务只读该任务；成员目录每次登录读一次。结果正文按 Markdown 子集渲染（标题、段落、列表、引用、代码、分隔线、表格、强调与链接）：只生成 DOM 节点、不解析 HTML，只有 http(s) 与 mailto 地址成为链接（新标签页打开、不带 referrer），图片只显示为链接、不加载。已有待验收结果时，重新提交收在"替换已提交的结果"里；结果被退回后，有改派资格的人仍可"转交处理"。任务列表按每页 200 条分页读取，筛选（项目、层级、标签、负责人、处理人、状态、搜索）在已读取的列表上进行；层级按 `ParentID` 推导：顶层任务、子任务。目标是带内置标签的任务（见[层级与标签](core-contracts.md#层级与标签)）：负责人和管理员在任务详情里"设为目标/取消目标"，列表行以"目标"标记显示，旧地址的 `level=goal` 改写为 `tag=goal`。"目标"页列出调用者负责的目标并可"新建目标"（同一个新建对话框，提交时带上内置标签；普通的新建任务没有目标选项），还没有子任务的目标显示"尚未拆分"并可直接添加子任务；有子任务的按整棵可读子树汇总：必需子任务完成数、免验收自动完成数，以及等待调用者处理（验收、回答、安排）的子任务。任务卡片和详情显示标签，负责人和管理员可在详情里增删；新建任务和子任务时可选标签（内置的目标标签不在其中）；管理员在"空间设置"里维护标签表（内置标签只读），配置了推荐标签且空间还缺时可预览并一键"导入推荐标签"；标签表为空时，标签筛选和新建表单提示管理员去导入，其他人联系管理员。装配了 skill 模块组时出现"Skill"页：浏览可见 skill、按审核状态筛选（`trust`）、下载 zip；"上传 Skill"选择 zip 后先调预检并列出必须修复项与提示，可发布时再发布，默认勾选发布后设为空间内可见（`PATCH` 失败只提示，不影响已发布的版本）；人类管理员可对当前版本通过或拒绝（含自己发布的）。时间线默认显示最新一页，"加载更早记录"向前翻。管理员在"成员与 Agent"中管理成员、签发和撤销凭据、查看审计记录；首次初始化与离线恢复只在 CLI 中执行。
+页面顶部的提示条换页即清空；成功提示 4 秒后自动消失，错误一直保留到下一条提示或换页。新建任务对话框只露出标题、期望结果（必填）和处理人，所属项目、验收标准、必需（子任务）、验收方式、标签收在「更多」里。变化补拉在有人输入、对话框打开或页面表单有未保存改动时不重绘页面。⌘K / Ctrl+K 打开命令面板，按标题/期望结果关键词（服务端 `q`）和已加载项目名搜索；固定入口「在全部任务中查看」「新建任务」；空输入列出本页最近打开的任务。宽度低于 1100px 详情页改为单列；低于 760px 导航收进顶栏菜单按钮，看板单列，任务表只留"任务"和"状态"两列。留言与提交结果可在"附件与链接"中选择文件（列出已选文件、可逐个移除；按 `GET /files/limits` 在发送前检查数量、单个大小、空文件和链接格式，再逐个上传后引用，失败提示文件名）和填写链接。它只依据快照的 `Can*`/`Blocked`/`NextActor` 决定可用操作，状态名只用于显示；界面不出现依据版本、轮次、执行实例等内部机制名，统一说"任务要求""重新开始"；错误直接显示响应的 `Message` 与 `Field`；取消、重开需二次确认；网络结果不明确时沿用同一幂等键。写入后直接用响应里的任务视图渲染，只按 ID 重读该任务的列表行和文件列表；打开任务只读该任务；成员目录每次登录读一次。结果正文按 Markdown 子集渲染（标题、段落、列表、引用、代码、分隔线、表格、强调与链接）：只生成 DOM 节点、不解析 HTML，只有 http(s) 与 mailto 地址成为链接（新标签页打开、不带 referrer），图片只显示为链接、不加载。已有待验收结果时，重新提交收在"替换已提交的结果"里；结果被退回后，有改派资格的人仍可"更换处理人"。任务列表按每页 200 条分页读取，筛选（项目、层级、标签、负责人、处理人、状态、搜索）在已读取的列表上进行；层级按 `ParentID` 推导：顶层任务、子任务。目标是带内置标签的任务（见[层级与标签](core-contracts.md#层级与标签)）：负责人和管理员在任务详情里"设为目标/取消目标"，列表行以"目标"标记显示，旧地址的 `level=goal` 改写为 `tag=goal`。"目标"页列出调用者负责的目标并可"新建目标"（同一个新建对话框，提交时带上内置标签；普通的新建任务没有目标选项），还没有子任务的目标显示"尚未拆分"并可直接添加子任务；有子任务的按整棵可读子树汇总：必需子任务完成数、免验收自动完成数，以及等待调用者处理（验收、回答、安排）的子任务。任务卡片和详情显示标签，负责人和管理员可在详情里增删；新建任务和子任务时可选标签（内置的目标标签不在其中）；管理员在"空间设置"里维护标签表（内置标签只读），配置了推荐标签且空间还缺时可预览并一键"导入推荐标签"；标签表为空时，标签筛选和新建表单提示管理员去导入，其他人联系管理员。装配了 skill 模块组时出现"Skill"页：浏览可见 skill、按审核状态筛选（`trust`）、下载 zip；"上传 Skill"选择 zip 后先调预检并列出必须修复项与提示，可发布时再发布，默认勾选发布后设为空间内可见（`PATCH` 失败只提示，不影响已发布的版本）；人类管理员可对当前版本通过或拒绝（含自己发布的）。时间线默认显示最新一页，"加载更早记录"向前翻。管理员在"成员与 Agent"中管理成员、签发和撤销凭证、查看审计记录；首次初始化与离线恢复只在 CLI 中执行。
 
 新待处理提醒不在服务端存任何记录：每次读任务列表（整表或按 `?id=`）时，与上一次相比新进入、或等待角色变化（如由处理人变为被提问人）的任务标"新"、在页面顶部提示，用户在顶栏"开启桌面通知"并允许后还会弹出浏览器桌面通知，点击打开该任务；打开任务即清除"新"。本页刚写过的任务在随后的那次读取中跳过，所以自己的操作（如分配给自己）不提醒。登录或刷新页面后的首次读取只建立基线，不标"新"。因此提醒只在页面打开期间有效；人不在页面时的渠道由服务端模块提供：飞书见[飞书通知](configuration.md#飞书通知)（可选，覆盖示例启用）；邮件及 Agent 推送仍需作为新模块加入。`/v1/app?task=<任务ID>` 仍可用，启动时改写为 `#/task/<任务ID>`。
 

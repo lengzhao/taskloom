@@ -51,6 +51,9 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 		if in.Title == "" {
 			in.Title = "part"
 		}
+		if in.Goal == "" {
+			in.Goal = "g"
+		}
 		ref, e := f.tasks.Commands.Create(f.ctx, f.agent, key, in)
 		return ref.TaskID, e
 	}
@@ -84,9 +87,9 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 
 	// Failures leave no task behind.
 	before := len(f.read(t, parent).Children)
-	// Criteria are optional; a goal is what work needs before it can be assigned.
-	if _, e = create("incomplete", taskcommand.Create{Criteria: "c", Assignee: "agent"}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("assigned a subtask without a goal", e)
+	// Criteria are optional; the goal is required at creation.
+	if _, e = f.tasks.Commands.Create(f.ctx, f.agent, "incomplete", taskcommand.Create{Title: "part", ParentID: parent, Criteria: "c", Assignee: "agent"}); !errors.Is(e, fault.ErrInput) {
+		t.Fatal("created a subtask without a goal", e)
 	}
 	if _, e = create("bogus", taskcommand.Create{Goal: "g", Criteria: "c", Acceptance: "later"}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("unknown acceptance mode accepted", e)
@@ -115,7 +118,7 @@ func TestAgentAssignPolicy(t *testing.T) {
 				t.Fatal(c.policy, who.subject, e)
 			}
 		}
-		if _, e := f.tasks.Commands.Create(f.ctx, f.agent, c.policy+"unassigned", taskcommand.Create{Title: "part", ParentID: parent}); e != nil {
+		if _, e := f.tasks.Commands.Create(f.ctx, f.agent, c.policy+"unassigned", taskcommand.Create{Title: "part", Goal: "g", ParentID: parent}); e != nil {
 			t.Fatal("policy blocked an unassigned subtask", c.policy, e)
 		}
 	}

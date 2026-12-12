@@ -34,14 +34,14 @@ const (
 )
 
 const skillInstructions = `
-Skill：find_skills 列出空间内可用的 skill（名称、版本、描述、sha256 与带签名的下载地址 base_url+url，无需凭据，限时有效）。
+Skill：find_skills 列出空间内可用的 skill（名称、版本、描述、sha256 与带签名的下载地址 base_url+url，无需凭证，限时有效）。
 有 shell 时：下载 zip，核对 sha256，解压到 ~/.cache/taskloom-skills/<name>/<version>/（已存在则复用），再按其中 SKILL.md 执行，脚本与参考文件按相对路径使用。
 没有 shell 时：用 read_skill_file 读 SKILL.md（同时列出包内文件），需要时再按路径读参考文件。`
 
 func skillTools() []tool {
 	str := func(desc string) map[string]any { return prop("string", desc) }
 	return []tool{
-		{"find_skills", "列出空间内可用的 skill（审核通过的；部署关闭审核时发布即视为通过）：name、version、description、sha256、size 和带签名的下载地址 url（拼在返回的 base_url 之后，HTTP GET 即可下载 zip，不需要凭据，在 expires_at 前有效）。query 留空按名字浏览，填写则按关键词检索。返回 next_cursor 时，把它作为 cursor 取下一页。下载后核对 sha256，解压到 ~/.cache/taskloom-skills/<name>/<version>/ 再按 SKILL.md 使用。", schema(nil, map[string]any{"query": str("可选：关键词"), "cursor": str("可选：上一页返回的 next_cursor")})},
+		{"find_skills", "列出空间内可用的 skill（审核通过的；部署关闭审核时发布即视为通过）：name、version、description、sha256、size 和带签名的下载地址 url（拼在返回的 base_url 之后，HTTP GET 即可下载 zip，不需要凭证，在 expires_at 前有效）。query 留空按名字浏览，填写则按关键词检索。返回 next_cursor 时，把它作为 cursor 取下一页。下载后核对 sha256，解压到 ~/.cache/taskloom-skills/<name>/<version>/ 再按 SKILL.md 使用。", schema(nil, map[string]any{"query": str("可选：关键词"), "cursor": str("可选：上一页返回的 next_cursor")})},
 		{"read_skill_file", "读取一个可用 skill 包内的文本文件，适合不能下载或执行的环境。path 留空读 SKILL.md，并列出包内全部文件；再按列出的相对路径读参考文件。脚本需要执行时，改用 find_skills 的下载地址。", schema([]string{"name"}, map[string]any{"name": str("skill 名称（find_skills 返回的 name）"), "path": str("可选：包内相对路径，如 references/checklist.md；默认 SKILL.md")})},
 	}
 }

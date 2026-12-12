@@ -7,7 +7,7 @@ const OUTCOME_LABEL = { pending: '待验收', approved: '已通过', rejected: '
 // Acceptance is fixed when a task is created: manual waits for the owner's
 // verdict, none completes on a submitted result.
 const ACCEPTANCE_LABEL = { manual: '需负责人验收', none: '免验收：提交结果即完成' };
-const KIND_LABEL = { 'task.owner': '移交负责人', comment: '留言', result: '结果', question: '提问', answer: '回答', 'review.approved': '验收通过', 'review.rejected': '验收退回', 'task.created': '创建任务', 'task.basis': '修改要求', 'plan.changed': '调整子任务', 'question.closed': '关闭问题' };
+const KIND_LABEL = { 'task.owner': '更换负责人', comment: '留言', result: '结果', question: '提问', answer: '回答', 'review.approved': '验收通过', 'review.rejected': '验收退回', 'task.created': '创建任务', 'task.basis': '修改要求', 'task.renamed': '改名', 'plan.changed': '调整子任务', 'question.closed': '关闭问题' };
 
 // ---------- State ----------
 const $ = id => document.getElementById(id);
@@ -15,7 +15,6 @@ const prefix = location.pathname.replace(/\/app$/, '');
 const retryKeys = new Map();
 let selected = '', cursor = '', busy = false, pendingRefresh = false;
 const pendingIDs = new Set(); // changed tasks not yet re-read
-let expandBasis = ''; // a task created incomplete keeps its agreement editor open
 
 // ---------- Helpers ----------
 function el(tag, text, cls) {
@@ -29,7 +28,15 @@ function h(tag, cls, ...children) {
   for (const c of children) if (c !== null && c !== undefined && c !== false) n.append(c);
   return n;
 }
-function notice(s) { $('project-notice').textContent=$('project-dialog').open?s:''; $('notice').textContent = s; $('password-notice').textContent = $('password-dialog').open ? s : '' }
+// notice shows one line at the top (and in an open project or password
+// dialog). An error stays until the next notice or page; a success passed
+// with { ok: true } clears itself after 4 seconds.
+let noticeTimer = 0;
+function notice(s, { ok = false } = {}) {
+  $('project-notice').textContent=$('project-dialog').open?s:''; $('notice').textContent = s; $('password-notice').textContent = $('password-dialog').open ? s : '';
+  clearTimeout(noticeTimer);
+  if (ok && s) noticeTimer = setTimeout(() => { if ($('notice').textContent === s) notice('') }, 4000);
+}
 function formdata(form) { return Object.fromEntries(new FormData(form)) }
 function handle(fn) {
   return async e => {
@@ -118,7 +125,15 @@ let tags=[]; // the space's tag vocabulary, archived included
 let spaceInfo=null, projects=[], taskCache=[], inboxMap=new Map(), overview=new Map(), editingProject=null;
 // The member directory pages by subject; selectors here take the first page of 200.
 let people = null; // the member directory, read once per session
-async function directory() { if (!people) { people = (await api('/people?limit=200')).Items; syncAgentNav() } return people }
+// directory also reloads the viewer's own Agents (GET /agents, a person only),
+// which myAgents reads, so both stay in step with the same refresh.
+async function directory() {
+  if (!people) {
+    const [p] = await Promise.all([api('/people?limit=200'), viewer && viewer.Kind === 'human' ? loadOwnAgents() : (ownAgents = [])]);
+    people = p.Items; syncAgentNav();
+  }
+  return people;
+}
 // who shows a member's display name; IDs missing from the active directory
 // (inactive members) or without a name show as the ID itself.
 function who(s) { const m = s && (people || []).find(m => m.Subject === s); return m && m.Name ? m.Name : s }

@@ -57,13 +57,10 @@ func TestStepIsDerivedFromFacts(t *testing.T) {
 			return e
 		}
 		p, e := c.Initialize(ctx, tk, "")
-		expect(t, p, e, capflow.PhaseActive, capflow.StepReady, "请补充期望结果")
-		if _, e = c.CheckOpen(ctx, tk); !errors.Is(e, fault.ErrConflict) {
-			t.Fatal("claim allowed without a basis", e)
+		expect(t, p, e, capflow.PhaseActive, capflow.StepExecuting, "等待提交结果")
+		if _, e = c.CheckOpen(ctx, tk); e != nil {
+			t.Fatal("claim refused on an active task", e)
 		}
-		tk.Goal, tk.Criteria = "g", "c"
-		p, e = c.Refresh(ctx, tk)
-		expect(t, p, e, capflow.PhaseActive, capflow.StepExecuting, "等待有效结果提交")
 		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "c1", Kind: "result", Body: "r", Author: "x", BasisVersion: 1}); e != nil {
 			return e
 		}
@@ -76,7 +73,7 @@ func TestStepIsDerivedFromFacts(t *testing.T) {
 		stale := tk
 		stale.BasisVersion = 2
 		p, e = c.Read(ctx, stale)
-		expect(t, p, e, capflow.PhaseActive, capflow.StepExecuting, "结果依据已失效")
+		expect(t, p, e, capflow.PhaseActive, capflow.StepExecuting, "要求已更新，需按新要求重新提交")
 		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "qc", Kind: "question", Body: "?", Author: "x", BasisVersion: 1}); e != nil {
 			return e
 		}

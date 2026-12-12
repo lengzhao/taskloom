@@ -20,8 +20,12 @@ func TestOpenQuestionWaitsOnOwnerAndHoldsCompletion(t *testing.T) {
 	if !ok {
 		t.Fatal("question-commands missing")
 	}
-	var e error
-	d := f.create(t)
+	// Without acceptance nothing else closes the owner's question: approving
+	// would (see TestOwnerAcceptClosesOwnQuestions).
+	d, e := f.tasks.Create(f.ctx, f.owner, "create", taskcommand.Create{Title: "task", Goal: "goal", Criteria: "criteria", Acceptance: flow.AcceptanceNone})
+	if e != nil {
+		t.Fatal(e)
+	}
 	s := f.open(t, d)
 	round := s.Position.RoundID
 	if _, e = qs.Ask(f.ctx, f.owner, "self", question.Ask{TaskID: d.Task.ID, RoundID: round, Body: "?"}); !errors.Is(e, fault.ErrInput) {
@@ -50,14 +54,9 @@ func TestOpenQuestionWaitsOnOwnerAndHoldsCompletion(t *testing.T) {
 		t.Fatal("owner inbox misses question", items, e)
 	}
 
-	// The agent keeps working: submit and approve. Completion still waits for the answer.
+	// The agent keeps working and submits. Completion still waits for the answer.
 	s = f.read(t, d.Task.ID)
-	s, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "result"})
-	if e != nil {
-		t.Fatal(e)
-	}
-	sub := *s.Result
-	if s, e = f.results.Review(f.ctx, f.owner, "approve", acceptance.Decision{TaskID: d.Task.ID, Verdict: acceptance.Verdict{CommitID: sub.CommitID, Outcome: "approved"}}); e != nil {
+	if _, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "result"}); e != nil {
 		t.Fatal(e)
 	}
 	s = f.read(t, d.Task.ID)

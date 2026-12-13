@@ -94,8 +94,7 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskvie
 	}
 }
 
-// quietOf says which commits are not replied into the topic: an Agent's
-// comment, which only the root card's 最新 line shows, and a question or
+// quietOf suppresses a separate topic reply for a question or
 // human result that its addressee or reviewer gets an action card for in this
 // topic, which says the same and @s them. A card goes to an active Feishu
 // member of the project's group who did not write the commit, for the first
@@ -114,8 +113,6 @@ func (n *Notifier) quietOf(ctx context.Context, tp notify.TaskTopic, view taskvi
 	}
 	return func(c commit.Commit) bool {
 		switch c.Kind {
-		case "comment":
-			return n.agents[c.Author]
 		case "question":
 			for _, q := range view.Questions {
 				if q.CommitID == c.ID {

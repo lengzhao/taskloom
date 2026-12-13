@@ -226,6 +226,31 @@ func (s *Store) AppendSkillReview(ctx context.Context, v skills.Review) error {
 	})
 }
 
+func (s *Store) LatestSkillReviews(ctx context.Context, tenant string, refs []string) (map[string]skills.Review, error) {
+	out := make(map[string]skills.Review)
+	err := s.use(ctx, false, func(db *gorm.DB) error {
+		for start := 0; start < len(refs); start += 500 {
+			keys := make([]string, 0, 500)
+			for _, ref := range refs[start:min(start+500, len(refs))] {
+				keys = append(keys, releaseKey(tenant, ref))
+			}
+			var rows []skillReviewRow
+			if err := db.Where("release_key IN ?", keys).Where("NOT EXISTS (SELECT 1 FROM skill_review_rows n WHERE n.release_key = skill_review_rows.release_key AND n.sequence > skill_review_rows.sequence)").Find(&rows).Error; err != nil {
+				return err
+			}
+			for _, row := range rows {
+				var v skills.Review
+				if err := json.Unmarshal(row.Data, &v); err != nil {
+					return err
+				}
+				out[v.Ref] = v
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 func (s *Store) LatestSkillReview(ctx context.Context, tenant, ref string) (skills.Review, error) {
 	var v skills.Review
 	err := s.use(ctx, false, func(db *gorm.DB) error {

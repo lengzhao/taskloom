@@ -58,7 +58,16 @@ func NewQuery(d QueryDeps) (*Query, error) {
 	}
 }
 func (s *Query) ReadFacts(ctx context.Context, t task.Task) (taskview.Snapshot, error) {
+	return s.readFacts(ctx, t, true)
+}
+
+// List rows use the same actor rules but need neither execution details
+// nor question bodies. A result is still needed for the unassigned wait.
+func (s *Query) readFacts(ctx context.Context, t task.Task, detail bool) (taskview.Snapshot, error) {
 	pos, e := s.d.Flow.Read(ctx, t)
+	if e != nil {
+		return taskview.Snapshot{}, e
+	}
 	out := taskview.Snapshot{Position: pos}
 	assigned, assignedErr := s.d.Executions.Assignee(ctx, t.Tenant, t.ID)
 	if assignedErr == nil {
@@ -66,31 +75,32 @@ func (s *Query) ReadFacts(ctx context.Context, t task.Task) (taskview.Snapshot, 
 	} else if !errors.Is(assignedErr, fault.ErrNotFound) {
 		return out, assignedErr
 	}
-	if e != nil {
-		return out, e
-	}
-	ex, e := s.d.Executions.Current(ctx, t.Tenant, t.ID)
-	if e == nil {
-		out.Execution = &ex
-	} else if !errors.Is(e, fault.ErrNotFound) {
-		return out, e
+	if detail {
+		ex, e := s.d.Executions.Current(ctx, t.Tenant, t.ID)
+		if e == nil {
+			out.Execution = &ex
+		} else if !errors.Is(e, fault.ErrNotFound) {
+			return out, e
+		}
 	}
 	v, e := s.d.Results.CurrentResult(ctx, t.Tenant, t.ID, pos.RoundID)
 	if e == nil {
 		out.Result = &v
-		c, e := s.d.Commits.Get(ctx, t.Tenant, t.ID, v.CommitID)
-		if e != nil {
-			return out, e
-		}
-		out.ResultCommit = &c
-		r, e := s.d.Reviews.LatestReview(ctx, t.Tenant, t.ID, v.CommitID)
-		if e == nil {
-			out.Review = &r
-		} else if !errors.Is(e, fault.ErrNotFound) {
-			return out, e
-		} else if pos.State == flow.StepAccepting {
-			// A result awaiting acceptance with no verdict yet is pending; nothing is stored for it.
-			out.Review = &acceptance.Review{CommitID: v.CommitID, Reviewer: t.Owner, Outcome: acceptance.OutcomePending, BasisVersion: c.BasisVersion}
+		if detail || pos.State == flow.StepAccepting {
+			c, e := s.d.Commits.Get(ctx, t.Tenant, t.ID, v.CommitID)
+			if e != nil {
+				return out, e
+			}
+			out.ResultCommit = &c
+			r, e := s.d.Reviews.LatestReview(ctx, t.Tenant, t.ID, v.CommitID)
+			if e == nil {
+				out.Review = &r
+			} else if !errors.Is(e, fault.ErrNotFound) {
+				return out, e
+			} else if pos.State == flow.StepAccepting {
+				// A result awaiting acceptance with no verdict yet is pending; nothing is stored for it.
+				out.Review = &acceptance.Review{CommitID: v.CommitID, Reviewer: t.Owner, Outcome: acceptance.OutcomePending, BasisVersion: c.BasisVersion}
+			}
 		}
 	} else if !errors.Is(e, fault.ErrNotFound) {
 		return out, e
@@ -101,6 +111,10 @@ func (s *Query) ReadFacts(ctx context.Context, t task.Task) (taskview.Snapshot, 
 			return out, e
 		}
 		for _, q := range qs {
+			if !detail {
+				out.Questions = append(out.Questions, taskview.OpenQuestion{Question: q})
+				continue
+			}
 			c, e := s.d.Commits.Get(ctx, t.Tenant, t.ID, q.CommitID)
 			if e != nil {
 				return out, e
@@ -151,8 +165,12 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 		view.Task = t
 		*out, e = s.ReadFacts(tx, t)
 		if e == nil {
-			out.CanAssign = s.d.Authorization.Check(tx, p, "execution.assign", taskID) == nil
-			out.CanManage = s.d.Authorization.Check(tx, p, "task.cancel", taskID) == nil
+			if out.CanAssign, e = s.allowed(tx, p, "execution.assign", taskID); e != nil {
+				return e
+			}
+			if out.CanManage, e = s.allowed(tx, p, "task.cancel", taskID); e != nil {
+				return e
+			}
 			blocked := map[string]taskview.Reason{}
 			why := func(action, code string, relevant bool) bool {
 				if code != "" && relevant {
@@ -177,8 +195,12 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			if e = s.relations(tx, p, t, out); e != nil {
 				return e
 			}
-			view.CanEdit = s.d.Authorization.Check(tx, p, "task.edit", taskID) == nil
-			view.CanComment = s.d.Authorization.Check(tx, p, "commit.append", taskID) == nil
+			if view.CanEdit, e = s.allowed(tx, p, "task.edit", taskID); e != nil {
+				return e
+			}
+			if view.CanComment, e = s.allowed(tx, p, "commit.append", taskID); e != nil {
+				return e
+			}
 			if filter.After != nil {
 				view.Commits, e = s.d.Commits.List(tx, t.Tenant, t.ID, *filter.After, limit+1)
 				if len(view.Commits) > limit {
@@ -193,6 +215,7 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			if e != nil {
 				return e
 			}
+			planAction(p, t, out)
 			out.Viewer, out.ForMe = p.ID, waitsOn(p, t, *out)
 			if out.Participants, e = s.d.Participants.ListParticipants(tx, t.Tenant, t.ID); e != nil {
 				return e
@@ -206,11 +229,33 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 	return view, e
 }
 
+// allowed distinguishes a policy denial from a failed lookup.
+func (s *Query) allowed(ctx context.Context, p identity.Principal, op, id string) (bool, error) {
+	err := s.d.Authorization.Check(ctx, p, op, id)
+	if errors.Is(err, az.ErrForbidden) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Only the owner sees a plan action, and only for children they can read.
+func planAction(p identity.Principal, t task.Task, v *taskview.Snapshot) {
+	if !v.Position.WaitingOnSubtasks || v.NextActor != "" || p.ID != t.Owner || p.Kind != "human" {
+		return
+	}
+	for _, c := range v.Children {
+		if c.Required && c.Status == flow.PhaseCancelled {
+			v.NextActor = taskview.ActorOwner
+			return
+		}
+	}
+}
+
 // relations fills the direct parent and subtasks the viewer may read.
 func (s *Query) relations(ctx context.Context, p identity.Principal, t task.Task, out *taskview.Snapshot) error {
 	view := func(id string, required bool) (*taskview.PlanTask, error) {
-		if s.d.Authorization.Check(ctx, p, "task.read", id) != nil {
-			return nil, nil
+		if ok, err := s.allowed(ctx, p, "task.read", id); !ok {
+			return nil, err
 		}
 		other, e := s.d.Tasks.GetTask(ctx, t.Tenant, id)
 		if e != nil {
@@ -273,17 +318,26 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 		add := func(t task.Task) error {
 			// Check access before matching, so the time a request takes never
 			// depends on what an unreadable task says.
-			if s.d.Authorization.Check(tx, p, "task.read", t.ID) != nil {
-				return nil
+			if ok, err := s.allowed(tx, p, "task.read", t.ID); !ok {
+				return err
 			}
 			if len(words) > 0 && !matches(t, words) {
 				return nil
 			}
-			v, e := s.ReadFacts(tx, t)
+			v, e := s.readFacts(tx, t, false)
 			if e != nil {
 				return e
 			}
+			if v.Position.WaitingOnSubtasks && v.NextActor == "" && p.ID == t.Owner && p.Kind == "human" {
+				if e = s.relations(tx, p, t, &v); e != nil {
+					return e
+				}
+				planAction(p, t, &v)
+			}
 			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
+			if f.Mine && !row.ForMe && !(v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || (p.Kind == "human" && p.ID == t.Owner))) {
+				return nil
+			}
 			joined, e := s.d.Participants.ListParticipants(tx, t.Tenant, t.ID)
 			if e != nil {
 				return e
@@ -304,7 +358,7 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			switch {
 			case !f.Mine || row.ForMe:
 				out = append(out, row)
-			case v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || (p.Kind == "human" && p.ID == t.Owner)):
+			default:
 				blocked = append(blocked, row)
 			}
 			return nil

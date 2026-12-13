@@ -433,7 +433,7 @@ func (n *Notifier) moveCards(ctx context.Context, chat notify.ProjectChat, view 
 		if err != nil {
 			return err
 		}
-		if !w.waiting() || !w.same(d) {
+		if !w.waiting() || !w.same(d) || (w.role == taskview.ActorOwner && w.view.Position.WaitingOnSubtasks) {
 			continue
 		}
 		if d.MessageID == "" {
@@ -464,9 +464,14 @@ func (n *Notifier) moveCards(ctx context.Context, chat notify.ProjectChat, view 
 // created, an outsider) it goes by DM, and for an outsider the topic also gets one line "已通知 <名字> 处理".
 // Only storage faults are returned, all before anything is sent.
 func (n *Notifier) deliver(ctx context.Context, subject, taskID string, in cardInput) (string, error) {
-	tp, member, err := n.cardTopic(ctx, subject, taskID)
-	if err != nil {
-		return "", err
+	var tp notify.TaskTopic
+	var member bool
+	if !in.Private {
+		var err error
+		tp, member, err = n.cardTopic(ctx, subject, taskID)
+		if err != nil {
+			return "", err
+		}
 	}
 	feishuID := n.feishuID(subject)
 	if member {

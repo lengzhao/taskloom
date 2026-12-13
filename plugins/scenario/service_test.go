@@ -57,7 +57,7 @@ func setup(t *testing.T, override map[string]any) *fixture {
 	return newFixture(t, override)
 }
 
-func newFixture(t *testing.T, override map[string]any) *fixture {
+func newFixture(t testing.TB, override map[string]any) *fixture {
 	t.Helper()
 	dir := t.TempDir()
 	overlay := filepath.Join(dir, "config.yaml")

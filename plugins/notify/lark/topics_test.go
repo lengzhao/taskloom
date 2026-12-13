@@ -1395,3 +1395,19 @@ func TestCardAnsweredKeepsQuestion(t *testing.T) {
 		t.Fatalf("answered card: %s", got)
 	}
 }
+
+func TestPrivateCardStaysOutOfProjectTopic(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustSync(t, n)
+	if e.st.topics["t1"].RootMessageID == "" {
+		t.Fatal("missing topic")
+	}
+	replies := len(e.f.ops("reply"))
+	id, err := n.deliver(t.Context(), "lark:u1", "t1", cardInput{Role: "owner", Title: "plan", Private: true})
+	sends := e.f.ops("send")
+	if err != nil || id == "" || len(sends) == 0 || sends[len(sends)-1].Target != "u1" || len(e.f.ops("reply")) != replies {
+		t.Fatal("private card routed to group", sends, err)
+	}
+}

@@ -6,7 +6,8 @@
 // fixed part of the page and never appears in the address.
 const LIST_STATUSES = [['', '全部'], ['unassigned', '待分配'], ['handling', '处理中'], ['blocked', '已阻塞'], ['accepting', '验收中'], ['completed', '已完成'], ['cancelled', '已取消']];
 const LIST_LEVELS = [['', '全部层级'], ['top', '顶层任务'], ['sub', '子任务']];
-const LIST_KEYS = ['q', 'project', 'status', 'tag', 'owner', 'assignee', 'level', 'layout'];
+const ATTENTION = [['', '全部'], ['plan', '等我调整计划'], ['quiet', '进行中且 7 天无时间线更新']];
+const LIST_KEYS = ['q', 'project', 'status', 'tag', 'owner', 'assignee', 'level', 'attention', 'layout'];
 // The list on screen, repainted by render() when data changes.
 let activeList = null;
 function repaintTaskList() {
@@ -24,6 +25,7 @@ const statusMatches = (d, status) => !status || (status === 'blocked'
 function readListFilters() {
   const q = parseRoute(location.hash).query, f = {};
   for (const k of LIST_KEYS) f[k] = q.get(k) || '';
+  if (!ATTENTION.some(([v]) => v === f.attention)) f.attention = '';
   if (!LIST_STATUSES.some(([v]) => v === f.status)) f.status = '';
   // Goals used to be a level; an old link asking for it now filters by the goal tag.
   if (f.level === 'goal') { f.level = ''; f.tag = f.tag || GOAL_TAG }
@@ -51,6 +53,8 @@ function listMatches(d, f, preset, kids, search) {
   if (f.owner && d.Task.Owner !== me(f.owner)) return false;
   if (f.assignee && !assigneeMatches(o.Assignee || '', f.assignee)) return false;
   if (f.tag && !(d.Task.Tags || []).includes(f.tag)) return false;
+  if (f.attention === 'plan' && !needsPlan(o)) return false;
+  if (f.attention === 'quiet' && !(d.Position.Status === 'active' && Date.now() - Date.parse(o.UpdatedAt) >= 7 * 86400000)) return false;
   if (f.level && levelOf(d) !== f.level) return false;
   return !search || [d.Task.Title, d.Task.Goal, d.Task.ID].some(x => (x || '').toLowerCase().includes(search));
 }
@@ -121,6 +125,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
     pop.append(popField('负责人', '筛选负责人', 'owner', peopleOptions('全部负责人', '我负责的', new Set(taskCache.map(d => d.Task.Owner)))));
     const agents = myAgents().length || f.assignee === 'agents' ? [['agents', '我的 Agent 处理的']] : [];
     pop.append(popField('处理人', '筛选处理人', 'assignee', peopleOptions('全部处理人', '我处理的', new Set([...overview.values()].map(o => o.Assignee)), [...agents, ['none', '未分配']])));
+    pop.append(popField('需要关注', '筛选需要关注的任务', 'attention', ATTENTION));
     pop.append(popField('层级', '筛选层级', 'level', LIST_LEVELS));
     moreWrap.append(pop); more.setAttribute('aria-expanded', 'true');
     // Keep the popover on screen when the button sits near the right edge.
@@ -162,6 +167,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
       f.tag ? chipOf('tag', '标签：' + (tag ? tagLabel(tag) : f.tag)) : null,
       f.owner ? chipOf('owner', '负责人：' + (f.owner === 'me' ? '我' : who(f.owner))) : null,
       f.assignee ? chipOf('assignee', '处理人：' + assigneeText(f.assignee)) : null,
+      f.attention ? chipOf('attention', Object.fromEntries(ATTENTION)[f.attention]) : null,
       f.level ? chipOf('level', '层级：' + levelText[f.level]) : null,
     ].filter(Boolean));
     results.replaceChildren(shown.length ? (f.layout === 'board' ? boardOf(shown, kids) : tableOf(shown, kids))
@@ -192,7 +198,7 @@ function titleCell(d, titles, kids) {
   const a = el('a', d.Task.Title, 'title'); a.href = formatRoute('task', id);
   const sub = h('div', 'tl-sub', idTag(id),
     isGoal(d) ? el('span', '目标', 'pill goal') : null,
-    inboxMap.has(id) ? el('span', '等你：' + ACTOR_LABEL[inboxMap.get(id)], 'pill mine') : null,
+    inboxMap.has(id) ? el('span', needsPlan(o) ? '等你调整计划' : '等你：' + ACTOR_LABEL[inboxMap.get(id)], 'pill mine') : null,
     freshIDs.has(id) ? el('span', '新', 'pill mine') : null,
     titles.has(o.ParentID) ? el('span', '属于「' + titles.get(o.ParentID) + '」', 'small muted') : null,
     ...tagPills(d.Task.Tags));

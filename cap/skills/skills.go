@@ -133,6 +133,8 @@ type Catalog interface {
 	FindCapability(ctx context.Context, tenant, name string) (Capability, error)
 	CurrentSkillRelease(ctx context.Context, tenant, capabilityID string) (Release, error)
 	GetSkillRelease(ctx context.Context, tenant, ref string) (Release, error)
+	// LatestSkillReviews omits releases without a review. Keys are release refs.
+	LatestSkillReviews(ctx context.Context, tenant string, refs []string) (map[string]Review, error)
 	// LatestSkillReview is fault.ErrNotFound when a release has no review.
 	LatestSkillReview(ctx context.Context, tenant, ref string) (Review, error)
 	SkillVectors(ctx context.Context, tenant string, refs []string) (map[string][]float32, error)

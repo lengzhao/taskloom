@@ -24,7 +24,7 @@ function inboxGroups(rows) {
 }
 // inboxSummary: what is asked of me · who handles it · how long ago.
 function inboxSummary(x) {
-  return [MINE_LABEL[x.NextActor] || '等你处理', '处理人 ' + (x.Assignee ? personText(x.Assignee) : '未分配'), x.UpdatedAt ? ago(x.UpdatedAt) : null].filter(Boolean).join(' · ');
+  return [needsPlan(x) ? '等你调整计划' : MINE_LABEL[x.NextActor] || '等你处理', '处理人 ' + (x.Assignee ? personText(x.Assignee) : '未分配'), x.UpdatedAt ? ago(x.UpdatedAt) : null].filter(Boolean).join(' · ');
 }
 
 route('inbox', async r => {

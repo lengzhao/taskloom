@@ -561,6 +561,11 @@ func (n *Notifier) cardFor(ctx context.Context, subject string, w wait) cardInpu
 			in.Summary = v.ResultCommit.Body
 		}
 	case taskview.ActorOwner:
+		if v.Position.WaitingOnSubtasks {
+			in.Private = true
+			in.Head, in.Summary = "等你调整计划", "必需子任务已取消，请检查是否需要重开或改为非必需。"
+			break
+		}
 		in.Self = subject
 		in.Agents = n.agentsOf(ctx, subject)
 	case taskview.ActorAssignee:
@@ -653,6 +658,10 @@ func waitOf(v taskview.View) wait {
 	}
 	w := wait{role: v.NextActor, view: v}
 	switch v.NextActor {
+	case taskview.ActorOwner:
+		if v.Position.WaitingOnSubtasks {
+			w.object = "plan"
+		}
 	case taskview.ActorAddressee:
 		if q := questionFor(v, v.Viewer); q != nil {
 			w.object = q.ID
@@ -767,7 +776,7 @@ func ownAction(v taskview.View, assignedBy string) bool {
 	case taskview.ActorReviewer:
 		return v.ResultCommit != nil && v.ResultCommit.Author == me
 	case taskview.ActorOwner:
-		return last != nil && last.Author == me
+		return !v.Position.WaitingOnSubtasks && last != nil && last.Author == me
 	case taskview.ActorAssignee:
 		if assignedBy != me {
 			return false

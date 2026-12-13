@@ -4,6 +4,12 @@
 // to are skipped on the next read of them, so nobody is told about their own move.
 let freshIDs = new Set(), ownWrites = new Set(), inboxSeen = false;
 const ARRIVAL_LABEL = { owner: '等你安排', assignee: '分配给你处理', reviewer: '等你验收', addressee: '有人向你提问' };
+function needsPlan(row) {
+  return row?.ForMe && row.NextActor === 'owner' && row.Position.WaitingOnSubtasks;
+}
+function arrivalLabel(id, actor) {
+  return needsPlan(overview.get(id)) ? '等你调整计划' : ARRIVAL_LABEL[actor];
+}
 function wrote(path, out) {
   const m = path.match(/^\/tasks\/([^/?]+)/);
   const id = m ? decodeURIComponent(m[1]) : out?.Task?.ID || out?.TaskID;
@@ -24,10 +30,10 @@ function arrivals(before, read) {
   for (const id of freshIDs) if (!inboxMap.has(id)) freshIDs.delete(id);
   if (!fresh.length) return;
   const title = id => taskCache.find(d => d.Task.ID === id)?.Task.Title || '任务 ' + id;
-  notice('新的待处理：' + fresh.map(([id, a]) => '「' + title(id) + '」' + (ARRIVAL_LABEL[a] || '')).join('，'));
+  notice('新的待处理：' + fresh.map(([id, a]) => '「' + title(id) + '」' + (arrivalLabel(id, a) || '')).join('，'));
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   for (const [id, a] of fresh.slice(0, 3)) {
-    const n = new Notification('Taskloom · ' + (ARRIVAL_LABEL[a] || '等你处理'), { body: title(id), tag: 'taskloom-' + id + '-' + a });
+    const n = new Notification('Taskloom · ' + (arrivalLabel(id, a) || '等你处理'), { body: title(id), tag: 'taskloom-' + id + '-' + a });
     n.onclick = () => { window.focus(); n.close(); handle(() => openTask(id))() };
   }
 }

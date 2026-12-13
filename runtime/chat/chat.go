@@ -17,13 +17,11 @@ import (
 
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
-	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
-	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
 // Value is a card button's payload: A is answer|approve|reject|assign; T the
@@ -83,7 +81,7 @@ type Commenter interface {
 }
 
 // Deps are the facts and commands the handler reads and writes through.
-// Comments, Queries and Commits are needed only for replies.
+// Comments is needed only for replies.
 type Deps struct {
 	Store      notify.Store
 	Vouch      identity.Voucher
@@ -91,8 +89,6 @@ type Deps struct {
 	Reviews    acceptance.Commands
 	Questions  question.Commands
 	Comments   Commenter
-	Queries    taskview.Queries
-	Commits    commit.Reader
 }
 
 // Reply modes: which topic replies are written to the task.

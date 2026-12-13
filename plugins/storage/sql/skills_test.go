@@ -92,6 +92,15 @@ func TestSkillRegistryInvariants(t *testing.T) {
 	if _, err := s.LatestSkillReview(ctx, "t", "r1"); !errors.Is(err, fault.ErrNotFound) {
 		t.Fatal("no review", err)
 	}
+	refs := make([]string, 501)
+	refs[0], refs[500] = "r1", "r3"
+	reviews, err := s.LatestSkillReviews(ctx, "t", refs)
+	if err != nil || len(reviews) != 1 || reviews["r3"].Verdict != skills.Rejected {
+		t.Fatal(reviews, err)
+	}
+	if other, err := s.LatestSkillReviews(ctx, "t2", refs); err != nil || len(other) != 0 {
+		t.Fatal(other, err)
+	}
 	c.Archived = true
 	if err := write(func(tx context.Context) error { return s.SaveCapability(tx, c) }); err != nil {
 		t.Fatal(err)

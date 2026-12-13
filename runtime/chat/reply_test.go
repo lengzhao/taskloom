@@ -14,7 +14,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
-	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
 // store keeps topics, deliveries and origins; other methods are not used.
@@ -79,16 +78,6 @@ func (v voucher) Vouch(_ context.Context, _, subject, _ string) (string, func(),
 	return "tok:" + subject, func() {}, nil
 }
 
-// queries returns the open questions of the task, the same to every reader.
-type queries struct {
-	taskview.Queries
-	open []taskview.OpenQuestion
-}
-
-func (q queries) Read(context.Context, string, string, taskview.TimelineFilter) (taskview.View, error) {
-	return taskview.View{Questions: q.open}, nil
-}
-
 // writes records the commands run and appends their commits.
 type writes struct {
 	question.Commands
@@ -125,12 +114,7 @@ func (w *writes) Answer(_ context.Context, _, key string, a question.Answer) (fl
 	defer w.mu.Unlock()
 	w.keys, w.answers = append(w.keys, key), append(w.answers, a)
 	w.commits = append(w.commits, commit.Commit{ID: "a-" + a.QuestionID, Kind: "answer", RefID: "qc-" + a.QuestionID, Body: a.Body})
-	return flow.Ref{TaskID: a.TaskID}, nil
-}
-func (w *writes) Before(context.Context, string, string, int64, int) ([]commit.Commit, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]commit.Commit(nil), w.commits...), nil
+	return flow.Ref{TaskID: a.TaskID, CommitID: "a-" + a.QuestionID}, nil
 }
 
 type port struct {
@@ -147,10 +131,6 @@ func (p *port) Notice(_ context.Context, _ Inbound, text string) error {
 	return nil
 }
 
-func open(id, addressee string) taskview.OpenQuestion {
-	return taskview.OpenQuestion{Question: question.Question{ID: id, CommitID: "qc-" + id, Addressee: addressee}}
-}
-
 type fixture struct {
 	h *Handler
 	s *store
@@ -158,13 +138,13 @@ type fixture struct {
 	p *port
 }
 
-func newFixture(replies string, open ...taskview.OpenQuestion) fixture {
+func newFixture(replies string) fixture {
 	s := &store{topics: map[string]string{"om_root": "t1"}}
 	w := &writes{}
 	p := &port{}
 	h := &Handler{Channel: "lark", Tenant: "tn", Provider: "lark", Via: "lark", Replies: replies, Port: p,
 		D: Deps{Store: s, Vouch: voucher{members: map[string]bool{"lark:u1": true, "lark:u2": true}},
-			Questions: w, Comments: w, Commits: w, Queries: queries{open: open}},
+			Questions: w, Comments: w},
 		Log: func(string, ...any) {}}
 	return fixture{h, s, w, p}
 }
@@ -221,28 +201,16 @@ func TestReplyIgnored(t *testing.T) {
 
 func TestReplyAnswers(t *testing.T) {
 	ctx := context.Background()
-	// The only question open to the sender: a plain reply answers it.
-	f := newFixture(RepliesAll, open("q1", "lark:u1"), open("q2", "lark:u2"))
-	f.h.Reply(ctx, topicReply("按周"))
-	if len(f.w.answers) != 1 || f.w.answers[0].QuestionID != "q1" || f.w.answers[0].Body != "按周" || len(f.w.comments) != 0 {
-		t.Fatalf("answers = %+v comments = %v", f.w.answers, f.w.comments)
-	}
-	if len(f.p.notices) != 1 || f.p.notices[0] != NoticeAnswered || len(f.p.acks) != 1 {
-		t.Fatalf("notices = %v acks = %v", f.p.notices, f.p.acks)
-	}
-	if ok, _ := f.h.FromChat(ctx, "t1", "a-q1"); !ok {
-		t.Fatal("answer origin not recorded")
-	}
-
-	// Two open to the sender: a plain reply is a comment.
-	f = newFixture(RepliesAll, open("q1", "lark:u1"), open("q3", "lark:u1"))
-	f.h.Reply(ctx, topicReply("嗯"))
-	if len(f.w.answers) != 0 || len(f.w.comments) != 1 {
-		t.Fatalf("two open: answers = %+v comments = %v", f.w.answers, f.w.comments)
+	// A pending question card never changes the meaning of ordinary discussion.
+	f := newFixture(RepliesAll)
+	f.s.deliveries = []notify.Delivery{{Subject: "lark:u1", TaskID: "t1", Role: "addressee", Object: "q1", MessageID: "om_card"}}
+	f.h.Reply(ctx, topicReply("我先看看"))
+	if len(f.w.answers) != 0 || len(f.w.comments) != 1 || len(f.p.notices) != 0 {
+		t.Fatal(f.w.answers, f.w.comments, f.p.notices)
 	}
 
 	// Quoting the sender's own question card answers that question.
-	f = newFixture(RepliesAll, open("q1", "lark:u1"), open("q3", "lark:u1"))
+	f = newFixture(RepliesAll)
 	f.s.deliveries = []notify.Delivery{{Subject: "lark:u1", TaskID: "t1", Role: "addressee", Object: "q3", MessageID: "om_card"}}
 	in := topicReply("CSV")
 	in.ParentID = "om_card"
@@ -251,8 +219,11 @@ func TestReplyAnswers(t *testing.T) {
 		t.Fatalf("quoted card: answers = %+v", f.w.answers)
 	}
 
+	if ok, _ := f.h.FromChat(ctx, "t1", "a-q3"); !ok || len(f.p.notices) != 1 || f.p.notices[0] != NoticeAnswered {
+		t.Fatal("missing answer origin or notice")
+	}
 	// Quoting someone else's card, or another message, is only a comment.
-	f = newFixture(RepliesAll, open("q1", "lark:u1"), open("q2", "lark:u2"))
+	f = newFixture(RepliesAll)
 	f.s.deliveries = []notify.Delivery{{Subject: "lark:u2", TaskID: "t1", Role: "addressee", Object: "q2", MessageID: "om_card2"}}
 	in = topicReply("我觉得按周")
 	in.ParentID = "om_card2"
@@ -264,7 +235,7 @@ func TestReplyAnswers(t *testing.T) {
 
 func TestReplyDirect(t *testing.T) {
 	ctx := context.Background()
-	f := newFixture(RepliesMention, open("q1", "lark:u1"))
+	f := newFixture(RepliesMention)
 	f.s.deliveries = []notify.Delivery{{Subject: "lark:u1", TaskID: "t9", Role: "addressee", Object: "q1", MessageID: "om_card"}}
 	// Unquoted: told to quote.
 	f.h.Reply(ctx, Inbound{MessageID: "om_d1", Sender: "u1", Direct: true, Text: "好", Kind: KindText})

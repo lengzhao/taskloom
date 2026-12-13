@@ -143,8 +143,8 @@ func New(c Config, d Deps) (*Notifier, error) {
 	if c.Topics && (d.Projects == nil || d.Commits == nil || d.Files == nil) {
 		return nil, errors.New("notify/lark: projects, commits and files are required when topics is on")
 	}
-	if c.Replies != chat.RepliesOff && d.Comments == nil {
-		return nil, errors.New("notify/lark: comments are required when replies is on")
+	if c.Replies != chat.RepliesOff && (d.Comments == nil || d.Commits == nil) {
+		return nil, errors.New("notify/lark: comments and commits are required when replies is on")
 	}
 	n := &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, c.IDType, nil), done: make(chan struct{}),
 		sleep: sleepCtx, now: time.Now}
@@ -152,7 +152,7 @@ func New(c Config, d Deps) (*Notifier, error) {
 	n.startWS = n.runWS
 	n.chat = &chat.Handler{Channel: via, Tenant: c.Tenant, Provider: c.Provider, Via: via, Replies: c.Replies,
 		D: chat.Deps{Store: d.Store, Vouch: d.Vouch, Executions: d.Executions, Reviews: d.Reviews, Questions: d.Questions,
-			Comments: d.Comments},
+			Comments: d.Comments, Queries: d.Queries, Commits: d.Commits},
 		Port: port{api: n.api}, Name: n.memberName, StillWaiting: n.stillWaiting}
 	return n, nil
 }

@@ -83,6 +83,15 @@ type notifyOriginRow struct {
 	MessageID string
 }
 
+// Index only fixed-size task identity columns, leaving provider message IDs
+// unrestricted while avoiding a scan of other tasks' origins.
+type notifyOriginTaskIndex struct {
+	Tenant string `gorm:"size:128;index:idx_notify_origin_task,priority:1"`
+	TaskID string `gorm:"size:128;index:idx_notify_origin_task,priority:2"`
+}
+
+func (notifyOriginTaskIndex) TableName() string { return "notify_origin_rows" }
+
 func toTopic(r notifyTopicRow) notify.TaskTopic {
 	t := notify.TaskTopic{Tenant: r.Tenant, TaskID: r.TaskID, ProjectID: r.ProjectID, ChatID: r.ChatID, RootMessageID: r.RootMessageID, Status: r.Status,
 		Mirrored: r.Mirrored, Skipped: r.Skipped, Dirty: r.Dirty, Frozen: r.Frozen}
@@ -210,6 +219,14 @@ func (s *Store) ChatOrigin(ctx context.Context, tenant, taskID, commitID string)
 	var row notifyOriginRow
 	e := s.use(ctx, false, func(db *gorm.DB) error {
 		return db.First(&row, "row_key = ?", key(tenant, taskID, commitID)).Error
+	})
+	return notify.ChatOrigin{Tenant: row.Tenant, Channel: row.Channel, TaskID: row.TaskID, CommitID: row.CommitID, MessageID: row.MessageID}, e
+}
+
+func (s *Store) ChatOriginByMessage(ctx context.Context, tenant, taskID, channel, messageID string) (notify.ChatOrigin, error) {
+	var row notifyOriginRow
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.First(&row, "tenant = ? AND task_id = ? AND channel = ? AND message_id = ?", tenant, taskID, channel, messageID).Error
 	})
 	return notify.ChatOrigin{Tenant: row.Tenant, Channel: row.Channel, TaskID: row.TaskID, CommitID: row.CommitID, MessageID: row.MessageID}, e
 }

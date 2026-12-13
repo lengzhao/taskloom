@@ -87,8 +87,12 @@ func (s *fakeLark) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	const chats, messages = "/open-apis/im/v1/chats", "/open-apis/im/v1/messages"
 	switch {
+	case r.URL.Path == "/open-apis/bot/v3/info":
+		reply(map[string]any{"code": 0, "bot": map[string]any{"open_id": "ou_bot"}})
 	case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
 		reply(map[string]any{"code": 0, "tenant_access_token": "tok", "expire": 7200})
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, messages+"/") && strings.HasSuffix(r.URL.Path, "/reactions"):
+		reply(map[string]any{"code": 0})
 	case r.Method == http.MethodPost && r.URL.Path == messages:
 		if s.failing {
 			reply(map[string]any{"code": 230013, "msg": "bot has no availability to this user"})

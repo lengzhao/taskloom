@@ -571,6 +571,19 @@ func TestNotifyTopicByRootAndChatOrigin(t *testing.T) {
 	if got, err := s.ChatOrigin(ctx, "t", "a", "c1"); err != nil || got != o {
 		t.Fatalf("ChatOrigin = %+v, %v", got, err)
 	}
+	if got, err := s.ChatOriginByMessage(ctx, o.Tenant, o.TaskID, o.Channel, o.MessageID); err != nil || got != o {
+		t.Fatalf("origin by message = %+v, %v", got, err)
+	}
+	for _, scope := range [][4]string{
+		{"other-tenant", o.TaskID, o.Channel, o.MessageID},
+		{o.Tenant, "other-task", o.Channel, o.MessageID},
+		{o.Tenant, o.TaskID, "other-channel", o.MessageID},
+		{o.Tenant, o.TaskID, o.Channel, "other-message"},
+	} {
+		if _, err := s.ChatOriginByMessage(ctx, scope[0], scope[1], scope[2], scope[3]); !errors.Is(err, fault.ErrNotFound) {
+			t.Fatalf("unexpected lookup for %v: %v", scope, err)
+		}
+	}
 	if _, err := s.ChatOrigin(ctx, "t", "b", "c1"); !errors.Is(err, fault.ErrNotFound) {
 		t.Fatalf("other task's origin err = %v", err)
 	}

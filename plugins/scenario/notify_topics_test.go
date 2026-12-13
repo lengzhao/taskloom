@@ -268,3 +268,80 @@ func TestTopicsMigrationHandover(t *testing.T) {
 		t.Fatal("a question to the password account got a card", c)
 	}
 }
+
+func TestLarkReplayKeepsAcceptedAnswer(t *testing.T) {
+	f := setupNotifyWith(t, map[string]any{"topics": true, "replies": "mention"})
+	lead := f.larkUser(t, "lark:owner")
+	f.sync(t)
+	project, e := f.catalog(t).SaveProject(f.ctx, f.owner, "project", catalog.ProjectEdit{Name: "project", Owner: "lark:owner"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	v, e := f.tasks.Create(f.ctx, lead, "task", taskcommand.Create{Title: "Task", Goal: "goal", ProjectID: project})
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := v.Task.ID
+	f.assign(t, lead, "assign", a, "agent")
+	ex, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: a, BasisVersion: f.basis(t, a)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: a, RoundID: ex.Position.RoundID, Body: "用哪个共识？", Addressee: "lark:owner"}); e != nil {
+		t.Fatal(e)
+	}
+	f.sync(t)
+	topic, e := f.store.TaskTopic(f.ctx, "t", a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	card, err := f.store.Delivery(f.ctx, "t", "lark:owner", a)
+	if err != nil || card.Role != "addressee" || card.MessageID == "" {
+		t.Fatal("missing question card", card, err)
+	}
+	const messageID = "om_answer"
+	ev := map[string]any{
+		"schema": "2.0",
+		"header": map[string]any{"event_id": "ev_answer", "event_type": "im.message.receive_v1", "app_id": "cli_xxxxxxxxxxxxxxxx"},
+		"event": map[string]any{
+			"sender": map[string]any{"sender_type": "user", "sender_id": map[string]any{"user_id": "owner"}},
+			"message": map[string]any{"message_id": messageID, "root_id": topic.RootMessageID, "parent_id": card.MessageID, "chat_id": topic.ChatID,
+				"chat_type": "group", "message_type": "text", "content": `{"text":"@_user_1 PoA"}`,
+				"mentions": []map[string]any{{"key": "@_user_1", "name": "Taskloom", "mentioned_type": "bot", "id": map[string]any{"open_id": "ou_bot"}}}},
+		},
+	}
+	if got := len(f.read(t, a).Questions); got != 1 {
+		t.Fatal("expected one open question before reply", got)
+	}
+	before := f.commitCount(t, a)
+	deliver := func() {
+		t.Helper()
+		if w := f.larkPost(t, ev, nil); w.Code != 200 {
+			t.Fatalf("callback status %d: %s", w.Code, w.Body)
+		}
+	}
+	deliver()
+	if got := len(f.read(t, a).Questions); got != 0 {
+		t.Fatal("first reply did not close the question", got)
+	}
+	if got := f.commitCount(t, a); got != before+1 {
+		t.Fatal("first reply should add exactly one answer", got, before)
+	}
+	answer := f.lastCommit(t, a)
+	if answer.Author != "lark:owner" || answer.Body != "PoA" || answer.Kind != "answer" {
+		t.Fatal("unexpected first commit", answer)
+	}
+	first := f.lark.threadReplies(messageID)
+	if len(first) != 1 || !strings.Contains(first[0].Content, "已作为对问题的回答记录") {
+		t.Fatal("first reply lacked confirmation", first)
+	}
+	deliver()
+	if got := f.commitCount(t, a); got != before+1 {
+		t.Fatal("redelivery should not write again", got, before)
+	}
+	for _, notice := range f.lark.threadReplies(messageID) {
+		if strings.Contains(notice.Content, "回复没有记录") {
+			t.Fatalf("redelivery contradicted the saved answer: %+v", notice)
+		}
+	}
+}

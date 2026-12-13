@@ -487,6 +487,7 @@ func (n *Notifier) cardFor(ctx context.Context, subject string, w wait) cardInpu
 	case taskview.ActorAddressee:
 		if q := questionFor(v, subject); q != nil {
 			in.QuestionID, in.Summary = q.ID, q.Body
+			in.Options, in.Recommended = q.Options, q.Recommended
 		}
 	case taskview.ActorReviewer:
 		in.ResultID = resultOf(v)

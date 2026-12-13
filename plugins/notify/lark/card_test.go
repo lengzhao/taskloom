@@ -186,3 +186,18 @@ func TestCardHeadOverride(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+// A question with ready answers gets one answer button each, the recommended
+// one first as primary, and keeps the free-text form.
+func TestQuestionCardOptions(t *testing.T) {
+	c := parse(t, renderCard(cardInput{TaskID: "task-1", Title: "T", Role: "addressee", Link: "https://x", Summary: "CSV 还是 Excel？",
+		QuestionID: "q-1", Options: []string{"Excel", "CSV"}, Recommended: "CSV"}))
+	picks := find(callbacks(c), func(v node) bool { return v["a"] == "answer" && v["q"] == "q-1" && v["o"] != nil })
+	if len(picks) != 2 || picks[0]["o"] != "CSV" || picks[1]["o"] != "Excel" || !hasInput(c, "answer") {
+		t.Fatalf("option buttons %v", picks)
+	}
+	raw := string(renderCard(cardInput{TaskID: "task-1", Role: "addressee", QuestionID: "q-1", Options: []string{"Excel", "CSV"}, Recommended: "CSV"}))
+	if !strings.Contains(raw, "CSV（推荐）") || strings.Index(raw, "CSV（推荐）") > strings.Index(raw, `"Excel"`) {
+		t.Fatalf("recommended option not first: %s", raw)
+	}
+}

@@ -1,6 +1,7 @@
 package lark
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -168,7 +169,8 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 	var body string
 	switch v.A {
 	case "answer":
-		body = formText(a.FormValue, "answer")
+		// An option button answers with its ready answer; the form with typed text.
+		body = cmp.Or(v.O, formText(a.FormValue, "answer"))
 	case "reject":
 		body = formText(a.FormValue, "reason")
 	case "approve", "assign":

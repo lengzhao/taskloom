@@ -15,8 +15,12 @@ type Commit struct {
 	Kind, Body, RefID  string
 	// Files are file versions of the same task (see cap/file), kept as long as
 	// this commit; Links are external URLs, not snapshots of their pages.
-	Files        []string `json:",omitempty"`
-	Links        []Link   `json:",omitempty"`
+	Files []string `json:",omitempty"`
+	Links []Link   `json:",omitempty"`
+	// Options and Recommended are set only on a question commit: the ready
+	// answers it offers and the one its asker recommends (see cap/question).
+	Options      []string `json:",omitempty"`
+	Recommended  string   `json:",omitempty"`
 	BasisVersion int64
 	CreatedAt    time.Time
 	Sequence     int64

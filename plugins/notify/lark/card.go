@@ -19,7 +19,7 @@ type cardInput struct {
 	Options                   []string      // addressee: the question's ready answers, one button each
 	Recommended               string        // addressee: the option the asker recommends
 	ResultID                  string        // reviewer: the result commit ID
-	Agents                    []agentOption // the person's own active Agents, at most 3
+	Agents                    []agentOption // the person's own active Agents
 	Self                      string        // owner role: "我来处理" assigns to this subject
 	Mention                   string        // Feishu ID (idType) @'d at the top; set only for a card in a topic
 }
@@ -34,7 +34,6 @@ const (
 
 const (
 	maxSummaryRunes = 300
-	maxAgentButtons = 3
 )
 
 type obj = map[string]any
@@ -95,17 +94,21 @@ func card(title, template string, elements []any) []byte {
 	return b
 }
 
-func assignButtons(in cardInput) []any {
-	var out []any
-	agents := in.Agents
-	if len(agents) > maxAgentButtons {
-		agents = agents[:maxAgentButtons]
+func agentControl(agents []agentOption, v cbValue, kind string) []any {
+	switch len(agents) {
+	case 0:
+		return nil
+	case 1:
+		v.S = agents[0].Subject
+		return []any{callbackButton("交给 "+agents[0].Name, v.A+"_0", kind, v, false)}
 	}
-	for i, a := range agents {
-		out = append(out, callbackButton("交给 "+a.Name, "assign_"+itoa(i), "default",
-			cbValue{A: "assign", T: in.TaskID, S: a.Subject}, false))
+	options := make([]obj, 0, len(agents))
+	for _, agent := range agents {
+		options = append(options, obj{"text": text(agent.Name), "value": agent.Subject})
 	}
-	return out
+	v.A += "_pick"
+	return []any{obj{"tag": "select_static", "name": v.A, "placeholder": text("交给 Agent"),
+		"options": options, "behaviors": []any{obj{"type": "callback", "value": v}}}}
 }
 
 // optionButtons answers the question with one click per ready answer; the
@@ -158,7 +161,7 @@ func renderCard(in cardInput) []byte {
 		)
 	case "assignee":
 		head = cmp.Or(in.Head, "分给你处理")
-		els = append(lead(head, summary), assignButtons(in)...)
+		els = append(lead(head, summary), agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID}, "default")...)
 	case "owner":
 		head = cmp.Or(in.Head, "等你安排")
 		els = lead(head, summary)
@@ -166,7 +169,7 @@ func renderCard(in cardInput) []byte {
 			els = append(els, callbackButton("我来处理", "assign_self", "primary",
 				cbValue{A: "assign", T: in.TaskID, S: in.Self}, false))
 		}
-		els = append(els, assignButtons(in)...)
+		els = append(els, agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID}, "default")...)
 	default:
 		return nil
 	}

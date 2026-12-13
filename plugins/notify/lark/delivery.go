@@ -324,7 +324,7 @@ func (n *Notifier) cardFor(ctx context.Context, subject string, w wait) cardInpu
 	return in
 }
 
-// agentsOf lists the person's own active Agents, at most three, as assign targets.
+// agentsOf lists the person's own active Agents as assign targets.
 func (n *Notifier) agentsOf(ctx context.Context, owner string) []agentOption {
 	agents, err := n.d.Members.AgentsOf(ctx, n.c.Tenant, owner)
 	if err != nil {
@@ -332,7 +332,7 @@ func (n *Notifier) agentsOf(ctx context.Context, owner string) []agentOption {
 		return nil
 	}
 	var out []agentOption
-	for _, a := range agents[:min(len(agents), maxAgentButtons)] {
+	for _, a := range agents {
 		name := a.Name
 		if name == "" {
 			name = a.Subject

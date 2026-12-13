@@ -2,6 +2,7 @@ package lark
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -200,5 +201,23 @@ func TestRunRestartsWSFailure(t *testing.T) {
 		32 * time.Second, time.Minute, time.Minute}
 	if len(waits) < len(want) || !reflect.DeepEqual(waits[:len(want)], want) {
 		t.Fatalf("backoff %v", waits)
+	}
+}
+
+func TestAgentOptionFromBothTransports(t *testing.T) {
+	ev := sdkEvent()
+	ev.Event.Action.Option = "agent:four"
+	ev.Event.Action.Value = map[string]any{"a": "delegate_pick", "t": "t1", "b": 2}
+	a, err := actionFromSDK(ev, "user_id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cb callback
+	if err = json.Unmarshal([]byte(`{"event":{"action":{"option":"agent:four","value":{"a":"delegate_pick","t":"t1","b":2}}}}`), &cb); err != nil {
+		t.Fatal(err)
+	}
+	b := cb.action("user_id")
+	if a.Option != "agent:four" || b.Option != a.Option || a.Value.B != 2 || a.Value != b.Value {
+		t.Fatal(a, b)
 	}
 }

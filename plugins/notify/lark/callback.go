@@ -11,8 +11,11 @@ import (
 
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/execution"
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
@@ -53,6 +56,7 @@ type callback struct {
 			OpenID string `json:"open_id"`
 		} `json:"operator"`
 		Action struct {
+			Option    string         `json:"option"`
 			Value     cbValue        `json:"value"`
 			FormValue map[string]any `json:"form_value"`
 		} `json:"action"`
@@ -65,6 +69,7 @@ type callback struct {
 // action is a card click independent of how it arrived: the HTTP callback
 // and the long connection both convert to it before act.
 type action struct {
+	Option                             string
 	EventID, OperatorID, OpenMessageID string
 	Value                              cbValue
 	FormValue                          map[string]any
@@ -76,7 +81,7 @@ func (cb callback) action(idType string) action {
 	if idType == "open_id" {
 		op = cb.Event.Operator.OpenID
 	}
-	return action{EventID: cb.Header.EventID, OperatorID: op,
+	return action{Option: cb.Event.Action.Option, EventID: cb.Header.EventID, OperatorID: op,
 		OpenMessageID: cb.Event.Context.OpenMessageID, Value: cb.Event.Action.Value, FormValue: cb.Event.Action.FormValue}
 }
 
@@ -154,6 +159,20 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 		n.warnNoOperator()
 		return "error", toastStale
 	}
+	if a.Value.A == "delegate_pick" || a.Value.A == "assign_pick" {
+		if a.Option == "" || a.Value.S != "" {
+			return chat.ToastError, toastStale
+		}
+		a.Value.A = strings.TrimSuffix(a.Value.A, "_pick")
+		a.Value.S = a.Option
+		// The shared root checks the current assignee's agents in delegate.
+		if a.Value.A == "assign" && !n.ownsAgent(ctx, n.c.Provider+":"+a.OperatorID, a.Option) {
+			return chat.ToastWarning, chat.ToastChanged
+		}
+	}
+	if a.Value.A == "delegate" {
+		return n.delegate(ctx, a)
+	}
 	return n.chat.Act(ctx, chat.Click{EventID: a.EventID, Sender: a.OperatorID, MessageID: a.OpenMessageID,
 		Value: a.Value, Form: a.FormValue})
 }
@@ -203,4 +222,47 @@ func (n *Notifier) memberName(ctx context.Context, subject string) string {
 func reply(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// A shared root has no per-recipient delivery. Verify the stored message,
+// then read as the clicker and check their current role and agent membership.
+func (n *Notifier) delegate(ctx context.Context, a action) (string, string) {
+	v := a.Value
+	if !n.c.Topics || a.EventID == "" || a.OpenMessageID == "" || v.T == "" || v.S == "" || v.B <= 0 {
+		return chat.ToastError, toastStale
+	}
+	tp, err := n.d.Store.TaskTopicByRoot(ctx, n.c.Tenant, a.OpenMessageID)
+	if err != nil || tp.TaskID != v.T || tp.Frozen {
+		return chat.ToastError, toastStale
+	}
+	subject := n.c.Provider + ":" + a.OperatorID
+	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
+	if err != nil {
+		return chat.ToastError, chat.ToastForbidden
+	}
+	defer release()
+	view, err := n.d.Queries.Read(ctx, token, v.T, taskview.TimelineFilter{Limit: 1})
+	if err != nil || view.Assignee != subject {
+		return chat.ToastError, "仅当前处理人可转交"
+	}
+	if view.Position.Status != flow.PhaseActive || view.NextActor != taskview.ActorAssignee || !view.ForMe || !view.CanAssign || view.Task.BasisVersion != v.B {
+		return chat.ToastWarning, chat.ToastChanged
+	}
+	if !n.ownsAgent(ctx, subject, v.S) {
+		return chat.ToastWarning, chat.ToastChanged
+	}
+	_, err = n.d.Executions.Assign(ctx, token, via+":"+a.EventID, execution.Assignment{TaskID: v.T, Subject: v.S})
+	if err != nil {
+		return chat.ToastError, chat.ToastFailed
+	}
+	return chat.ToastSuccess, chat.ToastDone
+}
+
+func (n *Notifier) ownsAgent(ctx context.Context, subject, target string) bool {
+	for _, agent := range n.agentsOf(ctx, subject) {
+		if agent.Subject == target {
+			return true
+		}
+	}
+	return false
 }

@@ -13,6 +13,8 @@ import (
 
 // topicInput is everything a topic's root card shows.
 type topicInput struct {
+	Agents                  []agentOption
+	Basis                   int64
 	TaskID, Title, Link     string
 	Status                  string // from topicStatus
 	Owner, Assignee, Parent string // display names; Parent "" means no parent
@@ -98,6 +100,7 @@ func renderTopicRoot(in topicInput) []byte {
 	if l := truncate(in.Latest, maxLatestRunes); l != "" {
 		els = append(els, obj{"tag": "div", "text": text("最新：" + l + "　" + in.LatestAt.Format("01-02 15:04"))})
 	}
+	els = append(els, agentControl(in.Agents, cbValue{A: "delegate", T: in.TaskID, B: in.Basis}, "primary")...)
 	els = append(els, linkButton(in.Link))
 	if in.Parent != "" && in.ParentLink != "" {
 		b := linkButton(in.ParentLink)

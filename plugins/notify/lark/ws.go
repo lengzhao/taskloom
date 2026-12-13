@@ -44,6 +44,7 @@ func actionFromSDK(ev *larkcallback.CardActionTriggerEvent, idType string) (acti
 		return a, err
 	}
 	a.EventID, a.OperatorID = ev.EventV2Base.Header.EventID, op
+	a.Option = ev.Event.Action.Option
 	a.OpenMessageID, a.FormValue = ev.Event.Context.OpenMessageID, ev.Event.Action.FormValue
 	return a, nil
 }

@@ -12,6 +12,7 @@ import (
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
@@ -108,7 +109,7 @@ func (n *Notifier) openTopic(ctx context.Context, projectID string, isNew bool, 
 	} else if from, err = n.d.Commits.Last(ctx, n.c.Tenant, view.Task.ID); err != nil && !errors.Is(err, fault.ErrNotFound) {
 		return err
 	}
-	root, err := n.api.sendToChat(ctx, chat.ChatID, "interactive", renderTopicRoot(n.rootInput(view)))
+	root, err := n.api.sendToChat(ctx, chat.ChatID, "interactive", renderTopicRoot(n.rootInput(ctx, view)))
 	if err != nil {
 		n.warn("topic root send failed; retried on the next change", view.Task.ID, err)
 		return ctx.Err()
@@ -311,7 +312,7 @@ func (n *Notifier) refreshRoot(ctx context.Context, tp notify.TaskTopic, force b
 	if err = n.loadNames(ctx); err != nil {
 		return tp, err
 	}
-	err = n.api.update(ctx, tp.RootMessageID, renderTopicRoot(n.rootInput(view)))
+	err = n.api.update(ctx, tp.RootMessageID, renderTopicRoot(n.rootInput(ctx, view)))
 	var refusedByFeishu *apiError
 	switch {
 	case err == nil:
@@ -347,7 +348,7 @@ func (n *Notifier) flushDirty(ctx context.Context) error {
 }
 
 // rootInput is what the root card shows for the owner's view of the task.
-func (n *Notifier) rootInput(v taskview.View) topicInput {
+func (n *Notifier) rootInput(ctx context.Context, v taskview.View) topicInput {
 	in := topicInput{TaskID: v.Task.ID, Title: v.Task.Title, Link: n.link(v.Task.ID),
 		Status: topicStatus(v, n.name), Owner: n.name(v.Task.Owner), Goal: v.Task.Goal, Hint: replyHint(n.c.Replies)}
 	if v.Assignee != "" {
@@ -367,6 +368,10 @@ func (n *Notifier) rootInput(v taskview.View) topicInput {
 	}
 	if v.Assignee != "" && n.isLark(v.Assignee) {
 		in.AssigneeAt = n.feishuID(v.Assignee)
+		if v.Position.Status == flow.PhaseActive && v.NextActor == taskview.ActorAssignee && !n.agents[v.Assignee] {
+			in.Agents = n.agentsOf(ctx, v.Assignee)
+			in.Basis = v.Task.BasisVersion
+		}
 	}
 	return in
 }

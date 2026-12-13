@@ -164,3 +164,15 @@ func LoopbackHost(host string) bool {
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
+
+// BaseURL is the API root the caller reached r through (scheme, Host and the
+// path before suffix), so an address handed back resolves for that same client
+// wherever the server is deployed. Behind a TLS-terminating proxy the scheme
+// comes from X-Forwarded-Proto.
+func BaseURL(r *http.Request, suffix string) string {
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host + strings.TrimSuffix(r.URL.Path, suffix)
+}

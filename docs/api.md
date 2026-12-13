@@ -40,6 +40,7 @@
 | 路径 | 说明 |
 | --- | --- |
 | POST /session、DELETE /session | Username/Password 登录（带 Bearer 返回 400）；登出吊销本会话的凭证，不影响其他会话 |
+| GET /connect.sh | 无需登录：本机一键接入脚本，默认地址为下载它时的 API 根地址，见[本机一键接入](mcp-adapter.md#本机一键接入) |
 | GET /session/providers | 无需登录：已配置的外部登录来源 `[{ID, Label}]`；未启用外部登录时该路由不存在（404） |
 | GET /session/oauth/{id} | 浏览器跳转到该来源授权（未知来源 404） |
 | GET /session/oauth/{id}/callback | 来源回跳：成功时设置会话 Cookie 并返回跳转到 `app` 的页面；任何失败都 302 到 `app?login=failed`，不区分原因 |
@@ -178,7 +179,8 @@
 |---|---|
 | `#/inbox`（默认） | 收件箱：只列 `ForMe` 的行（与侧栏计数一致），按待验收、等你处理分组，右侧预览选中的任务并可直接操作；宽度低于 1100px 不显示预览，点击进入详情 |
 | `#/joined` | 我参与的（列表行 `Joined` 为真且自己既非负责人也非处理人的任务） |
-| `#/agent-setup` | 凭证与 Agent（导航「管理」分组）：有效人类成员始终可见；「我的凭证」可签发新凭证（替换旧的）或作废自己的凭证；新建 Agent，列出名下全部 Agent（含已停用），可查看任务（`#/tasks?assignee=<该 Agent>`）、签发新凭证、作废凭证、停用/启用、改名（路由见[我的 Agent](#我的-agent)）；明文只在本次访问内显示 |
+| `#/agent-setup` | 凭证与 Agent（导航「管理」分组）：有效人类成员始终可见；「我的凭证」可签发新凭证（替换旧的）或作废自己的凭证；新建 Agent，列出名下全部 Agent（含已停用），可查看任务（`#/tasks?assignee=<该 Agent>`）、签发新凭证、作废凭证、停用/启用、改名（路由见[我的 Agent](#我的-agent)）；明文只在本次访问内显示；「本机一键接入」按客户端给出可复制的 `curl … /connect.sh | sh` 命令 |
+| `#/connect?callback=&state=&client=&days=` | 本机一键接入（由 `GET /connect.sh` 提供的脚本打开）：人选择名下已有的 Agent、新建 Agent 或本人，签发凭证后把凭证交给本机回调；回调不是明文 http 的回环地址时，改为显示凭证供粘贴。规则见[本机一键接入](mcp-adapter.md#本机一键接入) |
 | `#/goals`、`#/projects`、`#/projects/{id}` | 目标、项目列表、项目任务 |
 | `#/tasks?q=&project=&status=&tag=&owner=&assignee=&level=&layout=` | 全部任务；筛选和列表/看板视图写在地址里，刷新或分享链接得到同一视图。`owner`/`assignee` 取成员 Subject 或 `me`，`assignee` 另可取 `none`（未分配）和 `agents`（处理人是调用者名下任一有效 Agent，按 `GET /agents` 在页面上判断）。导航的我负责的（`?owner=me`）、我处理的（`?assignee=me`）、我的 Agent（`?assignee=agents`，名下有有效 Agent 时出现）就是这些筛选的链接；地址带有某链接的全部查询值时高亮该项，否则高亮全部任务 |
 | `#/task/{id}` | 任务详情；ID 不存在或无权查看时提示并回到收件箱 |

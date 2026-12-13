@@ -168,6 +168,7 @@ function renderAgentSetup(root) {
   for (const a of ownAgents) list.append(agentRow(a));
   if (!ownAgents.length && !creatingAgent) list.append(el('p', '你名下还没有 Agent。新建一个，签发凭证后粘贴到执行端即可接入。', 'muted setup-empty'));
   root.append(h('section', 'setup-section', h('div', 'setup-head', el('h3', '我的 Agent'), add), list));
+  root.append(connectSection());
 }
 // agentRow: the owner's actions on one Agent. Issuing a new credential,
 // revoking and deactivating make the old execution side fail on its next

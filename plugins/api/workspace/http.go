@@ -51,7 +51,7 @@ func New(c Config, d Deps) (*Module, error) {
 func (m *Module) Routes() []httpapi.Route {
 	routes := []httpapi.Route{}
 	for _, r := range []struct{ method, path, op string }{
-		{"GET", "/app", "ui.app"}, {"POST", "/session", "session.login"}, {"DELETE", "/session", "session.logout"},
+		{"GET", "/app", "ui.app"}, {"GET", "/connect.sh", "ui.connect-script"}, {"POST", "/session", "session.login"}, {"DELETE", "/session", "session.logout"},
 		{"GET", "/me", "session.viewer"}, {"POST", "/account/password", "identity.password.change"},
 		{"POST", "/account/profile", "identity.rename.self"},
 		{"POST", "/account/credential", "credential.self.issue"}, {"POST", "/account/credential/revoke", "credential.self.revoke"},
@@ -76,6 +76,10 @@ func (m *Module) Routes() []httpapi.Route {
 func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 	token := httpx.Credential(r)
 	path := r.URL.Path
+	if strings.HasSuffix(path, "/connect.sh") {
+		serveConnectScript(w, r)
+		return
+	}
 	if strings.HasSuffix(path, "/app") {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(page)

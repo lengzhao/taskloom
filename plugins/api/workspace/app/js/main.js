@@ -27,7 +27,9 @@ async function loadProviders() {
   try { const r = await fetch(prefix + '/session/providers'); if (r.ok) list = await r.json() } catch (e) {}
   $('providers').replaceChildren(...list.map(p => {
     const b = el('button', '用' + p.Label + '登录'); b.type = 'button';
-    b.onclick = () => { location.href = prefix + '/session/oauth/' + encodeURIComponent(p.ID) };
+    // The provider sends the browser back to app without the hash; keep the page
+    // asked for (such as #/connect from a local script) for start() to restore.
+    b.onclick = () => { if (location.hash) sessionStorage.setItem('taskloom.after-login', location.hash); location.href = prefix + '/session/oauth/' + encodeURIComponent(p.ID) };
     return b;
   }));
   $('providers').hidden = !list.length;
@@ -62,7 +64,8 @@ async function start() {
   await Promise.all([list(), probeSkills()]);
   $('work').hidden = false; $('login').hidden = true; $('logout').hidden = false;
   $('desktop-notify').hidden = !('Notification' in window) || Notification.permission !== 'default';
-  if (!location.hash) history.replaceState(null, '', location.pathname + location.search + formatRoute('inbox'));
+  const back = sessionStorage.getItem('taskloom.after-login'); sessionStorage.removeItem('taskloom.after-login');
+  if (!location.hash) history.replaceState(null, '', location.pathname + location.search + (back && back.startsWith('#/') ? back : formatRoute('inbox')));
   await dispatch();
 }
 

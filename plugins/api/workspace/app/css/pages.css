@@ -48,6 +48,8 @@ label.check input { width: auto }
 .setup-name { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap }
 .setup-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
 .setup-slot:not(:empty) { margin-top: 10px }
+.connect-pre { margin: 10px 0 0; padding: 8px 10px; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r) }
+.connect-pre code { white-space: pre; overflow-wrap: normal }
 .setup-empty { margin: 0; padding: 18px 0 }
 .setup-create { display: flex; align-items: center; gap: 10px }
 .setup-create input { flex: 1 1 auto; min-width: 0 }

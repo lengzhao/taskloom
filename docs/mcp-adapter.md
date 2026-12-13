@@ -4,7 +4,40 @@
 
 ## 接入
 
-Agent 的业务凭证由 `taskloom-admin -mode enroll-agent` 或管理员在工作台签发；人也可以用管理员签发给自己的凭证（或在工作台「凭证与 Agent」自助签发）接入，以本人身份工作（人工执行不绑定凭证）。以 Claude Code 为例：
+Agent 的业务凭证由所属人在工作台「凭证与 Agent」自助签发，或由管理员签发（含 `taskloom-admin -mode enroll-agent`）；人也可以签发自己的个人凭证接入，以本人身份工作（人工执行不绑定凭证）。
+
+### 本机一键接入
+
+Taskloom 自带接入脚本，路径是 `GET /v1/connect.sh`，无需登录。服务端在返回脚本时，会把脚本里的默认地址设成下载它时用的 API 根地址：取请求的 Host，scheme 按 TLS 或 `X-Forwarded-Proto` 判断，与 `find_skills` 的 base_url 规则相同；部署在反向代理后时，代理须保留原始 Host 并设置 `X-Forwarded-Proto`。这样脚本和 `#/connect` 页面始终来自同一个服务、同一个版本。为了防止 Host 被用来注入 shell 代码，不是 URL 字符的 Host 会被拒绝，返回 400。
+
+工作台「凭证与 Agent」页面的「本机一键接入」会按客户端给出一行命令，可以复制，也可以发给同事。在要接入的电脑上运行：
+
+```sh
+curl -fsSL 'https://taskloom.example.com/v1/connect.sh' | sh -s -- --target claude   # 或 codex、agentdock、env
+```
+
+整个流程分两步：
+
+1. 脚本在 `127.0.0.1` 起一个一次性回调端口，然后打开工作台 `#/connect`。你登录后选择以谁的身份接入：名下已有的 Agent、新建 Agent，或本人（个人凭证）。页面用「凭证与 Agent」同一套接口签发凭证，规则也相同：签发会替换该身份原有的凭证，页面会提示旧实例将失效。签发后，页面以表单 POST 把 `state` 和凭证交给回调。
+2. 脚本拿到凭证后先读 `GET /v1/me` 确认身份，再按 `--target` 写入对应位置：
+
+| target | 写入位置 |
+| --- | --- |
+| `claude` | 经 stdin 执行 `claude mcp add-json --scope user` |
+| `codex` | `$CODEX_HOME/config.toml` 的 `[mcp_servers.<name>]`，凭证放在 `http_headers` |
+| `agentdock` | 经 stdin 执行 `agentdock setup --platform taskloom --app-secret-stdin`。只接受 Agent 凭证；`--taskloom-owners` 默认是该 Agent 的所属人；`--` 之后的参数原样传给 `agentdock setup` |
+| `env` | `~/.taskloom/<subject>.env`，格式与 `deploy/agent/issue-credential.sh` 相同 |
+
+其他选项见 `sh -s -- --help`；用 `--api-url` 可以改用别的地址。
+
+这项功能没有新增业务接口，安全上有以下约束：
+
+- 页面只把凭证交给明文 http 回环地址（`127.0.0.1`、`localhost`、`[::1]`）上的 `/callback` 路径，并且必须带上脚本生成的随机 `state`。
+- 链接不符合条件时，页面改为显示凭证。没有 python3、使用了 `--paste`，或在 SSH 远程环境下，也是这种方式：从页面复制凭证，粘贴到等待中的脚本里。脚本从 `/dev/tty` 读取粘贴内容，所以在 `curl | sh` 下也能用。
+- 凭证不会出现在命令行参数、浏览器地址或脚本输出中。
+- 用外部登录时，页面会记住登录前的地址，登录后回到 `#/connect`。
+
+手动接入以 Claude Code 为例：
 
 ```sh
 claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \

@@ -267,9 +267,18 @@ function questionBoxes(ctx, parent) {
     const box = h('div', 'result',
       el('div', who(q.Asker) + ' 问 ' + (q.Addressee === ctx.d.Task.Owner ? '负责人 ' : '') + who(q.Addressee) + ' · ' + time(q.AskedAt), 'muted small'),
       el('p', q.Body));
+    const opts = optionList(q);
+    if (opts.length && !canAnswer) {
+      box.append(el('div', '选项：' + opts.map(o => o === q.Recommended ? o + '（推荐）' : o).join(' / '), 'muted small'));
+    }
     if (canAnswer) {
-      const body = textarea('Body', true, '回答后处理人可在任务中查看');
-      const f = h('form', null, body, h('div', 'actions', el('button', '回答', 'primary')));
+      const answerWith = text => ctx.send('/questions/' + encodeURIComponent(q.ID) + '/answer', { Body: text });
+      // One click answers with a ready answer; the recommended one leads as the primary button.
+      if (opts.length) box.append(h('div', 'actions', ...opts.map(o => o === q.Recommended
+        ? button(o + '（推荐）', () => answerWith(o), 'primary')
+        : button(o, () => answerWith(o)))));
+      const body = textarea('Body', true, opts.length ? '或自由回答，回答后处理人可在任务中查看' : '回答后处理人可在任务中查看');
+      const f = h('form', null, body, h('div', 'actions', el('button', '回答', opts.length ? '' : 'primary')));
       f.onsubmit = handle(() => ctx.send('/questions/' + encodeURIComponent(q.ID) + '/answer', { Body: body.value }));
       box.append(f);
     }
@@ -284,6 +293,11 @@ function questionBoxes(ctx, parent) {
     parent.append(box);
   }
   return mine;
+}
+// optionList puts the recommended ready answer first.
+function optionList(q) {
+  const opts = q.Options || [];
+  return q.Recommended ? [q.Recommended, ...opts.filter(o => o !== q.Recommended)] : opts;
 }
 function renderQuestions(ctx) {
   if (!ctx.w.Questions?.length) return null;

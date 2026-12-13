@@ -41,6 +41,9 @@ const (
 type OpenQuestion struct {
 	question.Question
 	Asker, Body string
+	// Options and Recommended are the ready answers the asker offered, if any.
+	Options     []string `json:",omitempty"`
+	Recommended string   `json:",omitempty"`
 	AskedAt     time.Time
 }
 

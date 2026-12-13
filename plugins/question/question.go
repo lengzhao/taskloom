@@ -3,6 +3,7 @@ package question
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lengzhao/pluginkit"
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -49,6 +50,36 @@ func NewQuestions(_ struct{}, d QuestionDeps) (*QuestionModule, error) {
 
 func validText(body string) bool { return strings.TrimSpace(body) != "" && len(body) <= 20000 }
 
+// options checks the ready answers of an Ask and returns them trimmed: none,
+// or MinOptions to MaxOptions distinct non-empty texts, and a recommendation
+// only among them.
+func options(in question.Ask) ([]string, string, error) {
+	rec := strings.TrimSpace(in.Recommended)
+	if len(in.Options) == 0 {
+		if rec != "" {
+			return nil, "", fault.Input(fault.CodeInvalid, "Recommended")
+		}
+		return nil, "", nil
+	}
+	if len(in.Options) < question.MinOptions || len(in.Options) > question.MaxOptions {
+		return nil, "", fault.Input(fault.CodeInvalid, "Options")
+	}
+	out := make([]string, 0, len(in.Options))
+	seen := map[string]bool{}
+	for _, o := range in.Options {
+		o = strings.TrimSpace(o)
+		if o == "" || utf8.RuneCountInString(o) > question.MaxOptionRunes || seen[o] {
+			return nil, "", fault.Input(fault.CodeInvalid, "Options")
+		}
+		seen[o] = true
+		out = append(out, o)
+	}
+	if rec != "" && !seen[rec] {
+		return nil, "", fault.Input(fault.CodeInvalid, "Recommended")
+	}
+	return out, rec, nil
+}
+
 // activeRound loads the task and requires its current active round.
 func (m *QuestionModule) activeRound(ctx context.Context, p identity.Principal, taskID string) (task.Task, flow.Position, error) {
 	t, e := m.d.Tasks.GetTask(ctx, p.Tenant, taskID)
@@ -65,8 +96,12 @@ func (m *QuestionModule) activeRound(ctx context.Context, p identity.Principal, 
 	return t, pos, nil
 }
 
+func (m *QuestionModule) newCommit(p identity.Principal, t task.Task, kind, body, ref string) commit.Commit {
+	return commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: kind, Body: body, RefID: ref, Author: p.ID, OwnerID: p.OwnerID, BasisVersion: t.BasisVersion}
+}
+
 func (m *QuestionModule) appendCommit(ctx context.Context, p identity.Principal, t task.Task, kind, body, ref string) (commit.Commit, error) {
-	c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: kind, Body: body, RefID: ref, Author: p.ID, OwnerID: p.OwnerID, BasisVersion: t.BasisVersion}
+	c := m.newCommit(p, t, kind, body, ref)
 	return c, m.d.Commits.Append(ctx, c)
 }
 
@@ -108,6 +143,10 @@ func (m *QuestionModule) Ask(ctx context.Context, token, key string, in question
 		if !validText(in.Body) {
 			return flow.Ref{}, fault.Input(fault.CodeRequired, "Body")
 		}
+		opts, rec, e := options(in)
+		if e != nil {
+			return flow.Ref{}, e
+		}
 		t, pos, e := m.activeRound(tx, p, in.TaskID)
 		if e != nil {
 			return flow.Ref{}, e
@@ -119,8 +158,9 @@ func (m *QuestionModule) Ask(ctx context.Context, token, key string, in question
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		c, e := m.appendCommit(tx, p, t, "question", in.Body, "")
-		if e != nil {
+		c := m.newCommit(p, t, "question", in.Body, "")
+		c.Options, c.Recommended = opts, rec
+		if e = m.d.Commits.Append(tx, c); e != nil {
 			return flow.Ref{}, e
 		}
 		if e = m.d.Questions.CreateQuestion(tx, question.Question{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), RoundID: pos.RoundID, CommitID: c.ID, Addressee: to}); e != nil {

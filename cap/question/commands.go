@@ -12,9 +12,24 @@ import (
 // caller saw; Answer replies to one open question of the current round.
 // Addressee is optional: empty asks the task owner; otherwise it must be a
 // current task participant and active member other than the asker.
+//
+// Options are optional ready answers, MinOptions to MaxOptions distinct
+// texts of at most MaxOptionRunes runes each; the addressee may pick one or
+// still answer freely. Recommended, when set, is the one option the asker
+// recommends and must equal one of Options.
 type Ask struct {
 	TaskID, RoundID, Body, Addressee string
+	Options                          []string `json:",omitempty"`
+	Recommended                      string   `json:",omitempty"`
 }
+
+// Limits on the ready answers of a question.
+const (
+	MinOptions     = 2
+	MaxOptions     = 5
+	MaxOptionRunes = 100
+)
+
 type Answer struct {
 	TaskID, QuestionID, Body string
 }

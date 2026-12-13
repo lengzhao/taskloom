@@ -175,7 +175,10 @@ type snapshot struct {
 		Status     string
 		ProgressAt time.Time
 	}
-	Questions []struct{ ID string }
+	Questions []struct {
+		ID, Recommended string
+		Options         []string
+	}
 }
 
 func TestAgentWorksATaskThroughMCP(t *testing.T) {
@@ -244,13 +247,25 @@ func TestAgentWorksATaskThroughMCP(t *testing.T) {
 		t.Fatal("viewer or askable participants", task["you"], task["participants"])
 	}
 
-	asked := f.ok("ask", map[string]string{"task_id": id, "basis": started["basis"].(string), "question": "CSV 还是 Excel？"})
+	// Ready answers are checked: the recommendation must be one of them.
+	if text, isErr := f.tool("ask", map[string]any{"task_id": id, "basis": started["basis"].(string), "question": "CSV 还是 Excel？", "options": []string{"CSV", "Excel"}, "recommended": "PDF"}); !isErr || !strings.Contains(text, "Recommended") {
+		t.Fatal("unknown recommendation accepted", text)
+	}
+	if text, isErr := f.tool("ask", map[string]any{"task_id": id, "basis": started["basis"].(string), "question": "CSV 还是 Excel？", "options": []string{"CSV"}}); !isErr || !strings.Contains(text, "Options") {
+		t.Fatal("a single option accepted", text)
+	}
+	asked := f.ok("ask", map[string]any{"task_id": id, "basis": started["basis"].(string), "question": "CSV 还是 Excel？", "options": []string{" CSV ", "Excel"}, "recommended": "CSV"})
 	f.ownerCall("GET", "/tasks/"+id, nil, &w)
 	if len(w.Questions) != 1 || w.NextActor != "addressee" {
 		t.Fatal("question not waiting on the owner it was asked of", w.NextActor)
 	}
 	if q := f.ok("read_task", map[string]string{"task_id": id})["open_questions"].([]any)[0].(map[string]any); q["for_you"] != false {
 		t.Fatal("a question to the owner is marked for the agent", q)
+	} else if opts, _ := json.Marshal(q["options"]); string(opts) != `["CSV","Excel"]` || q["recommended"] != "CSV" {
+		t.Fatal("ready answers not read back trimmed", q)
+	}
+	if w.Questions[0].Recommended != "CSV" || len(w.Questions[0].Options) != 2 {
+		t.Fatal("task view misses ready answers", w.Questions[0])
 	}
 	f.ownerCall("POST", "/tasks/"+id+"/questions/"+w.Questions[0].ID+"/answer", map[string]string{"Body": "用 CSV"}, nil)
 	task = f.ok("read_task", map[string]string{"task_id": id})

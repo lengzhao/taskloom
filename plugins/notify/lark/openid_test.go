@@ -135,12 +135,14 @@ type recQuestions struct {
 	question.Commands
 	mu     sync.Mutex
 	tokens []string
+	bodies []string
 }
 
-func (q *recQuestions) Answer(_ context.Context, token, _ string, _ question.Answer) (flow.Ref, error) {
+func (q *recQuestions) Answer(_ context.Context, token, _ string, in question.Answer) (flow.Ref, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.tokens = append(q.tokens, token)
+	q.bodies = append(q.bodies, in.Body)
 	return flow.Ref{}, nil
 }
 
@@ -251,5 +253,19 @@ func TestCallbackMissingOperatorWarnsRateLimited(t *testing.T) {
 	ev := sdkEvent()
 	if _, err := actionFromSDK(ev, "open_id"); !errors.Is(err, errNoOperator) {
 		t.Fatalf("ws error %v", err)
+	}
+}
+
+// An option button answers with its ready answer, without any typed text.
+func TestCallbackOptionAnswers(t *testing.T) {
+	e := newTopicEnv(t)
+	e.idType = "open_id"
+	rq := &recQuestions{}
+	e.questions = rq
+	e.st.rows["lark:ou_1/t1"] = notify.Delivery{Tenant: "t", Subject: "lark:ou_1", TaskID: "t1", Role: "addressee", Object: "q1", MessageID: "om1"}
+	n := e.notifier(t, false, stubEvents{})
+	a := action{EventID: "ev1", OperatorID: "ou_1", OpenMessageID: "om1", Value: cbValue{A: "answer", T: "t1", Q: "q1", O: "CSV"}}
+	if _, toast := n.act(context.Background(), a); toast != toastDone || len(rq.bodies) != 1 || rq.bodies[0] != "CSV" {
+		t.Fatalf("toast %q, answers %v", toast, rq.bodies)
 	}
 }

@@ -112,7 +112,7 @@
 | POST /review | CommitID（当前结果 commit）、Outcome（approved/rejected）、Reason（退回必填） |
 | POST /cancel | 无字段 |
 | POST /restart | RoundID；重开已取消的任务为新一轮；活跃与已完成任务返回冲突（活跃任务用验收退回、转交或修改约定） |
-| POST /questions | RoundID、Body、可选 Addressee（空为负责人；可为任一有效成员，不在任务中时同事务加为参与者，使其可读任务并回答）；已失效执行的 Agent 实例返回 409，同评论 |
+| POST /questions | RoundID、Body、可选 Addressee（空为负责人；可为任一有效成员，不在任务中时同事务加为参与者，使其可读任务并回答）、可选 Options（2–5 个互不相同、各不超过 100 字的候选答案）与 Recommended（须等于其中一项）；选项随提问 commit 不可变保存，任务视图的 `Questions` 带出，工作台和飞书卡片显示为一键作答按钮（推荐项在前并高亮），点选即以该选项文本作为回答 Body，仍可自由回答；已失效执行的 Agent 实例返回 409，同评论 |
 | POST /questions/{qid}/answer | Body；仅被提问人回答当前轮问题 |
 | POST /questions/{qid}/close | Reason（必填）；提问人或负责人关闭当前轮未答问题，写 `question.closed` commit 并视同已结，不再阻止完成；被提问人用回答，不能关闭 |
 

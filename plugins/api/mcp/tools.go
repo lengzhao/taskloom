@@ -188,8 +188,11 @@ func toolList() []tool {
 		{"list_people", "查找空间内的有效成员（用户与 Agent），用于 ask 的 to 或 create_task 的 owner/assignee。按 ID 或昵称片段搜索（name 为昵称，未设置时为空），按 subject 排序分页：返回 next 时，把它作为 after 取下一页。", schema(nil, map[string]any{"query": str("可选：ID 或昵称中包含的文字"), "kind": map[string]any{"type": "string", "enum": []string{"human", "agent"}, "description": "可选：只列用户或只列 Agent"}, "after": str("可选：上一页返回的 next")})},
 		{"start_work", "认领并开始执行任务。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis})},
 		{"post_message", "在任务时间线留言：汇报进度、回复人的引导，可附文件和链接。留言会更新你的最近进展时间，但不算交付结果。text、files、links 至少一项。", schema([]string{"task_id"}, map[string]any{"task_id": task, "text": str("留言内容"), "files": filesProp, "links": linksProp})},
-		{"ask", "提问或请求协助（说明问题、为何卡住、可选方案和建议）。默认问任务负责人；需要别人协助时用 to 指定空间内任一有效成员（用 list_people 查找）；对方不在任务中时会自动加为参与者。问题未回答前任务不能完成；回答会出现在 read_task 的时间线中。", schema([]string{"task_id", "basis", "question"}, map[string]any{"task_id": task, "basis": basis, "question": str("问题内容"), "to": str("可选：被提问人的 ID（list_people 返回的 subject）；留空为负责人")})},
-		{"answer_question", "回答别人向你提的问题（read_task 的 open_questions 中 for_you 为 true 的那条）。", schema([]string{"task_id", "question_id", "text"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "text": str("回答内容")})},
+		{"ask", "提问或请求协助（说明问题、为何卡住）。需要对方做选择时，用 options 给出 2-" + strconv.Itoa(question.MaxOptions) + " 个可直接作答的选项，并用 recommended 标出你推荐的一项（在 question 里简述推荐理由），对方点一下即可回答，也可以自由回答。默认问任务负责人；需要别人协助时用 to 指定空间内任一有效成员（用 list_people 查找）；对方不在任务中时会自动加为参与者。问题未回答前任务不能完成；回答会出现在 read_task 的时间线中。", schema([]string{"task_id", "basis", "question"}, map[string]any{"task_id": task, "basis": basis, "question": str("问题内容"),
+			"options":     map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": question.MaxOptionRunes}, "minItems": question.MinOptions, "maxItems": question.MaxOptions, "description": "可选但建议：互不相同的候选答案，每项不超过 " + strconv.Itoa(question.MaxOptionRunes) + " 字，被提问人可直接点选"},
+			"recommended": str("可选但建议：你推荐的选项，须与 options 中某一项完全相同"),
+			"to":          str("可选：被提问人的 ID（list_people 返回的 subject）；留空为负责人")})},
+		{"answer_question", "回答别人向你提的问题（read_task 的 open_questions 中 for_you 为 true 的那条）。问题带 options 时可直接用其中一项作答，也可自由回答。", schema([]string{"task_id", "question_id", "text"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "text": str("回答内容")})},
 		{"close_question", "关闭你提的、已不再需要回答的问题（open_questions 中 asked_by 为你的那条），须写明理由；关闭后它不再阻止任务完成。", schema([]string{"task_id", "question_id", "reason"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "reason": str("为什么不再需要回答")})},
 		{"submit_result", "明确提交本轮的正式结果（交付物），可带文件和链接。需要已认领执行；再次提交会替换当前结果。result、files、links 至少一项。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis, "result": str("结果正文"), "files": filesProp, "links": linksProp})},
 		{"create_task", "新建任务。不带 parent_task_id 时是顶层任务：负责人默认是你的所属人，也可以用 owner 指定空间内任一有效用户（list_people 且 kind 为 human）。带 parent_task_id 时，把你正在执行的那个任务拆出子任务交给别人并行处理：需要你持有它当前有效的执行（已 start_work），负责人默认是该任务的负责人；required 为 true 时，父任务要等这个子任务完成才能提交结果，你的执行仍然有效，可以继续做自己的部分。新任务默认不需要负责人验收（提交有效结果即完成），需要验收时 acceptance 填 manual。可以用 assignee 同时指定处理人（可以是你自己），能指定谁由部署配置决定：指定 Agent 后它仍须 start_work 认领，指定人则对方立即开始；不指定就由负责人安排。可以用 tags 从空间标签中选分类（见 list_tags）。你不是负责人时会成为参与者，可以用 read_task 查看进度。", schema([]string{"title", "goal"}, map[string]any{"title": str("任务标题"), "parent_task_id": str("可选：你正在执行的任务 ID，填了就建为它的子任务，并归入它所在的项目；留空则建顶层任务"), "goal": str("期望结果：要达成什么（必填）"), "criteria": str("可选：验收标准"), "required": prop("boolean", "可选，仅子任务：true 表示父任务必须等它完成才能提交；默认 false"), "owner": str("可选：负责人 ID（必须是用户，不能是 Agent）；留空时顶层任务为你的所属人，子任务为父任务负责人"), "acceptance": map[string]any{"type": "string", "enum": []string{"manual", "none"}, "description": "可选：manual 表示结果须负责人验收；默认 none"}, "assignee": str("可选：处理人 ID（用户或 Agent，可以是你自己）"), "tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选：标签名称列表（list_tags 列出的 name），最多 10 个；只能在创建时选"}})},
@@ -221,7 +224,7 @@ func (a arguments) check() error {
 			if _, ok := v.(bool); !ok {
 				return invalid("参数 required 须为布尔值 true 或 false")
 			}
-		case "files", "links", "tags":
+		case "files", "links", "tags", "options":
 			if _, ok := v.([]any); !ok {
 				return invalid("参数 " + name + " 须为数组")
 			}
@@ -487,7 +490,16 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err = required(args, "question"); err != nil {
 			return "", err
 		}
-		s, err := m.d.Questions.Ask(ctx, c.token, key, question.Ask{TaskID: b.TaskID, RoundID: b.RoundID, Body: args.str("question"), Addressee: args.str("to")})
+		var opts []string
+		raw, _ := args["options"].([]any)
+		for _, v := range raw {
+			o, ok := v.(string)
+			if !ok {
+				return "", invalid("options 须为字符串数组")
+			}
+			opts = append(opts, o)
+		}
+		s, err := m.d.Questions.Ask(ctx, c.token, key, question.Ask{TaskID: b.TaskID, RoundID: b.RoundID, Body: args.str("question"), Addressee: args.str("to"), Options: opts, Recommended: args.str("recommended")})
 		if err != nil {
 			return "", err
 		}
@@ -580,7 +592,14 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, filter tas
 	}
 	questions := []map[string]any{}
 	for _, q := range w.Questions {
-		questions = append(questions, map[string]any{"id": q.ID, "question": q.Body, "asked_by": q.Asker, "asked_of": q.Addressee, "for_you": q.Addressee == w.Viewer, "asked_at": q.AskedAt.Format(time.RFC3339)})
+		item := map[string]any{"id": q.ID, "question": q.Body, "asked_by": q.Asker, "asked_of": q.Addressee, "for_you": q.Addressee == w.Viewer, "asked_at": q.AskedAt.Format(time.RFC3339)}
+		if len(q.Options) > 0 {
+			item["options"] = q.Options
+		}
+		if q.Recommended != "" {
+			item["recommended"] = q.Recommended
+		}
+		questions = append(questions, item)
 	}
 	timeline := []map[string]any{}
 	for _, cm := range commits {

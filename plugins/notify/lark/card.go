@@ -12,6 +12,8 @@ type cardInput struct {
 	Head                      string        // replaces the role's own head when set (被退回, 要求已更新)
 	Summary                   string        // goal / question body / result excerpt, at most 300 runes
 	QuestionID                string        // addressee
+	Options                   []string      // addressee: the question's ready answers, one button each
+	Recommended               string        // addressee: the option the asker recommends
 	ResultID                  string        // reviewer: the result commit ID
 	Agents                    []agentOption // the person's own active Agents, at most 3
 	Self                      string        // owner role: "我来处理" assigns to this subject
@@ -40,6 +42,8 @@ type cbValue struct {
 	Q string `json:"q,omitempty"`
 	C string `json:"c,omitempty"`
 	S string `json:"s,omitempty"`
+	// O is the ready answer an option button answers with.
+	O string `json:"o,omitempty"`
 }
 
 func text(s string) obj { return obj{"tag": "plain_text", "content": s} }
@@ -108,6 +112,25 @@ func assignButtons(in cardInput) []any {
 	return out
 }
 
+// optionButtons answers the question with one click per ready answer; the
+// recommended one comes first as the primary button.
+func optionButtons(in cardInput) []any {
+	var out []any
+	for i, o := range in.Options {
+		label, kind := o, "default"
+		if o == in.Recommended {
+			label, kind = o+"（推荐）", "primary"
+		}
+		b := callbackButton(label, "option_"+itoa(i), kind, cbValue{A: "answer", T: in.TaskID, Q: in.QuestionID, O: o}, false)
+		if o == in.Recommended {
+			out = append([]any{b}, out...)
+		} else {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 func itoa(i int) string { return string(rune('0' + i)) }
 
 // renderCard renders the card for the role the person is waiting in. An
@@ -119,7 +142,8 @@ func renderCard(in cardInput) []byte {
 	switch in.Role {
 	case "addressee":
 		head = cmp.Or(in.Head, "有人向你提问")
-		els = append(lead(head, summary), obj{
+		els = append(lead(head, summary), optionButtons(in)...)
+		els = append(els, obj{
 			"tag": "form", "name": "answer_form", "elements": []any{
 				input("answer", "输入你的回答"),
 				callbackButton("回答", "answer_submit", "primary",

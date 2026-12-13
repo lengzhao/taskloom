@@ -61,7 +61,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | start_work | execution.Commands.Open | 认领执行 |
 | post_message | taskcommand.Comment | 留言：进度、回复人的引导，可带 files（file_id 字符串数组）与 links（`{url, title}` 对象数组）；记录最近进展，不算交付 |
 | list_people | directory.People | 空间内有效成员（subject、name、kind），可按 ID 或昵称片段与 kind 过滤，按 subject 分页（next/after，每页 50）；供 ask 的 `to` 与 create_task 的 owner/assignee 选人 |
-| ask | question.Commands.Ask | 提问或请求协助：默认问负责人，`to` 可填任一有效成员（不在任务中时自动加为参与者）；未答前任务不能完成 |
+| ask | question.Commands.Ask | 提问或请求协助：默认问负责人，`to` 可填任一有效成员（不在任务中时自动加为参与者）；需要对方选择时建议带 `options` 与 `recommended`（规则见 [API](api.md)），对方可一键作答；未答前任务不能完成 |
 | answer_question | question.Commands.Answer | 回答别人向自己提的问题（open_questions 中 for_you 为 true） |
 | close_question | question.Commands.Close | 关闭自己提的、已不需要回答的问题（须写理由），关闭后不再阻止完成 |
 | submit_result | delivery.Commands.Submit | 明确提交结果；result、files、links 至少一项。返回本次实际提交的 `result_id`（幂等重放固定；本功能上线前写入的回执重放时不含此字段）、当前 `status`、`step`、`waiting`、`waiting_on_subtasks`、`next_actor` 与 basis；免验收完成、待验收和仍有待处理事项分别说明 |

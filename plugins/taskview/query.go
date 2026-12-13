@@ -105,7 +105,7 @@ func (s *Query) ReadFacts(ctx context.Context, t task.Task) (taskview.Snapshot, 
 			if e != nil {
 				return out, e
 			}
-			out.Questions = append(out.Questions, taskview.OpenQuestion{Question: q, Asker: c.Author, Body: c.Body, AskedAt: c.CreatedAt})
+			out.Questions = append(out.Questions, taskview.OpenQuestion{Question: q, Asker: c.Author, Body: c.Body, Options: c.Options, Recommended: c.Recommended, AskedAt: c.CreatedAt})
 		}
 	}
 	// Nobody can deliver before someone handles the task: say what is

@@ -786,7 +786,10 @@ func (n *Notifier) rootInput(v taskview.View) topicInput {
 		in.LatestAt = c.CreatedAt
 	}
 	if n.isLark(v.Task.Owner) {
-		in.Mention = n.feishuID(v.Task.Owner)
+		in.OwnerAt = n.feishuID(v.Task.Owner)
+	}
+	if v.Assignee != "" && n.isLark(v.Assignee) {
+		in.AssigneeAt = n.feishuID(v.Assignee)
 	}
 	return in
 }

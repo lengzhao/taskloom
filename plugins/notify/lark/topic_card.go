@@ -2,6 +2,7 @@ package lark
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ type topicInput struct {
 	Goal                    string // cut to maxGoalRunes
 	Latest                  string // newest activity, the first line of its reply text, cut to maxLatestRunes
 	LatestAt                time.Time
-	Mention                 string // Feishu ID (idType) the root card @s (the owner); "" does not @
+	OwnerAt, AssigneeAt     string // Feishu IDs (idType) shown as @ in place of the names; "" shows the name
 }
 
 const (
@@ -70,24 +71,15 @@ func topicTemplate(status string) string {
 }
 
 // renderTopicRoot renders the topic's first message. Goal, Latest and names
-// come from people or Agents, so they go in plain-text elements; only the
-// fixed labels and the owner @ are markdown.
+// come from people or Agents, so they go in plain-text elements; the meta
+// line turns markdown only to @ the owner or assignee, with every name in it
+// escaped.
 func renderTopicRoot(in topicInput) []byte {
 	var els []any
-	if in.Mention != "" {
-		els = append(els, markdown("<at id="+in.Mention+"></at>"))
-	}
 	if g := truncate(in.Goal, maxGoalRunes); g != "" {
 		els = append(els, obj{"tag": "div", "text": text(g)})
 	}
-	meta := "负责人：" + in.Owner
-	if in.Assignee != "" {
-		meta += "　处理人：" + in.Assignee
-	}
-	if in.Parent != "" {
-		meta += "　父任务：" + in.Parent
-	}
-	els = append(els, obj{"tag": "div", "text": text(meta)})
+	els = append(els, topicMeta(in))
 	if l := truncate(in.Latest, maxLatestRunes); l != "" {
 		els = append(els, obj{"tag": "div", "text": text("最新：" + l + "　" + in.LatestAt.Format("01-02 15:04"))})
 	}
@@ -98,6 +90,47 @@ func renderTopicRoot(in topicInput) []byte {
 		els = append(els, b)
 	}
 	return card("["+in.Status+"] "+in.Title, topicTemplate(in.Status), els)
+}
+
+// topicMeta is the line of owner, assignee and parent. A person with a Feishu
+// ID is an @ (the root card's @ also subscribes them to the topic); everyone
+// else is their name. Without any @ it is a plain-text element.
+func topicMeta(in topicInput) obj {
+	md := in.OwnerAt != "" || in.AssigneeAt != ""
+	who := func(name, id string) string {
+		switch {
+		case id != "":
+			return "<at id=" + id + "></at>"
+		case md:
+			return escapeMarkdown(name)
+		}
+		return name
+	}
+	meta := "负责人：" + who(in.Owner, in.OwnerAt)
+	if in.Assignee != "" {
+		meta += "　处理人：" + who(in.Assignee, in.AssigneeAt)
+	}
+	if in.Parent != "" {
+		meta += "　父任务：" + who(in.Parent, "")
+	}
+	if md {
+		return markdown(meta)
+	}
+	return obj{"tag": "div", "text": text(meta)}
+}
+
+// escapeMarkdown makes s literal in a card's markdown: every character that
+// markdown or its tags read becomes an HTML entity.
+func escapeMarkdown(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune("\\`*_~[]()<>&#+-!|{}.:", r) {
+			b.WriteString("&#" + strconv.Itoa(int(r)) + ";")
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 var replyLabels = map[string]string{

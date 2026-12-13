@@ -51,11 +51,11 @@ func rootJSON(t *testing.T, in topicInput) (title, template, body string) {
 		t.Fatal(err)
 	}
 	// json escapes < and >; undo that so assertions read naturally.
-	return m.Header.Title.Content, m.Header.Template, strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(string(b))
+	return m.Header.Title.Content, m.Header.Template, strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\u0026`, "&").Replace(string(b))
 }
 
 func TestTopicRootTitleAndMention(t *testing.T) {
-	in := topicInput{TaskID: "t1", Title: "[GCK-3] 性能基线", Status: "bot 处理中", Link: "http://x/t1", Owner: "我", Mention: "ou_1"}
+	in := topicInput{TaskID: "t1", Title: "[GCK-3] 性能基线", Status: "bot 处理中", Link: "http://x/t1", Owner: "我", OwnerAt: "ou_1"}
 	title, tpl, body := rootJSON(t, in)
 	if title != "[bot 处理中] [GCK-3] 性能基线" {
 		t.Fatalf("title %q", title)
@@ -63,11 +63,11 @@ func TestTopicRootTitleAndMention(t *testing.T) {
 	if tpl != "blue" {
 		t.Fatalf("template %q", tpl)
 	}
-	if !strings.Contains(body, "<at id=ou_1></at>") {
-		t.Fatalf("no mention: %s", body)
+	if !strings.Contains(body, "负责人：<at id=ou_1></at>") || strings.Contains(body, "负责人：我") {
+		t.Fatalf("owner not @: %s", body)
 	}
-	in.Mention = ""
-	if _, _, body = rootJSON(t, in); strings.Contains(body, "<at") {
+	in.OwnerAt = ""
+	if _, _, body = rootJSON(t, in); strings.Contains(body, "<at") || !strings.Contains(body, `{"content":"负责人：我","tag":"plain_text"}`) {
 		t.Fatalf("unexpected mention: %s", body)
 	}
 	for status, want := range map[string]string{"等 x 回答": "orange", "等待子任务": "orange", "已完成": "green", "已取消": "grey"} {
@@ -75,6 +75,18 @@ func TestTopicRootTitleAndMention(t *testing.T) {
 		if _, tpl, _ = rootJSON(t, in); tpl != want {
 			t.Errorf("%s: template %q want %q", status, tpl, want)
 		}
+	}
+}
+
+func TestTopicRootMetaMentions(t *testing.T) {
+	in := topicInput{Title: "x", Status: "s", Link: "http://x", Owner: "[a](http://e)", Assignee: "Rock", AssigneeAt: "ou_2", Parent: "*p*"}
+	_, _, body := rootJSON(t, in)
+	want := "负责人：&#91;a&#93;&#40;http&#58;//e&#41;　处理人：<at id=ou_2></at>　父任务：&#42;p&#42;"
+	if !strings.Contains(body, `{"content":"`+want+`","tag":"markdown"}`) {
+		t.Fatalf("meta: %s", body)
+	}
+	if strings.Count(body, "<at") != 1 {
+		t.Fatalf("extra mention: %s", body)
 	}
 }
 

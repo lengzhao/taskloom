@@ -40,7 +40,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 	path := f.String("credential-file", "", "enroll-agent: new private credential output file")
 	owner := f.String("owner", "", "enroll-agent: human owner ID")
 	name := f.String("name", "", "bootstrap: optional display name")
-	ttl := f.Duration("ttl", 24*time.Hour, "enroll-agent: credential lifetime (maximum 360 days)")
+	ttl := f.Duration("ttl", 24*time.Hour, "enroll-agent: credential lifetime (maximum 365 days)")
 	if err := f.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -55,7 +55,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 	// People sign in with a password and get no credential file; only an Agent
 	// instance receives one.
 	if agent && (*passwordStdin || *path == "" || *ttl <= 0 || *ttl > domain.MaxCredentialLifetime) {
-		fmt.Fprintln(errout, "enroll-agent requires credential-file and a ttl within 360 days, and takes no password")
+		fmt.Fprintln(errout, "enroll-agent requires credential-file and a ttl within 365 days, and takes no password")
 		return 2
 	}
 	// Recovering an external person restores the role only: they keep signing

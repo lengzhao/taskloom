@@ -35,3 +35,12 @@ func TestConnectScriptDefaultsToItsOwnAddress(t *testing.T) {
 		t.Fatalf("unsafe host served a script: %d", w.Code)
 	}
 }
+
+func TestCredentialDaysDefault(t *testing.T) {
+	if !strings.Contains(connectScript, "DAYS=365 ") || !strings.Contains(connectScript, "|360|365)") {
+		t.Fatal("connect script must default to 365 days and accept the previous maximum")
+	}
+	if !strings.Contains(string(page), "days.value = '365'") || !strings.Contains(string(page), "360, 365]") {
+		t.Fatal("credential lifetime picker must offer and default to 365 days")
+	}
+}

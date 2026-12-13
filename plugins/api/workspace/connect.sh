@@ -19,7 +19,7 @@ Usage: curl -fsSL <taskloom>/v1/connect.sh | sh -s -- [options] [-- agentdock se
                  env: $TASKLOOM_HOME/<subject>.env (TASKLOOM_API_URL, TASKLOOM_AUTHORIZATION)
   --api-url URL  Taskloom API root (default: where this script was downloaded from)
   --name N       MCP server name for claude/codex (default taskloom)
-  --days N       lifetime preselected on the page: 1, 7, 30, 90, 180 or 360 (default 30)
+  --days N       lifetime preselected on the page: 1, 7, 30, 90, 180, 360 or 365 (default 365)
   --owners LIST  agentdock: users whose tasks may wake the agent (default the Agent's owner)
   --paste        no local listener: copy the credential from the page and paste it here
   --no-browser   print the address instead of opening a browser
@@ -31,7 +31,7 @@ set -eu
 
 DEFAULT_API_URL=http://127.0.0.1:8899/v1
 API_URL=$DEFAULT_API_URL
-TARGET=claude NAME=taskloom DAYS=30 OWNERS='' PASTE=0 BROWSER=1
+TARGET=claude NAME=taskloom DAYS=365 OWNERS='' PASTE=0 BROWSER=1
 while [ $# -gt 0 ]; do
   case $1 in
     --api-url) API_URL=$2; shift 2 ;;
@@ -49,11 +49,19 @@ done
 API_URL=${API_URL%/}
 case $TARGET in claude|codex|agentdock|env) ;; *) echo "--target must be claude, codex, agentdock or env" >&2; exit 2 ;; esac
 case $NAME in *[!A-Za-z0-9_-]*|'') echo "--name may only use letters, digits, _ and -" >&2; exit 2 ;; esac
-case $DAYS in 1|7|30|90|180|360) ;; *) echo "--days must be 1, 7, 30, 90, 180 or 360" >&2; exit 2 ;; esac
+case $DAYS in 1|7|30|90|180|360|365) ;; *) echo "--days must be 1, 7, 30, 90, 180, 360 or 365" >&2; exit 2 ;; esac
 command -v curl >/dev/null || { echo "curl is required" >&2; exit 1; }
 case $TARGET in
   claude|codex|agentdock) command -v "$TARGET" >/dev/null || { echo "$TARGET is not on PATH" >&2; exit 1; } ;;
 esac
+if [ "$TARGET" = agentdock ]; then
+  setup_help=$(agentdock setup --help 2>&1) || { echo "Cannot inspect agentdock setup. Check your PATH." >&2; exit 1; }
+  case $setup_help in
+    *--restart-taskloom*) set -- --restart-taskloom "$@" ;;
+    *--taskloom-owners*) echo "Older AgentDock: automatic restart and account switching unavailable. Upgrade before switching accounts." >&2 ;;
+    *) echo "This agentdock does not support Taskloom. Upgrade it or check PATH before issuing credentials." >&2; exit 1 ;;
+  esac
+fi
 # macOS ships a python3 stub that only offers to install the developer tools.
 python3 -I -c 'import http.server' >/dev/null 2>&1 || PASTE=1
 
@@ -91,7 +99,7 @@ class H(BaseHTTPRequestHandler):
         got, secret = f.get("state", [""])[0], f.get("secret", [""])[0]
         if not secret or not hmac.compare_digest(got.encode(), state.encode()): return self.reply(400, "请求不匹配，请回到终端重新运行命令。")
         with open(out, "w") as w: w.write(secret)
-        self.reply(200, "凭证已交给本机命令，可以关闭此页并回到终端。")
+        self.reply(200, "本机已收到凭证。请返回终端完成可能的账号切换确认，并查看配置结果。")
         threading.Thread(target=srv.shutdown).start()
 srv = HTTPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
@@ -143,7 +151,7 @@ me=$(curl -fsS -H @"$work/auth" "$API_URL/me") || { echo "Taskloom rejected the 
 field() { printf '%s' "$1" | sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p"; }
 subject=$(field "$me" Subject) kind=$(field "$me" Kind)
 [ -n "$subject" ] || { echo "unexpected /me answer" >&2; exit 1; }
-echo "Connected as $subject ($kind)."
+echo "Taskloom credential verified for $subject ($kind). Configuring $TARGET..."
 mcp_url="$API_URL/mcp"
 
 case $TARGET in
@@ -169,7 +177,10 @@ agentdock)
     OWNERS=$(printf '%s' "$people" | sed -n "s/.*\"Subject\": *\"$subject\"[^}]*\"OwnerID\": *\"\([^\"]*\)\".*/\1/p")
     [ -n "$OWNERS" ] || { echo "could not read the Agent's owner; pass --owners" >&2; exit 1; }
   fi
-  printf '%s\n' "$secret" | agentdock setup --platform taskloom --taskloom-url "$API_URL" --taskloom-owners "$OWNERS" --app-secret-stdin "$@"
+  if ! printf '%s\n' "$secret" | agentdock setup --platform taskloom --taskloom-url "$API_URL" --taskloom-owners "$OWNERS" --app-secret-stdin "$@"; then
+    echo "AgentDock setup or restart failed. Check the error above. The new connection is not confirmed." >&2
+    exit 1
+  fi
   ;;
 env)
   dir=${TASKLOOM_HOME:-$HOME/.taskloom}

@@ -1306,9 +1306,9 @@ func TestCardEndNoteSaysWhy(t *testing.T) {
 	}
 }
 
-// A result the owner gets a review card for is not mirrored as well; one
+// A human result the owner gets a review card for is not mirrored as well; one
 // nobody reviews is.
-func TestTopicResultWithReviewCardNotMirrored(t *testing.T) {
+func TestTopicHumanResultWithReviewCardNotMirrored(t *testing.T) {
 	for _, reviewed := range []bool{true, false} {
 		e := newTopicEnv(t)
 		e.w.addTask("t1", "p1", 1)
@@ -1469,4 +1469,30 @@ func TestTopicRootDelegate(t *testing.T) {
 	if k, _ := n.act(context.Background(), a); k == chat.ToastSuccess || x.calls != 1 {
 		t.Fatal("stale click")
 	}
+}
+
+func TestTopicAgentResultRepliedOnceAlongsideReviewCard(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustSync(t, n)
+	root := e.st.topics["t1"].RootMessageID
+	e.w.addCommit("t1", "result", "接收到任务")
+	cs := e.w.commits["t1"]
+	res := &cs[len(cs)-1]
+	res.Author, res.OwnerID = "agent:a1", "lark:u1"
+	res.Links = []commit.Link{{Title: "交付链接", URL: "https://example.org/result"}}
+	e.w.tweak["t1"] = func(v *taskview.View) {
+		v.Result, v.ResultCommit = &delivery.Result{CommitID: res.ID}, res
+		v.Review = &acceptance.Review{CommitID: res.ID, Reviewer: "lark:owner", Outcome: acceptance.OutcomePending}
+		v.NextActor, v.ForMe = taskview.ActorReviewer, v.Viewer == "lark:owner"
+	}
+	e.resync(t, n)
+	e.resync(t, n)
+	replies := e.f.ops("reply")
+	if len(replies) != 2 || replies[0].Target != root || replies[1].Target != root || replies[0].Body["msg_type"] != "post" || replies[1].Body["msg_type"] != "interactive" {
+		t.Fatalf("expected one result and one review card in original thread: %+v", replies)
+	}
+	mustContain(t, "result", fmt.Sprint(replies[0].Body["content"]), "助手（提交结果）：接收到任务", "https://example.org/result")
+	mustContain(t, "review", fmt.Sprint(replies[1].Body["content"]), "等你验收")
 }

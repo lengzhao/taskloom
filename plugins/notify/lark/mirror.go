@@ -96,7 +96,7 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskvie
 
 // quietOf says which commits are not replied into the topic: an Agent's
 // comment, which only the root card's 最新 line shows, and a question or
-// result that its addressee or reviewer gets an action card for in this
+// human result that its addressee or reviewer gets an action card for in this
 // topic, which says the same and @s them. A card goes to an active Feishu
 // member of the project's group who did not write the commit, for the first
 // open question to them or the result under review now (see waitOf and
@@ -124,7 +124,9 @@ func (n *Notifier) quietOf(ctx context.Context, tp notify.TaskTopic, view taskvi
 				}
 			}
 		case "result":
-			return view.NextActor == taskview.ActorReviewer && view.Review != nil && resultOf(view) == c.ID &&
+			// An Agent's result is a standalone topic reply even when the
+			// reviewer also gets a card. Use attribution at submission time.
+			return c.OwnerID == "" && view.NextActor == taskview.ActorReviewer && view.Review != nil && resultOf(view) == c.ID &&
 				carded(view.Review.Reviewer, c.Author)
 		}
 		return false

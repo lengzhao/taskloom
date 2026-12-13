@@ -114,3 +114,4 @@ ul.attachments.chosen li { margin: 2px 0 }
 .project-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
 .project-card {text-align:left;min-height:120px}.project-card strong{display:block;margin-bottom:8px}
 @media(max-width:759.98px){.toolbar select{max-width:100%}.tag-admin form{flex-wrap:wrap}.tag-admin input,.tag-admin input[name=Name]{flex:1 1 140px}}
+.searchable { display: flex; flex-direction: column; gap: 6px }

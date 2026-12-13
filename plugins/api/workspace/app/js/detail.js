@@ -322,7 +322,7 @@ function assignForm(ctx, text) {
   const members = ctx.candidates;
   if (!members.length) return el('p', '暂无可分配的用户或 Agent。请联系管理员登记并启用成员，然后刷新页面。', 'muted');
   const input = memberSelect(members, '请选择用户或 Agent');
-  const f = h('form', null, field(text, input), h('div', 'actions', el('button', '分配', 'primary')));
+  const f = h('form', null, field(text, searchable(input)), h('div', 'actions', el('button', '分配', 'primary')));
   f.onsubmit = handle(() => ctx.send('/assign', { Subject: input.value }));
   return f;
 }
@@ -555,7 +555,7 @@ function renderComposer(ctx) {
     }
     if (to.children.length) {
       const body = textarea('Body', true, '说明问题、为什么卡住、需要对方做什么');
-      ask = h('form', null, field('问谁', to), field('问题', body),
+      ask = h('form', null, field('问谁', searchable(to)), field('问题', body),
         el('p', '可问任一成员；对方不在任务中时会自动加为参与者。未回答前任务不能完成。', 'muted small'),
         h('div', 'actions', el('button', '提问', 'primary')));
       ask.onsubmit = handle(async () => { await settle(await api(path + '/questions', 'POST', { RoundID: w.Position.RoundID, Body: body.value, Addressee: to.value }), d.Task.ID) });
@@ -659,7 +659,7 @@ function renderProps(ctx) {
   if (w.CanManage && humans.length) {
     const to = memberSelect(humans, '选择新的负责人'), reason = el('input');
     reason.placeholder = '更换原因（可选）'; reason.maxLength = 2000;
-    const form = h('form', null, field('新的负责人', to), field('原因', reason), h('div', 'actions', el('button', '更换负责人')));
+    const form = h('form', null, field('新的负责人', searchable(to)), field('原因', reason), h('div', 'actions', el('button', '更换负责人')));
     form.onsubmit = handle(() => confirmThen('更换后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {
       await settle(await api(path + '/owner', 'POST', { Owner: to.value, SeenOwner: d.Task.Owner, Reason: reason.value }), d.Task.ID);
       notice('负责人已更换为 ' + to.value, { ok: true });
@@ -696,7 +696,7 @@ function renderProps(ctx) {
     const box = prop('参与者', joined.length ? ul : el('p', '暂无参与者；被提问或被分配的人会自动加入。', 'muted small'));
     if (d.CanEdit) {
       const input = memberSelect(candidates.filter(m => !joined.includes(m.Subject) && m.Subject !== d.Task.Owner), '请选择用户或 Agent');
-      const f = h('form', null, field('加入参与者', input), h('div', 'actions', el('button', '加入任务')));
+      const f = h('form', null, field('加入参与者', searchable(input)), h('div', 'actions', el('button', '加入任务')));
       f.onsubmit = handle(() => set(input.value, true)());
       box.append(h('details', null, el('summary', '加入参与者'), f));
     }

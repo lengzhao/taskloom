@@ -67,7 +67,7 @@ async function paintMembers(box, r, preselect = '') {
   const initialPassword = el('input'); initialPassword.type = 'password'; initialPassword.autocomplete = 'new-password'; initialPassword.minLength = 8; initialPassword.maxLength = 128; initialPassword.placeholder = '8–128 位';
   const passwordField = field('初始密码', initialPassword);
   const owner = memberSelect(members.filter(m => m.Kind === 'human' && m.Active), '请选择所属用户');
-  const ownerField = field('Agent 所属用户', owner);
+  const ownerField = field('Agent 所属用户', searchable(owner));
   function chooseKind() { ownerField.hidden = kind.value !== 'agent'; owner.required = kind.value === 'agent'; passwordField.hidden = kind.value !== 'human'; initialPassword.required = kind.value === 'human'; if (kind.value === 'agent') initialPassword.value = '' }
   kind.onchange = chooseKind; chooseKind();
   const create = h('form', 'panel', el('h3', '添加用户或 Agent'), field('成员类型', kind), field('用户名 / Agent 标识', id), field('昵称', displayName), passwordField, ownerField,

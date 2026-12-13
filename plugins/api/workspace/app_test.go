@@ -101,3 +101,14 @@ func TestAppListsAreFilterLinks(t *testing.T) {
 		}
 	}
 }
+
+// Long member pickers (assignee, whom to ask, owner, participants, Agent
+// owner) get a find box; the box has no name, so forms never submit it.
+func TestAppMemberPickersAreSearchable(t *testing.T) {
+	s := string(page)
+	for _, want := range []string{"function searchable(select", "查找昵称或 ID", "field('处理人（可选）', searchable(assignee))", "field('问谁', searchable(to))", "field('新的负责人', searchable(to))", "field('加入参与者', searchable(input))", "field(text, searchable(input))", "field('Agent 所属用户', searchable(owner))"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+}

@@ -253,7 +253,7 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const more = h('details', 'form-more', el('summary', '更多'),
     projectID ? null : projectField, field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance),
     h('div', null, el('span', '标签（可选）', 'small'), picker.node));
-  const form = h('form', null, field('标题', title), field('期望结果', goal), field('处理人（可选）', assignee), projectID ? projectField : null, more,
+  const form = h('form', null, field('标题', title), field('期望结果', goal), field('处理人（可选）', searchable(assignee)), projectID ? projectField : null, more,
     status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
   const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
   dlg.node.classList.add('wide');

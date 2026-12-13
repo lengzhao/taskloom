@@ -15,6 +15,7 @@ import (
 
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/skills"
+	"github.com/lengzhao/taskloom/runtime/httpx"
 )
 
 // skillShelf is what an Agent may do with the skill control plane: find
@@ -179,10 +180,4 @@ func (m *Module) readSkillFile(ctx context.Context, c call, name, file string) (
 
 // baseURL is the API root the caller reached this endpoint through, so a
 // signed path resolves for the same client wherever the server is deployed.
-func baseURL(r *http.Request) string {
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host + strings.TrimSuffix(r.URL.Path, "/mcp")
-}
+func baseURL(r *http.Request) string { return httpx.BaseURL(r, "/mcp") }

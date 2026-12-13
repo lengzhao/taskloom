@@ -73,6 +73,18 @@ func TestAppManagesOwnAgents(t *testing.T) {
 	}
 }
 
+// #/connect issues a credential for a local script (served at GET /connect.sh)
+// and hands it only to a plain-http loopback callback; anything else falls
+// back to showing it for a paste.
+func TestAppConnectsLocalClient(t *testing.T) {
+	s := string(page)
+	for _, want := range []string{"'connect'", "renderConnect", "LOOPBACK_HOSTS", "'127.0.0.1'", "u.protocol !== 'http:'", "u.pathname !== '/callback'", "sendToCallback", "form.method = 'POST'", "签发并交给本机", "我本人（个人凭证）", "+ 新建 Agent", "taskloom.after-login", "connectSection", "/connect.sh' | sh -s -- --target ", "本机一键接入"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+}
+
 // 我负责的, 我处理的 and 我的 Agent are links to filters of 全部任务, lit by
 // their query; the old pages are gone. The inbox shows exactly what the
 // sidebar counts, and space settings are for administrators only.

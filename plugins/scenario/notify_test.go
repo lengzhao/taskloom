@@ -811,6 +811,15 @@ func TestCallbackAnswersApprovesRejectsAndAssigns(t *testing.T) {
 		t.Fatal("not handed to the Agent", v.Assignee)
 	}
 
+	issued, err := f.security.IssueOwnAgent(f.ctx, u1, "issue-u1bot", "u1bot", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := f.query.List(f.ctx, issued.Secret, taskview.ListFilter{IDs: []string{handed}})
+	if err != nil || len(rows) != 1 || rows[0].DelegatedBy != "lark:u1" || rows[0].Task.Owner != "owner" {
+		t.Fatal("wrong delegation after card click", rows, err)
+	}
+
 	audits, _ := build.GetByID[record.AuditReader](f.graph, "sql")
 	list, e := audits.ListAudit(f.ctx, "t", 500)
 	if e != nil {

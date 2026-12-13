@@ -7,6 +7,7 @@ import (
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/lengzhao/pluginkit/build"
 	"github.com/lengzhao/taskloom/cap/acceptance"
@@ -232,5 +233,60 @@ func TestOverviewAndOwnerSelfAssignment(t *testing.T) {
 		if !errors.Is(e, fault.ErrInput) {
 			t.Fatal("bad id list accepted", e)
 		}
+	}
+}
+
+func TestHandlerDelegatesToOwnAgentForAnotherOwner(t *testing.T) {
+	f := setup(t, nil)
+	worker := f.human(t, "worker")
+	agent, err := f.security.CreateOwnAgent(f.ctx, worker, "new", "worker", "helper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := f.security.IssueOwnAgent(f.ctx, worker, "issue", agent, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := f.create(t)
+	id := d.Task.ID
+	if _, err = f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: id, Subject: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := f.query.Read(f.ctx, worker, id, taskview.TimelineFilter{})
+	if err != nil || !v.CanAssign || v.Assignee != v.Viewer || !v.ForMe {
+		t.Fatal("missing handover action", err)
+	}
+	if _, err = f.ex.Assign(f.ctx, worker, "delegate", execution.Assignment{TaskID: id, Subject: agent}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := f.query.List(f.ctx, issued.Secret, taskview.ListFilter{Mine: true})
+	if err != nil || len(rows) != 1 || rows[0].Task.ID != id || rows[0].DelegatedBy != "worker" || !rows[0].NeedsClaim || !rows[0].ForMe {
+		t.Fatal("agent inbox", rows, err)
+	}
+	humanRows, _, err := f.query.List(f.ctx, worker, taskview.ListFilter{IDs: []string{id}})
+	if err != nil || len(humanRows) != 1 || humanRows[0].DelegatedBy != "" {
+		t.Fatal("delegation disclosed to human", humanRows, err)
+	}
+	// Even assigning the same Agent again replaces the assigning actor.
+	if _, err = f.ex.Assign(f.ctx, f.owner, "owner-reassign", execution.Assignment{TaskID: id, Subject: agent}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err = f.query.List(f.ctx, issued.Secret, taskview.ListFilter{IDs: []string{id}})
+	if err != nil || len(rows) != 1 || rows[0].DelegatedBy != "" {
+		t.Fatal("stale delegation", rows, err)
+	}
+	if _, err = f.ex.Assign(f.ctx, worker, "delegate-again", execution.Assignment{TaskID: id, Subject: agent}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.ex.Open(f.ctx, issued.Secret, "claim", execution.Open{TaskID: id, BasisVersion: d.Task.BasisVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.results.Submit(f.ctx, issued.Secret, "submit", delivery.Submit{TaskID: id, ExecutionID: run.Execution.ID, Body: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.query.Read(f.ctx, f.owner, id, taskview.TimelineFilter{})
+	if err != nil || after.Task.Owner != d.Task.Owner || after.Position.Acceptance != d.Position.Acceptance || !after.CanReview || after.Assignee != agent {
+		t.Fatal("original owner must review agent result", err)
 	}
 }

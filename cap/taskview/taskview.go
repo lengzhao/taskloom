@@ -95,6 +95,9 @@ type Snapshot struct {
 // not a secret; its title shows only if readable), who must act next and when
 // its timeline last changed. ForMe says the caller is that next actor.
 type Summary struct {
+	// DelegatedBy is disclosed only to the assigned Agent when its own
+	// human owner made the current assignment.
+	DelegatedBy string `json:",omitempty"`
 	// Active rows only. NeedsClaim means the assignee lacks a writable
 	// execution, not that any external process has stopped.
 	NeedsClaim      bool `json:",omitempty"`

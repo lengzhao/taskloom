@@ -203,6 +203,9 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
   if (compact && questionBoxes(ctx, panel)) panel.classList.add('mine');
   // Only people sign in here; Agents work through the API.
   if (w.CanOpen) actions.append(button('开始处理', () => ctx.send('/start', claim), 'primary'));
+  if (canHandover(ctx) && w.Assignee === w.Viewer) {
+    actions.append(button('交给 Agent', () => delegateToAgent(ctx), compact ? 'primary' : ''));
+  }
   if (w.CanSubmit) {
     const body = textarea('Body', false, '填写本次任务的处理结果；也可以只交付文件或链接');
     const extra = attachInputs();
@@ -317,6 +320,41 @@ function memberSelect(members, placeholder) {
     select.append(option);
   }
   return select;
+}
+
+function canHandover({ active, w }) {
+  return active && w.CanAssign && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected' ||
+    w.ResultCommit?.BasisVersion < w.Task.BasisVersion);
+}
+
+async function delegateToAgent(ctx) {
+  const agents = myAgents();
+  if (!agents.length) {
+    const setup = agentSetupLink();
+    const dlg = openDialog('交给 Agent', h('div', null, el('p', '你名下还没有启用的 Agent。'), setup));
+    setup.onclick = () => dlg.close();
+    return dlg.closed;
+  }
+  const select = el('select'); select.required = true;
+  if (agents.length > 1) {
+    const empty = el('option', '请选择 Agent'); empty.value = ''; select.append(empty);
+  }
+  for (const a of agents) {
+    const option = el('option', memberLabel(a)); option.value = a.Subject; select.append(option);
+  }
+  const cancel = el('button', '取消'); cancel.type = 'button';
+  const form = h('form', null, el('strong', ctx.d.Task.Title), field('我的 Agent', searchable(select)),
+    el('p', '负责人仍是' + who(ctx.d.Task.Owner) + '，验收方式不变。转交后你当前的执行失效，未提交的内容不会发给 Agent。', 'muted small'),
+    h('div', 'actions', cancel, el('button', '确认转交', 'primary')));
+  const dlg = openDialog('交给 Agent', form);
+  let target;
+  cancel.onclick = dlg.close;
+  form.onsubmit = e => { e.preventDefault(); target = agents.find(a => a.Subject === select.value); dlg.close() };
+  select.focus();
+  await dlg.closed;
+  if (!target) return;
+  await ctx.send('/assign', { Subject: target.Subject });
+  notice('已交给 ' + memberLabel(target) + '，可在「我的 Agent」查看认领进度。', { ok: true });
 }
 
 function assignForm(ctx, text) {
@@ -676,7 +714,7 @@ function renderProps(ctx) {
     if (ex.ProgressAt && !ex.ProgressAt.startsWith('0001')) handler.append(el('div', '最近进展 ' + ago(ex.ProgressAt) + '（' + time(ex.ProgressAt) + '）', 'small muted'));
   }
   // A rejected result returns work to the executor; the owner may also hand it to someone else.
-  if (w.CanAssign && active && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected')) {
+  if (canHandover(ctx)) {
     // The owner of the handling Agent may take its work over in one step.
     if (myAgents().some(a => a.Subject === w.Assignee)) handler.append(h('div', 'actions', button('我来接手', () => confirmThen('接手后由你处理并提交结果，' + who(w.Assignee) + ' 当前的执行随即失效。继续？', () => ctx.send('/assign', { Subject: viewer.Subject })))));
     handler.append(h('details', null, el('summary', '更换处理人（用户或 Agent）'), assignForm(ctx, '选择新的处理人')));

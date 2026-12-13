@@ -35,12 +35,19 @@ type TimelineSource interface {
 	RejectedResults(ctx context.Context, tenant string, ids []string) (map[string]int, error)
 }
 
+// AssignmentReader joins the current assignee and assigning actor within
+// the same read transaction, using the existing execution store.
+type AssignmentReader interface {
+	execution.Reader
+	AssignedBy(ctx context.Context, tenant, taskID string) (string, error)
+}
+
 type QueryDeps struct {
 	Commits       TimelineSource         `json:"commits"`
 	Transactions  unitofwork.Viewer      `json:"transactions"`
 	Tasks         TaskSource             `json:"tasks"`
 	Flow          flow.Controller        `json:"flow"`
-	Executions    execution.Reader       `json:"executions"`
+	Executions    AssignmentReader       `json:"executions"`
 	Results       delivery.Reader        `json:"results"`
 	Reviews       acceptance.Reader      `json:"reviews"`
 	Identity      identity.Authenticator `json:"identity"`
@@ -349,6 +356,15 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
 			if f.Mine && !row.ForMe && !(v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || (p.Kind == "human" && p.ID == t.Owner))) {
 				return nil
+			}
+			if p.Kind == "agent" && p.OwnerID != "" && v.Assignee == p.ID && v.Position.Status == flow.PhaseActive {
+				by, err := s.d.Executions.AssignedBy(tx, t.Tenant, t.ID)
+				if err != nil {
+					return err
+				}
+				if by == p.OwnerID {
+					row.DelegatedBy = by
+				}
 			}
 			if v.Assignee != "" && v.Position.Status == flow.PhaseActive && v.NextActor != taskview.ActorReviewer {
 				ex, err := s.d.Executions.Current(tx, t.Tenant, t.ID)

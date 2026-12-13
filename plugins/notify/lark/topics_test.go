@@ -27,6 +27,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
+	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
 // The notifier logs every Feishu failure; the tests provoke many on purpose.
@@ -62,6 +63,10 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "tenant_access_token": "x", "expire": 7200})
 		return
 	}
+	if path == "bot/v3/info" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "bot": map[string]any{"open_id": "ou_bot"}})
+		return
+	}
 	raw, _ := io.ReadAll(r.Body)
 	var body map[string]any
 	_ = json.Unmarshal(raw, &body)
@@ -78,6 +83,8 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 		c.Op, c.Target = "rename", parts[3]
 	case len(parts) == 3:
 		c.Op, c.Target = "send", fmt.Sprint(body["receive_id"])
+	case len(parts) == 5 && parts[4] == "reactions":
+		c.Op, c.Target = "react", parts[3]
 	case len(parts) == 5:
 		c.Op, c.Target = "reply", parts[3]
 	default:
@@ -137,7 +144,8 @@ type world struct {
 	projects map[string]catalog.Project
 	// questions are each task's open questions, asked by the owner.
 	questions map[string][]taskview.OpenQuestion
-	files     map[string]string // file ID -> name
+	files     map[string]string            // file ID -> name
+	answered  map[string]question.Question // by question ID
 	// tweak, when set for a task, adjusts every view read of it.
 	tweak map[string]func(v *taskview.View)
 	seq   int64
@@ -145,7 +153,7 @@ type world struct {
 
 func newWorld() *world {
 	return &world{tasks: map[string]task.Task{}, phase: map[string]flow.Phase{}, parent: map[string]string{},
-		commits: map[string][]commit.Commit{}, questions: map[string][]taskview.OpenQuestion{}, tweak: map[string]func(*taskview.View){}, projects: map[string]catalog.Project{
+		commits: map[string][]commit.Commit{}, questions: map[string][]taskview.OpenQuestion{}, answered: map[string]question.Question{}, tweak: map[string]func(*taskview.View){}, projects: map[string]catalog.Project{
 			"p1": {ID: "p1", Name: "P1", Owner: "lark:owner", Members: []string{"lark:u1", "agent:a1", "admin"}},
 		}}
 }
@@ -186,6 +194,47 @@ func (s worldTasks) GetTask(_ context.Context, _, id string) (task.Task, error) 
 }
 func (worldTasks) AssignedBy(context.Context, string, string) (string, error) { return "", nil }
 func (worldTasks) InvitedBy(context.Context, az.Participant) (string, error)  { return "", nil }
+
+// GetQuestion finds an open question, or one answered through world.answer.
+func (s worldTasks) GetQuestion(_ context.Context, _, taskID, id string) (question.Question, error) {
+	for _, q := range s.w.questions[taskID] {
+		if q.ID == id {
+			return q.Question, nil
+		}
+	}
+	if q, ok := s.w.answered[id]; ok {
+		return q, nil
+	}
+	return question.Question{}, fault.ErrNotFound
+}
+
+func (s worldTasks) Get(_ context.Context, _, taskID, id string) (commit.Commit, error) {
+	for _, c := range s.w.commits[taskID] {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return commit.Commit{}, fault.ErrNotFound
+}
+
+// answer has addressee answer the open question: an answer commit, and the
+// question no longer open.
+func (w *world) answer(taskID, questionID, body string) {
+	qs := w.questions[taskID]
+	for i, q := range qs {
+		if q.ID != questionID {
+			continue
+		}
+		w.addCommit(taskID, "answer", body)
+		cs := w.commits[taskID]
+		a := &cs[len(cs)-1]
+		a.Author, a.Body, a.RefID = q.Addressee, body, q.CommitID
+		q.Question.AnswerCommitID = a.ID
+		w.answered[questionID] = q.Question
+		w.questions[taskID] = append(qs[:i:i], qs[i+1:]...)
+		return
+	}
+}
 
 type worldQueries struct {
 	taskview.Queries
@@ -309,6 +358,10 @@ type topicEnv struct {
 	questions question.Commands
 	// extra are more active members (see namedMembers).
 	extra []string
+	// replies is the configured reply mode ("" = off); comments, when set,
+	// is the comment command.
+	replies  string
+	comments chat.Commenter
 }
 
 func newTopicEnv(t *testing.T) *topicEnv {
@@ -323,10 +376,10 @@ func (e *topicEnv) notifier(t *testing.T, topics bool, ev stubEvents) *Notifier 
 		qs = e.questions
 	}
 	n, err := New(Config{Tenant: "t", Provider: "lark", AppID: "a", AppSecret: "s", EncryptKey: "k",
-		APIBase: e.f.srv.URL, AppURL: "http://127.0.0.1:8080/", Topics: topics, IDType: e.idType},
+		APIBase: e.f.srv.URL, AppURL: "http://127.0.0.1:8080/", Topics: topics, IDType: e.idType, Replies: e.replies},
 		Deps{Events: ev, Vouch: stubVouch{}, Members: namedMembers{inactive: e.inactive, extra: e.extra}, Tasks: worldTasks{e.w},
 			Queries: worldQueries{w: e.w}, Store: e.st, Executions: nopExec{}, Reviews: nopReview{}, Questions: qs,
-			Projects: worldProjects{e.w}, Commits: worldCommits{w: e.w}, Files: worldFiles{e.w}})
+			Projects: worldProjects{e.w}, Commits: worldCommits{w: e.w}, Files: worldFiles{e.w}, Comments: e.comments})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1307,5 +1360,38 @@ func TestTopicAgentCommentOnlyUpdatesRoot(t *testing.T) {
 	e.resync(t, n)
 	if lines := e.f.replyLines(); len(lines) != 1 || !strings.Contains(lines[0], "小明（留言）：看过了") {
 		t.Fatalf("person comment replies: %v", lines)
+	}
+}
+
+// A question card answered by its addressee, who is also the handler, keeps
+// the question and shows the answer when it turns static: 已回答, not 已变化.
+func TestCardAnsweredKeepsQuestion(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "", 1)
+	e.w.tweak["t1"] = func(v *taskview.View) {
+		if len(v.Questions) == 0 {
+			v.NextActor, v.Participants = taskview.ActorAssignee, []string{"lark:u1"}
+			v.ForMe = v.Viewer == "lark:u1"
+		}
+	}
+	n := e.notifier(t, false, stubEvents{})
+	mustSync(t, n)
+	e.w.ask("t1", "q1", "lark:u1")
+	e.resync(t, n)
+	card := e.st.rows["lark:u1/t1"]
+	if card.Role != "addressee" || card.MessageID == "" {
+		t.Fatalf("question card record %+v", card)
+	}
+	e.w.answer("t1", "q1", "按周")
+	e.resync(t, n)
+	var got string
+	for _, c := range e.f.ops("update") {
+		if c.Target == card.MessageID {
+			got = fmt.Sprint(c.Body["content"])
+		}
+	}
+	mustContain(t, "answered card", got, "老板 的提问", "能否确认", "小明 的回答：按周", noteAnswered)
+	if strings.Contains(got, noteMoved) || strings.Contains(got, "behaviors\":[{\"type\":\"callback") {
+		t.Fatalf("answered card: %s", got)
 	}
 }

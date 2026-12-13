@@ -132,7 +132,7 @@ func TestSummaryTruncatedAndDoneStatic(t *testing.T) {
 	if strings.Contains(string(b), strings.Repeat("字", 301)) || !strings.Contains(string(b), strings.Repeat("字", 300)) {
 		t.Fatal("summary not truncated to 300 runes")
 	}
-	d := parse(t, renderDone("标题", "https://x/t", "已处理"))
+	d := parse(t, renderDone("标题", "https://x/t", "已处理", doneInput{}))
 	if d["schema"] != "2.0" || d["config"].(node)["update_multi"] != true {
 		t.Fatal("done card needs schema 2.0 and update_multi")
 	}
@@ -141,7 +141,7 @@ func TestSummaryTruncatedAndDoneStatic(t *testing.T) {
 			t.Error("done card has behaviors")
 		}
 	})
-	if !strings.Contains(string(renderDone("标题", "https://x/t", "已处理")), "已处理") {
+	if !strings.Contains(string(renderDone("标题", "https://x/t", "已处理", doneInput{})), "已处理") {
 		t.Fatal("note missing")
 	}
 }

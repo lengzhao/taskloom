@@ -84,6 +84,14 @@ func (stubTasks) AssignedBy(context.Context, string, string) (string, error) {
 
 func (stubTasks) InvitedBy(context.Context, az.Participant) (string, error) { return "", nil }
 
+func (stubTasks) GetQuestion(context.Context, string, string, string) (question.Question, error) {
+	return question.Question{}, fault.ErrNotFound
+}
+
+func (stubTasks) Get(context.Context, string, string, string) (commit.Commit, error) {
+	return commit.Commit{}, fault.ErrNotFound
+}
+
 // stubQueries: lark:u1 waits on t1 as assignee unless err is set, which
 // fails every read.
 type stubQueries struct {
@@ -130,6 +138,47 @@ type memStore struct {
 	onSaveTopic func(notify.TaskTopic)
 	// saveErr, when set, fails every SaveDelivery.
 	saveErr error
+	// origins are the chat origins by task/commit.
+	origins map[string]notify.ChatOrigin
+}
+
+func (s *memStore) DeliveryByMessage(_ context.Context, _, messageID string) (notify.Delivery, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range s.rows {
+		if messageID != "" && d.MessageID == messageID {
+			return d, nil
+		}
+	}
+	return notify.Delivery{}, fault.ErrNotFound
+}
+func (s *memStore) TaskTopicByRoot(_ context.Context, _, root string) (notify.TaskTopic, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.topics {
+		if t.RootMessageID == root {
+			return t, nil
+		}
+	}
+	return notify.TaskTopic{}, fault.ErrNotFound
+}
+func (s *memStore) SaveChatOrigin(_ context.Context, o notify.ChatOrigin) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.origins == nil {
+		s.origins = map[string]notify.ChatOrigin{}
+	}
+	s.origins[o.TaskID+"/"+o.CommitID] = o
+	return nil
+}
+func (s *memStore) ChatOrigin(_ context.Context, _, taskID, commitID string) (notify.ChatOrigin, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.origins[taskID+"/"+commitID]
+	if !ok {
+		return o, fault.ErrNotFound
+	}
+	return o, nil
 }
 
 func (s *memStore) Delivery(_ context.Context, _, subject, id string) (notify.Delivery, error) {

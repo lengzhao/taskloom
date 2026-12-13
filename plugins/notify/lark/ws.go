@@ -10,6 +10,7 @@ import (
 
 	larkdispatcher "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkcallback "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 )
 
@@ -47,7 +48,7 @@ func actionFromSDK(ev *larkcallback.CardActionTriggerEvent, idType string) (acti
 	return a, nil
 }
 
-// runWS receives card actions over the Feishu long connection until ctx is
+// runWS receives card actions and messages over the Feishu long connection until ctx is
 // cancelled. Start blocks until its workers have exited, so returning means
 // the connection is gone. The dispatcher needs no verification token or
 // encrypt key: the connection itself is authenticated by the app secret.
@@ -66,6 +67,10 @@ func (n *Notifier) runWS(ctx context.Context) error {
 				kind, text = n.act(ctx, a)
 			}
 			return &larkcallback.CardActionTriggerResponse{Toast: &larkcallback.Toast{Type: kind, Content: text}}, nil
+		}).
+		OnP2MessageReceiveV1(func(ctx context.Context, ev *larkim.P2MessageReceiveV1) error {
+			n.receive(ctx, ev)
+			return nil
 		})
 	// WithDomain keeps the connection on the same host as the cards (Lark
 	// international or a gateway), not the SDK's default open.feishu.cn.

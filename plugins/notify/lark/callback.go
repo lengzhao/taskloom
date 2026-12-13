@@ -1,24 +1,19 @@
 package lark
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/lengzhao/taskloom/cap/acceptance"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	az "github.com/lengzhao/taskloom/cap/authorization"
-	"github.com/lengzhao/taskloom/cap/execution"
-	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/httpapi"
-	"github.com/lengzhao/taskloom/cap/identity"
-	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
 const (
@@ -26,14 +21,8 @@ const (
 	// callbackBudget keeps the reply inside Feishu's three-second window.
 	callbackBudget = 2500 * time.Millisecond
 
-	toastDone      = "已完成"
-	toastStale     = "这张卡片已失效，请打开任务查看"
-	toastChanged   = "任务已变化，请打开查看"
-	toastForbidden = "你不能做这个操作"
-	toastEmpty     = "请先填写内容"
-	toastInput     = "输入有误"
-	toastFailed    = "暂时无法处理，请打开任务查看"
-	toastNotYours  = "这张卡片是给 %s 的"
+	toastDone  = chat.ToastDone
+	toastStale = chat.ToastStale
 )
 
 // Routes serves the card callback. Feishu calls it cross-origin and signs it,
@@ -49,10 +38,11 @@ func (n *Notifier) Routes() []httpapi.Route {
 }
 
 // callback is the decrypted body: either a url_verification or a schema 2.0
-// event; only card.action.trigger is acted on.
+// event; card.action.trigger and im.message.receive_v1 are acted on.
 type callback struct {
 	Type      string `json:"type"`
 	Challenge string `json:"challenge"`
+	plain     []byte // the decrypted body, for events decoded by the SDK's types
 	Header    struct {
 		EventID   string `json:"event_id"`
 		EventType string `json:"event_type"`
@@ -126,6 +116,14 @@ func (n *Notifier) serveCallback(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		kind, text := n.act(ctx, cb.action(n.c.IDType))
 		reply(w, map[string]any{"toast": map[string]string{"type": kind, "content": text}})
+	case cb.Header.EventType == "im.message.receive_v1":
+		// Handled within the callback budget; if Feishu delivers it again
+		// anyway, the message's idempotency key absorbs the repeat.
+		var ev larkim.P2MessageReceiveV1
+		if json.Unmarshal(cb.plain, &ev) == nil {
+			n.receive(r.Context(), &ev)
+		}
+		reply(w, map[string]any{})
 	default:
 		reply(w, map[string]any{})
 	}
@@ -144,76 +142,30 @@ func (n *Notifier) open(raw []byte) (callback, error) {
 	if err != nil {
 		return cb, err
 	}
-	return cb, json.Unmarshal(plain, &cb)
+	err = json.Unmarshal(plain, &cb)
+	cb.plain = plain
+	return cb, err
 }
 
-// act checks the clicker is the card's recipient and runs the button's
-// command as them; it returns the toast type and text.
+// act runs a card click through the channel-neutral handler; a click without
+// the operator ID of idType is logged and stale.
 func (n *Notifier) act(ctx context.Context, a action) (string, string) {
-	v := a.Value
 	if a.OperatorID == "" {
 		n.warnNoOperator()
 		return "error", toastStale
 	}
-	if v.T == "" || a.OpenMessageID == "" || a.EventID == "" {
-		return "error", toastStale
-	}
-	subject := n.c.Provider + ":" + a.OperatorID
-	d, err := n.d.Store.Delivery(ctx, n.c.Tenant, subject, v.T)
-	if errors.Is(err, fault.ErrNotFound) || (err == nil && (d.MessageID == "" || d.MessageID != a.OpenMessageID)) {
-		return n.notMine(ctx, v, a.OpenMessageID)
-	}
+	return n.chat.Act(ctx, chat.Click{EventID: a.EventID, Sender: a.OperatorID, MessageID: a.OpenMessageID,
+		Value: a.Value, Form: a.FormValue})
+}
+
+// stillWaiting says the task still waits on subject as d records (an assign
+// click acts only then).
+func (n *Notifier) stillWaiting(ctx context.Context, subject, taskID string, d notify.Delivery) (bool, error) {
+	w, err := n.waitingFor(ctx, subject, taskID)
 	if err != nil {
-		return n.failed(v, err)
+		return false, err
 	}
-	var body string
-	switch v.A {
-	case "answer":
-		// An option button answers with its ready answer; the form with typed text.
-		body = cmp.Or(v.O, formText(a.FormValue, "answer"))
-	case "reject":
-		body = formText(a.FormValue, "reason")
-	case "approve", "assign":
-	default:
-		return "error", toastStale
-	}
-	if (v.A == "answer" || v.A == "reject") && strings.TrimSpace(body) == "" {
-		return "error", toastEmpty
-	}
-	// Assign pins no object and re-assigning fences the running execution,
-	// so a second click (new event_id, new idempotency key) must not run it:
-	// it acts only while the task still waits on the person as the card says.
-	if v.A == "assign" {
-		w, err := n.waitingFor(ctx, subject, v.T)
-		if err != nil {
-			return n.failed(v, err)
-		}
-		if !w.waiting() || !w.same(d) {
-			return "warning", toastChanged
-		}
-	}
-	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
-	if errors.Is(err, fault.ErrNotFound) || errors.Is(err, az.ErrForbidden) {
-		return "error", toastForbidden
-	}
-	if err != nil {
-		return n.failed(v, err)
-	}
-	defer release()
-	key := "lark:" + a.EventID
-	switch v.A {
-	case "answer":
-		_, err = n.d.Questions.Answer(ctx, token, key, question.Answer{TaskID: v.T, QuestionID: v.Q, Body: body})
-	case "approve":
-		_, err = n.d.Reviews.Review(ctx, token, key, acceptance.Decision{TaskID: v.T,
-			Verdict: acceptance.Verdict{CommitID: v.C, Outcome: acceptance.OutcomeApproved}})
-	case "reject":
-		_, err = n.d.Reviews.Review(ctx, token, key, acceptance.Decision{TaskID: v.T,
-			Verdict: acceptance.Verdict{CommitID: v.C, Outcome: acceptance.OutcomeRejected, Reason: body}})
-	case "assign":
-		_, err = n.d.Executions.Assign(ctx, token, key, execution.Assignment{TaskID: v.T, Subject: v.S})
-	}
-	return n.outcome(v, err)
+	return w.waiting() && w.same(d), nil
 }
 
 // warnNoOperator logs, at most once a minute, a click that came without the
@@ -233,21 +185,6 @@ func (n *Notifier) warnNoOperator() {
 	}
 }
 
-// notMine answers a click on a card that is not the clicker's: a card in a
-// topic another member clicked names its recipient; any other is stale.
-func (n *Notifier) notMine(ctx context.Context, v cbValue, messageID string) (string, string) {
-	ds, err := n.d.Store.TaskDeliveries(ctx, n.c.Tenant, v.T)
-	if err != nil {
-		return n.failed(v, err)
-	}
-	for _, d := range ds {
-		if d.MessageID == messageID {
-			return "error", fmt.Sprintf(toastNotYours, n.memberName(ctx, d.Subject))
-		}
-	}
-	return "error", toastStale
-}
-
 // memberName looks up one subject's display name, falling back to the
 // subject without its provider prefix. The callback runs beside Sync, so it
 // does not use Sync's name cache.
@@ -261,37 +198,6 @@ func (n *Notifier) memberName(ctx context.Context, subject string) string {
 		}
 	}
 	return strings.TrimPrefix(subject, n.c.Provider+":")
-}
-
-// outcome maps a command result to a toast; internal error text never
-// reaches the card.
-func (n *Notifier) outcome(v cbValue, err error) (string, string) {
-	var coded *fault.Error
-	switch {
-	case err == nil:
-		return "success", toastDone
-	case errors.Is(err, fault.ErrConflict), errors.Is(err, fault.ErrNotFound):
-		return "warning", toastChanged
-	case errors.Is(err, az.ErrForbidden), errors.Is(err, identity.ErrUnauthenticated):
-		return "error", toastForbidden
-	case errors.Is(err, fault.ErrInput), errors.Is(err, fault.ErrTooLarge):
-		if errors.As(err, &coded) && fault.Message(coded.Code) != "" {
-			return "error", fault.Message(coded.Code)
-		}
-		return "error", toastInput
-	}
-	return n.failed(v, err)
-}
-
-func (n *Notifier) failed(v cbValue, err error) (string, string) {
-	slog.Default().Warn("lark callback failed", slog.String("action", v.A), slog.String("task", v.T), slog.String("error", err.Error()))
-	return "error", toastFailed
-}
-
-// formText reads one text input of the submitted form.
-func formText(form map[string]any, name string) string {
-	s, _ := form[name].(string)
-	return s
 }
 
 func reply(w http.ResponseWriter, v any) {

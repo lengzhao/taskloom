@@ -28,6 +28,11 @@ type Config struct {
 	// wherever a Feishu call names a person: "user_id" (default) or
 	// "open_id" (per app: the login must use the same Feishu app).
 	IDType string `json:"idType"`
+	// Replies writes what people send back as comments or answers: "off"
+	// (default), "mention" (topic replies that @ the app) or "all" (every
+	// topic reply). A quoted reply to a card in a direct chat is written
+	// unless off.
+	Replies string `json:"replies"`
 }
 
 var providerRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -45,6 +50,9 @@ func (c *Config) SetDefaults() {
 	}
 	if c.IDType == "" {
 		c.IDType = "user_id"
+	}
+	if c.Replies == "" {
+		c.Replies = "off"
 	}
 }
 
@@ -69,6 +77,11 @@ func (c Config) Validate() error {
 	}
 	if c.IDType != "user_id" && c.IDType != "open_id" {
 		return errors.New("notify/lark: idType must be user_id or open_id")
+	}
+	switch c.Replies {
+	case "off", "mention", "all":
+	default:
+		return errors.New("notify/lark: replies must be off, mention or all")
 	}
 	if !providerRE.MatchString(c.Provider) {
 		return errors.New("notify/lark: provider must match ^[a-z][a-z0-9-]{0,31}$")

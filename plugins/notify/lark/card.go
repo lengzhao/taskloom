@@ -3,6 +3,9 @@ package lark
 import (
 	"cmp"
 	"encoding/json"
+	"strings"
+
+	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
 // cardInput is everything one card shows; built by the worker from the
@@ -35,16 +38,8 @@ const (
 
 type obj = map[string]any
 
-// cbValue is the button payload: a=answer|approve|reject|assign.
-type cbValue struct {
-	A string `json:"a"`
-	T string `json:"t"`
-	Q string `json:"q,omitempty"`
-	C string `json:"c,omitempty"`
-	S string `json:"s,omitempty"`
-	// O is the ready answer an option button answers with.
-	O string `json:"o,omitempty"`
-}
+// cbValue is the button payload (see chat.Value).
+type cbValue = chat.Value
 
 func text(s string) obj { return obj{"tag": "plain_text", "content": s} }
 
@@ -191,8 +186,28 @@ func renderJoined(title, goal, by, link string) []byte {
 	return card(title, "blue", append(els, linkButton(link)))
 }
 
+// doneInput is what a static card keeps from the card it replaces (see
+// Notifier.doneInput); empty fields are left out.
+type doneInput struct {
+	Head, Summary string   // e.g. "老板 的提问" and the question's text
+	Options       []string // the question's ready answers, listed as text
+	Outcome       string   // how it ended, e.g. the answer or the review
+	Note          string   // the end note that goes with Outcome
+}
+
 // renderDone is the static card that replaces an actionable one once the
-// task no longer waits on this person: no buttons, no callbacks.
-func renderDone(title, link, note string) []byte {
-	return card(title, "grey", []any{markdown(note + "\n[打开任务](" + link + ")")})
+// task no longer waits on this person: what it was about, how it ended, and
+// the end note; no buttons, no callbacks. Text from people stays plain text.
+func renderDone(title, link, note string, in doneInput) []byte {
+	var els []any
+	if in.Head != "" {
+		els = append(els, lead(in.Head, truncate(in.Summary, maxSummaryRunes))...)
+	}
+	if len(in.Options) > 0 {
+		els = append(els, obj{"tag": "div", "text": text("选项：" + strings.Join(in.Options, " / "))})
+	}
+	if in.Outcome != "" {
+		els = append(els, obj{"tag": "div", "text": text(truncate(in.Outcome, maxSummaryRunes))})
+	}
+	return card(title, "grey", append(els, markdown(note+"\n[打开任务]("+link+")")))
 }

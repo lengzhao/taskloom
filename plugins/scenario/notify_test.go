@@ -1037,7 +1037,9 @@ func TestNotifyRefreshesCardWhenObjectChanges(t *testing.T) {
 	if q2.ID == q1.ID || !strings.Contains(q2.Content, "第二个问题") {
 		t.Fatal("no card for the second question", f.lark.sends())
 	}
-	if up := f.lark.updates(q1.ID); len(up) != 1 || !strings.Contains(up[0], "已变化") {
+	// Answered, it keeps its question and answer and says so (not 已变化).
+	if up := f.lark.updates(q1.ID); len(up) != 1 || !strings.Contains(up[0], "已回答") ||
+		!strings.Contains(up[0], "第一个问题") || !strings.Contains(up[0], "的回答：一") || strings.Contains(up[0], "已变化") {
 		t.Fatal("first question card not static", up)
 	}
 }

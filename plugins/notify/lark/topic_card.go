@@ -21,6 +21,18 @@ type topicInput struct {
 	Latest                  string // newest activity, the first line of its reply text, cut to maxLatestRunes
 	LatestAt                time.Time
 	OwnerAt, AssigneeAt     string // Feishu IDs (idType) shown as @ in place of the names; "" shows the name
+	Hint                    string // how to reply into the task (replyHint); "" when replies are off
+}
+
+// replyHint tells the topic how a reply reaches the task.
+func replyHint(replies string) string {
+	switch replies {
+	case "all":
+		return "在话题里直接回复即可记到任务"
+	case "mention":
+		return "在话题里 @我 回复即可记到任务"
+	}
+	return ""
 }
 
 const (
@@ -88,6 +100,9 @@ func renderTopicRoot(in topicInput) []byte {
 		b := linkButton(in.ParentLink)
 		b["text"] = text("打开父任务")
 		els = append(els, b)
+	}
+	if in.Hint != "" {
+		els = append(els, obj{"tag": "div", "text": obj{"tag": "plain_text", "content": in.Hint, "text_size": "notation", "text_color": "grey"}})
 	}
 	return card("["+in.Status+"] "+in.Title, topicTemplate(in.Status), els)
 }

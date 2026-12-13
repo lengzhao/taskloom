@@ -525,3 +525,53 @@ func TestRevokeSubjectIssuedKeepsSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestNotifyTopicByRootAndChatOrigin(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "store.db"))
+	ctx := context.Background()
+	if _, err := s.TaskTopicByRoot(ctx, "t", "om_1"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("missing TaskTopicByRoot err = %v", err)
+	}
+	for _, tp := range []notify.TaskTopic{
+		{Tenant: "t", TaskID: "a", ChatID: "oc_1", RootMessageID: "om_1"},
+		{Tenant: "x", TaskID: "b", ChatID: "oc_2", RootMessageID: "om_2"},
+	} {
+		if err := s.SaveTaskTopic(ctx, tp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.TaskTopicByRoot(ctx, "t", "om_1"); err != nil || got.TaskID != "a" {
+		t.Fatalf("TaskTopicByRoot = %+v, %v", got, err)
+	}
+	if _, err := s.TaskTopicByRoot(ctx, "t", "om_2"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("other tenant's root err = %v", err)
+	}
+	if _, err := s.DeliveryByMessage(ctx, "t", ""); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("empty message DeliveryByMessage err = %v", err)
+	}
+	if err := s.SaveDelivery(ctx, notify.Delivery{Tenant: "t", Subject: "u1", TaskID: "a", Role: "addressee", Object: "q1", MessageID: "om_card"}); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := s.DeliveryByMessage(ctx, "t", "om_card"); err != nil || d.Subject != "u1" || d.Object != "q1" {
+		t.Fatalf("DeliveryByMessage = %+v, %v", d, err)
+	}
+	if _, err := s.DeliveryByMessage(ctx, "x", "om_card"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("other tenant's card err = %v", err)
+	}
+	if _, err := s.ChatOrigin(ctx, "t", "a", "c1"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("missing ChatOrigin err = %v", err)
+	}
+	o := notify.ChatOrigin{Tenant: "t", Channel: "lark", TaskID: "a", CommitID: "c1", MessageID: "om_9"}
+	if err := s.SaveChatOrigin(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveChatOrigin(ctx, o); err != nil {
+		t.Fatalf("repeat SaveChatOrigin: %v", err)
+	}
+	if got, err := s.ChatOrigin(ctx, "t", "a", "c1"); err != nil || got != o {
+		t.Fatalf("ChatOrigin = %+v, %v", got, err)
+	}
+	if _, err := s.ChatOrigin(ctx, "t", "b", "c1"); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatalf("other task's origin err = %v", err)
+	}
+}

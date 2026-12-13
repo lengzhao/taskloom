@@ -20,6 +20,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/file"
 	"github.com/lengzhao/taskloom/cap/flow"
@@ -1409,5 +1410,63 @@ func TestPrivateCardStaysOutOfProjectTopic(t *testing.T) {
 	sends := e.f.ops("send")
 	if err != nil || id == "" || len(sends) == 0 || sends[len(sends)-1].Target != "u1" || len(e.f.ops("reply")) != replies {
 		t.Fatal("private card routed to group", sends, err)
+	}
+}
+
+type topicAgents struct{ namedMembers }
+
+func (topicAgents) AgentsOf(_ context.Context, _, owner string) ([]az.MemberOption, error) {
+	if owner != "lark:u1" {
+		return nil, nil
+	}
+	return []az.MemberOption{{Subject: "agent:b", Name: "B"}, {Subject: "agent:c", Name: "C"}, {Subject: "agent:d", Name: "D"}, {Subject: "agent:a1", Name: "bot001"}}, nil
+}
+
+type topicExec struct {
+	nopExec
+	calls int
+}
+
+func (x *topicExec) Assign(_ context.Context, token, key string, in execution.Assignment) (flow.Ref, error) {
+	x.calls++
+	if token != "tok:lark:u1" || key != "lark:ev" || in.TaskID != "t1" || in.Subject != "agent:a1" {
+		return flow.Ref{}, errors.New("wrong delegation")
+	}
+	return flow.Ref{}, nil
+}
+func TestTopicRootDelegate(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	e.w.tweak["t1"] = func(v *taskview.View) {
+		v.Task.BasisVersion = 2
+		v.NextActor = taskview.ActorAssignee
+		v.ForMe = v.Viewer == v.Assignee
+		v.CanAssign = v.ForMe
+	}
+	n := e.notifier(t, true, stubEvents{})
+	x := &topicExec{}
+	n.d.Members = topicAgents{}
+	n.d.Executions = x
+	mustSync(t, n)
+	mustContain(t, "root", fmt.Sprint(e.f.ops("send")[0].Body["content"]), "交给 Agent", `"a":"delegate_pick"`, `"b":2`, `"value":"agent:a1"`)
+	a := action{EventID: "ev", OperatorID: "u1", OpenMessageID: e.st.topics["t1"].RootMessageID, Option: "agent:a1", Value: cbValue{A: "delegate_pick", T: "t1", B: 2}}
+	for _, change := range []func(*action){
+		func(b *action) { b.OperatorID = "owner" },
+		func(b *action) { b.Option = "agent:other" },
+		func(b *action) { b.OpenMessageID = "wrong" },
+		func(b *action) { b.Value.B = 1 },
+	} {
+		b := a
+		change(&b)
+		if k, _ := n.act(context.Background(), b); k == chat.ToastSuccess || x.calls != 0 {
+			t.Fatal("unauthorized click", b)
+		}
+	}
+	if k, msg := n.act(context.Background(), a); k != chat.ToastSuccess || x.calls != 1 {
+		t.Fatal(k, msg, x.calls)
+	}
+	e.w.phase["t1"] = flow.PhaseCompleted
+	if k, _ := n.act(context.Background(), a); k == chat.ToastSuccess || x.calls != 1 {
+		t.Fatal("stale click")
 	}
 }

@@ -102,7 +102,7 @@ func TestCardsPerRole(t *testing.T) {
 			t.Errorf("%s: title lost", role)
 		}
 		cbs := callbacks(c)
-		assigns := find(cbs, func(v node) bool { return v["a"] == "assign" })
+		assigns := find(cbs, func(v node) bool { return v["a"] == "assign" || v["a"] == "assign_pick" })
 		selfs := find(assigns, func(v node) bool { return v["s"] == in.Self })
 		switch role {
 		case "addressee":
@@ -115,11 +115,11 @@ func TestCardsPerRole(t *testing.T) {
 				t.Errorf("reviewer card wrong: %v", cbs)
 			}
 		case "assignee":
-			if len(selfs) != 0 || len(assigns) != 3 {
+			if len(selfs) != 0 || len(assigns) != 1 {
 				t.Errorf("assignee: self=%d assigns=%d", len(selfs), len(assigns))
 			}
 		case "owner":
-			if len(selfs) != 1 || len(assigns) != 4 {
+			if len(selfs) != 1 || len(assigns) != 2 {
 				t.Errorf("owner: self=%d assigns=%d", len(selfs), len(assigns))
 			}
 		}
@@ -199,5 +199,31 @@ func TestQuestionCardOptions(t *testing.T) {
 	raw := string(renderCard(cardInput{TaskID: "task-1", Role: "addressee", QuestionID: "q-1", Options: []string{"Excel", "CSV"}, Recommended: "CSV"}))
 	if !strings.Contains(raw, "CSV（推荐）") || strings.Index(raw, "CSV（推荐）") > strings.Index(raw, `"Excel"`) {
 		t.Fatalf("recommended option not first: %s", raw)
+	}
+}
+
+func TestAgentControl(t *testing.T) {
+	agents := []agentOption{{"a", "A"}, {"b", "B"}, {"c", "C"}, {"d", "D"}}
+	for _, n := range []int{0, 1, 2, 4} {
+		for _, body := range [][]byte{
+			renderTopicRoot(topicInput{TaskID: "task", Basis: 1, Agents: agents[:n]}),
+			renderCard(cardInput{TaskID: "task", Role: "assignee", Agents: agents[:n]}),
+		} {
+			c := parse(t, body)
+			picks := 0
+			walk(c, func(x node) {
+				if x["tag"] != "select_static" {
+					return
+				}
+				picks++
+				options := x["options"].([]any)
+				if len(options) != n || options[n-1].(node)["value"] != agents[n-1].Subject {
+					t.Fatal(options)
+				}
+			})
+			if (picks == 1) != (n > 1) || (len(callbacks(c)) == 0) != (n == 0) || strings.Contains(string(body), "交给 A\"") != (n == 1) {
+				t.Fatal(n, string(body))
+			}
+		}
 	}
 }

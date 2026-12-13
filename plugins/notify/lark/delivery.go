@@ -297,6 +297,20 @@ func (n *Notifier) cardFor(ctx context.Context, subject string, w wait) cardInpu
 		if q := questionFor(v, subject); q != nil {
 			in.QuestionID, in.Summary = q.ID, q.Body
 			in.Options, in.Recommended = q.Options, q.Recommended
+			// Only the recipient's own assigned Agent can use the intake heading.
+			// Never promote arbitrary question text to a trusted card title.
+			const intakeTitle = "有人希望你的 Agent 处理任务"
+			body, intake := strings.CutPrefix(q.Body, intakeTitle+"\n")
+			if intake && q.Asker == v.Assignee && len(q.Options) == 2 &&
+				q.Options[0] == "交给 Agent" && q.Options[1] == "自己处理" {
+				for _, agent := range n.agentsOf(ctx, subject) {
+					if agent.Subject == q.Asker {
+						in.Title, in.Head = intakeTitle, "任务"
+						in.Summary = truncate(v.Task.Title, 100) + "\n" + body
+						break
+					}
+				}
+			}
 		}
 	case taskview.ActorReviewer:
 		in.ResultID = resultOf(v)

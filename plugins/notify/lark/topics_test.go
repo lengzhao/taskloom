@@ -1496,3 +1496,22 @@ func TestTopicAgentResultRepliedOnceAlongsideReviewCard(t *testing.T) {
 	mustContain(t, "result", fmt.Sprint(replies[0].Body["content"]), "助手（提交结果）：接收到任务", "https://example.org/result")
 	mustContain(t, "review", fmt.Sprint(replies[1].Body["content"]), "等你验收")
 }
+
+func TestIntakeCardTitle(t *testing.T) {
+	n := newTopicEnv(t).notifier(t, true, stubEvents{})
+	n.d.Members = topicAgents{}
+	const title = "有人希望你的 Agent 处理任务"
+	var v taskview.View
+	v.Task.Title = "分析订单"
+	v.Questions = []taskview.OpenQuestion{{Question: question.Question{ID: "q1", Addressee: "lark:u1"},
+		Body: title + "\n请确认", Options: []string{"交给 Agent", "自己处理"}}}
+	for _, tc := range []struct{ asker, want string }{{"agent:a1", title}, {"agent:other", v.Task.Title}} {
+		v.Assignee, v.Questions[0].Asker = tc.asker, tc.asker
+		in := n.cardFor(context.Background(), "lark:u1", wait{role: taskview.ActorAddressee, view: v})
+		card := parse(t, renderCard(in))
+		if got := card["header"].(node)["title"].(node)["content"]; got != tc.want {
+			t.Fatalf("title = %v, want %s", got, tc.want)
+		}
+		mustContain(t, "card", fmt.Sprint(card), v.Task.Title, "请确认", "交给 Agent", "自己处理")
+	}
+}

@@ -5,6 +5,32 @@ function button(text, fn, cls = '') {
   return b;
 }
 function field(labelText, input) { const l = el('label', labelText); l.append(input); return l }
+// searchable puts a find box over a select with more than min choices:
+// typing keeps the options whose text or value holds every typed word
+// (case-insensitive). Options without a value (placeholders, 暂不分配) and the
+// current choice always stay; a single match is chosen. The box has no name,
+// so forms never submit it. Returns the node to place; read the select itself.
+function searchable(select, min = 8) {
+  const all = [...select.options];
+  if (all.filter(o => o.value).length <= min) return select;
+  const q = el('input'); q.type = 'search'; q.placeholder = '查找昵称或 ID'; q.setAttribute('aria-label', '查找');
+  q.autocomplete = 'off';
+  q.oninput = () => {
+    const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = o => words.every(w => (o.textContent + ' ' + o.value).toLowerCase().includes(w));
+    const cur = select.value;
+    const matches = all.filter(o => o.value && hit(o));
+    select.replaceChildren(...all.filter(o => !o.value || o.value === cur || matches.includes(o)));
+    select.value = cur;
+    if (words.length && matches.length === 1 && cur !== matches[0].value) {
+      select.value = matches[0].value;
+      select.dispatchEvent(new Event('change'));
+    }
+  };
+  // Enter moves on to the list instead of submitting the form.
+  q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); select.focus() } };
+  return h('div', 'searchable', q, select);
+}
 function textarea(name, required, placeholder) {
   const t = el('textarea'); t.name = name; t.required = !!required; if (placeholder) t.placeholder = placeholder; return t;
 }

@@ -57,6 +57,32 @@ type notifyTopicRow struct {
 	Frozen        bool
 }
 
+// notifyTopicRootIndex finds a topic by its root message (a reply in it).
+type notifyTopicRootIndex struct {
+	Tenant        string `gorm:"size:128;index:idx_notify_topic_root,priority:1"`
+	RootMessageID string `gorm:"size:128;index:idx_notify_topic_root,priority:2"`
+}
+
+func (notifyTopicRootIndex) TableName() string { return "notify_topic_rows" }
+
+// notifyDeliveryMessageIndex finds a delivery by its card (a quoted reply).
+type notifyDeliveryMessageIndex struct {
+	Tenant    string `gorm:"size:128;index:idx_notify_delivery_message,priority:1"`
+	MessageID string `gorm:"size:128;index:idx_notify_delivery_message,priority:2"`
+}
+
+func (notifyDeliveryMessageIndex) TableName() string { return "notify_delivery_rows" }
+
+// notifyOriginRow is one commit written from a chat message.
+type notifyOriginRow struct {
+	Key       string `gorm:"primaryKey;size:64;column:row_key"`
+	Tenant    string `gorm:"size:128"`
+	Channel   string `gorm:"size:32"`
+	TaskID    string `gorm:"size:128"`
+	CommitID  string `gorm:"size:128"`
+	MessageID string
+}
+
 func toTopic(r notifyTopicRow) notify.TaskTopic {
 	t := notify.TaskTopic{Tenant: r.Tenant, TaskID: r.TaskID, ProjectID: r.ProjectID, ChatID: r.ChatID, RootMessageID: r.RootMessageID, Status: r.Status,
 		Mirrored: r.Mirrored, Skipped: r.Skipped, Dirty: r.Dirty, Frozen: r.Frozen}
@@ -150,6 +176,42 @@ func (s *Store) DirtyTopics(ctx context.Context, tenant string) ([]notify.TaskTo
 		out = append(out, toTopic(r))
 	}
 	return out, e
+}
+
+func (s *Store) TaskTopicByRoot(ctx context.Context, tenant, rootMessageID string) (notify.TaskTopic, error) {
+	var row notifyTopicRow
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.First(&row, "tenant = ? AND root_message_id = ?", tenant, rootMessageID).Error
+	})
+	if e != nil {
+		return notify.TaskTopic{}, e
+	}
+	return toTopic(row), nil
+}
+func (s *Store) DeliveryByMessage(ctx context.Context, tenant, messageID string) (notify.Delivery, error) {
+	var row notifyDeliveryRow
+	if messageID == "" {
+		return notify.Delivery{}, fault.ErrNotFound
+	}
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.First(&row, "tenant = ? AND message_id = ?", tenant, messageID).Error
+	})
+	return toDelivery(row), e
+}
+func (s *Store) SaveChatOrigin(ctx context.Context, o notify.ChatOrigin) error {
+	return s.Do(ctx, func(tx context.Context) error {
+		return s.use(tx, true, func(db *gorm.DB) error {
+			return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&notifyOriginRow{
+				Key: key(o.Tenant, o.TaskID, o.CommitID), Tenant: o.Tenant, Channel: o.Channel, TaskID: o.TaskID, CommitID: o.CommitID, MessageID: o.MessageID}).Error
+		})
+	})
+}
+func (s *Store) ChatOrigin(ctx context.Context, tenant, taskID, commitID string) (notify.ChatOrigin, error) {
+	var row notifyOriginRow
+	e := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.First(&row, "row_key = ?", key(tenant, taskID, commitID)).Error
+	})
+	return notify.ChatOrigin{Tenant: row.Tenant, Channel: row.Channel, TaskID: row.TaskID, CommitID: row.CommitID, MessageID: row.MessageID}, e
 }
 
 func toDelivery(r notifyDeliveryRow) notify.Delivery {

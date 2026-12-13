@@ -1,0 +1,155 @@
+package chat
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/lengzhao/taskloom/cap/acceptance"
+	"github.com/lengzhao/taskloom/cap/execution"
+	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/question"
+)
+
+// Toast kinds and texts a click is answered with.
+const (
+	ToastSuccess = "success"
+	ToastWarning = "warning"
+	ToastError   = "error"
+
+	ToastDone      = "已完成"
+	ToastStale     = "这张卡片已失效，请打开任务查看"
+	ToastChanged   = "任务已变化，请打开查看"
+	ToastForbidden = "你不能做这个操作"
+	ToastEmpty     = "请先填写内容"
+	ToastInput     = "输入有误"
+	ToastFailed    = "暂时无法处理，请打开任务查看"
+	ToastNotYours  = "这张卡片是给 %s 的"
+)
+
+// Act checks the clicker is the card's recipient and runs the button's
+// command as them; it returns the toast kind and text. A click without
+// sender, event or card is stale.
+func (h *Handler) Act(ctx context.Context, a Click) (string, string) {
+	v := a.Value
+	if a.Sender == "" || v.T == "" || a.MessageID == "" || a.EventID == "" {
+		return ToastError, ToastStale
+	}
+	subject := h.subject(a.Sender)
+	d, err := h.D.Store.Delivery(ctx, h.Tenant, subject, v.T)
+	if isNotFound(err) || (err == nil && (d.MessageID == "" || d.MessageID != a.MessageID)) {
+		return h.notMine(ctx, v, a.MessageID)
+	}
+	if err != nil {
+		return h.failed(v, err)
+	}
+	var body string
+	switch v.A {
+	case "answer":
+		// An option button answers with its ready answer; the form with typed text.
+		body = cmp.Or(v.O, formText(a.Form, "answer"))
+	case "reject":
+		body = formText(a.Form, "reason")
+	case "approve", "assign":
+	default:
+		return ToastError, ToastStale
+	}
+	if (v.A == "answer" || v.A == "reject") && strings.TrimSpace(body) == "" {
+		return ToastError, ToastEmpty
+	}
+	// Assign pins no object and re-assigning fences the running execution,
+	// so a second click (new event, new idempotency key) must not run it:
+	// it acts only while the task still waits on the person as the card says.
+	if v.A == "assign" {
+		ok, err := h.StillWaiting(ctx, subject, v.T, d)
+		if err != nil {
+			return h.failed(v, err)
+		}
+		if !ok {
+			return ToastWarning, ToastChanged
+		}
+	}
+	token, release, err := h.D.Vouch.Vouch(ctx, h.Tenant, subject, h.Via)
+	if refused(err) {
+		return ToastError, ToastForbidden
+	}
+	if err != nil {
+		return h.failed(v, err)
+	}
+	defer release()
+	key := h.Channel + ":" + a.EventID
+	switch v.A {
+	case "answer":
+		_, err = h.D.Questions.Answer(ctx, token, key, question.Answer{TaskID: v.T, QuestionID: v.Q, Body: body})
+	case "approve":
+		_, err = h.D.Reviews.Review(ctx, token, key, acceptance.Decision{TaskID: v.T,
+			Verdict: acceptance.Verdict{CommitID: v.C, Outcome: acceptance.OutcomeApproved}})
+	case "reject":
+		_, err = h.D.Reviews.Review(ctx, token, key, acceptance.Decision{TaskID: v.T,
+			Verdict: acceptance.Verdict{CommitID: v.C, Outcome: acceptance.OutcomeRejected, Reason: body}})
+	case "assign":
+		_, err = h.D.Executions.Assign(ctx, token, key, execution.Assignment{TaskID: v.T, Subject: v.S})
+	}
+	return h.outcome(v, err)
+}
+
+// notMine answers a click on a card that is not the clicker's: a card in a
+// topic another member clicked names its recipient; any other is stale.
+func (h *Handler) notMine(ctx context.Context, v Value, messageID string) (string, string) {
+	ds, err := h.D.Store.TaskDeliveries(ctx, h.Tenant, v.T)
+	if err != nil {
+		return h.failed(v, err)
+	}
+	for _, d := range ds {
+		if d.MessageID == messageID {
+			return ToastError, fmt.Sprintf(ToastNotYours, h.name(ctx, d.Subject))
+		}
+	}
+	return ToastError, ToastStale
+}
+
+// outcome maps a command result to a toast; internal error text never
+// reaches the card.
+func (h *Handler) outcome(v Value, err error) (string, string) {
+	if err == nil {
+		return ToastSuccess, ToastDone
+	}
+	if kind, text, ok := explain(err); ok {
+		return kind, text
+	}
+	return h.failed(v, err)
+}
+
+// explain maps a command error a person can act on to a toast kind and text;
+// ok is false for an internal fault.
+func explain(err error) (kind, text string, ok bool) {
+	var coded *fault.Error
+	switch {
+	case errors.Is(err, fault.ErrConflict), errors.Is(err, fault.ErrNotFound):
+		return ToastWarning, ToastChanged, true
+	case isForbidden(err):
+		return ToastError, ToastForbidden, true
+	case errors.Is(err, fault.ErrInput), errors.Is(err, fault.ErrTooLarge):
+		if errors.As(err, &coded) && fault.Message(coded.Code) != "" {
+			return ToastError, fault.Message(coded.Code), true
+		}
+		return ToastError, ToastInput, true
+	}
+	return "", "", false
+}
+
+func (h *Handler) failed(v Value, err error) (string, string) {
+	h.warn("chat click failed", "action", v.A, "task", v.T, "error", err.Error())
+	return ToastError, ToastFailed
+}
+
+// formText reads one text input of the submitted form.
+func formText(form map[string]any, name string) string {
+	s, _ := form[name].(string)
+	return s
+}
+
+func isNotFound(err error) bool       { return errors.Is(err, fault.ErrNotFound) }
+func errorsIs(err, target error) bool { return errors.Is(err, target) }

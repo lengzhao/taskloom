@@ -27,6 +27,7 @@ const (
 	noteMoved  = "已变化"
 	// The note a card ends with once the task stops waiting on the person.
 	noteDone      = "已处理"
+	noteAnswered  = "已回答"
 	noteCompleted = "任务已完成"
 	noteCancelled = "任务已取消"
 	noteHandedOn  = "已转交他人"
@@ -335,7 +336,9 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 			// A new basis for the same handler: the requirement changed.
 			w.updated = has && d.Role == string(taskview.ActorAssignee) && w.role == taskview.ActorAssignee
 			if has && d.MessageID != "" {
-				n.expire(ctx, d.MessageID, title, link, noteMoved)
+				// Still waited on, for something else: 已变化, unless what the
+				// card asked was done (an answered question says so).
+				n.expire(ctx, d, title, link, noteMoved, owned)
 			}
 			if err = n.push(ctx, subject, taskID, w); err != nil {
 				return err
@@ -347,14 +350,14 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 				continue
 			}
 			if d.MessageID != "" {
-				n.expire(ctx, d.MessageID, title, link, endNote(owned, d))
+				n.expire(ctx, d, title, link, endNote(owned, d), owned)
 			}
 			if err = n.d.Store.SaveDelivery(ctx, notify.Delivery{Tenant: tenant, Subject: subject, TaskID: taskID, Role: roleJoined}); err != nil {
 				return err
 			}
 		case has:
 			if d.MessageID != "" {
-				n.expire(ctx, d.MessageID, title, link, endNote(owned, d))
+				n.expire(ctx, d, title, link, endNote(owned, d), owned)
 			}
 			if err = n.d.Store.DeleteDelivery(ctx, tenant, subject, taskID); err != nil {
 				return err
@@ -474,10 +477,73 @@ func endNote(v *taskview.View, d notify.Delivery) string {
 	return noteDone
 }
 
-func (n *Notifier) expire(ctx context.Context, messageID, title, link, note string) {
-	if err := n.api.update(ctx, messageID, renderDone(title, link, note)); err != nil {
-		slog.Default().Warn("lark notify: card update failed", slog.String("message", messageID), slog.String("error", err.Error()))
+// expire turns the card d records static. It keeps what the card was about
+// (doneInput) and ends with note; when that card's own question was answered
+// or its result reviewed, the generic 已处理 or 已变化 gives way to saying so.
+func (n *Notifier) expire(ctx context.Context, d notify.Delivery, title, link, note string, owned *taskview.View) {
+	in := n.doneInput(ctx, d, owned)
+	if in.Outcome != "" && (note == noteDone || note == noteMoved) {
+		note = in.Note
 	}
+	if err := n.api.update(ctx, d.MessageID, renderDone(title, link, note, in)); err != nil {
+		slog.Default().Warn("lark notify: card update failed", slog.String("message", d.MessageID), slog.String("error", err.Error()))
+	}
+}
+
+// doneInput reads back what a card was about: the question (its asker, text
+// and options, and the answer once given) for an addressee, the submitted
+// result (and its review, when the owner's view still shows it) for a
+// reviewer, the goal otherwise. A fact it cannot read is left out: the card
+// still turns static.
+func (n *Notifier) doneInput(ctx context.Context, d notify.Delivery, owned *taskview.View) doneInput {
+	tenant, taskID := n.c.Tenant, d.TaskID
+	get := func(id string) (commit.Commit, bool) {
+		if id == "" {
+			return commit.Commit{}, false
+		}
+		c, err := n.d.Tasks.Get(ctx, tenant, taskID, id)
+		if err != nil {
+			if !errors.Is(err, fault.ErrNotFound) {
+				slog.Default().Warn("lark notify: card commit unreadable", slog.String("task", taskID), slog.String("error", err.Error()))
+			}
+			return commit.Commit{}, false
+		}
+		return c, true
+	}
+	var in doneInput
+	switch d.Role {
+	case string(taskview.ActorAddressee):
+		q, err := n.d.Tasks.GetQuestion(ctx, tenant, taskID, d.Object)
+		if err != nil {
+			if !errors.Is(err, fault.ErrNotFound) {
+				slog.Default().Warn("lark notify: card question unreadable", slog.String("task", taskID), slog.String("error", err.Error()))
+			}
+			return in
+		}
+		if qc, ok := get(q.CommitID); ok {
+			in.Head, in.Summary, in.Options = n.nameOf(ctx, qc.Author)+" 的提问", qc.Body, qc.Options
+		}
+		if ac, ok := get(q.AnswerCommitID); ok {
+			in.Outcome, in.Note = n.nameOf(ctx, ac.Author)+" 的回答："+ac.Body, noteAnswered
+		}
+	case string(taskview.ActorReviewer):
+		if rc, ok := get(d.Object); ok {
+			in.Head, in.Summary = "提交的结果", rc.Body
+		}
+		if owned != nil && owned.Review != nil && owned.Review.CommitID == d.Object {
+			switch owned.Review.Outcome {
+			case acceptance.OutcomeApproved:
+				in.Outcome, in.Note = "验收通过", "已验收"
+			case acceptance.OutcomeRejected:
+				in.Outcome, in.Note = "已退回："+owned.Review.Reason, "已验收"
+			}
+		}
+	default:
+		if t, err := n.d.Tasks.GetTask(ctx, tenant, taskID); err == nil && t.Goal != "" {
+			in.Head, in.Summary = "期望结果", t.Goal
+		}
+	}
+	return in
 }
 
 func (n *Notifier) cardFor(ctx context.Context, subject string, w wait) cardInput {

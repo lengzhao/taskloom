@@ -37,6 +37,12 @@ type TaskTopic struct {
 	Frozen                                           bool      // Feishu refused updates: the root card is no longer refreshed
 }
 
+// ChatOrigin records that a commit was written from a chat message (a reply
+// in a task topic, or a quoted reply to a card): the timeline mirror reads it
+// to skip that commit, which the chat already shows. Channel is the chat
+// ("lark"), MessageID the message there.
+type ChatOrigin struct{ Tenant, Channel, TaskID, CommitID, MessageID string }
+
 type Store interface {
 	Delivery(ctx context.Context, tenant, subject, taskID string) (Delivery, error) // fault.ErrNotFound
 	TaskDeliveries(ctx context.Context, tenant, taskID string) ([]Delivery, error)
@@ -60,4 +66,11 @@ type Store interface {
 	SaveTaskTopic(ctx context.Context, t TaskTopic) error                    // upsert by (tenant, task)
 	// DirtyTopics are the tenant's topics with Dirty && !Frozen, by task ID.
 	DirtyTopics(ctx context.Context, tenant string) ([]TaskTopic, error)
+	// DeliveryByMessage finds the delivery whose card is messageID (a quoted
+	// reply to a card in a direct chat).
+	DeliveryByMessage(ctx context.Context, tenant, messageID string) (Delivery, error) // fault.ErrNotFound
+	// TaskTopicByRoot finds the topic whose root message is rootMessageID.
+	TaskTopicByRoot(ctx context.Context, tenant, rootMessageID string) (TaskTopic, error) // fault.ErrNotFound
+	SaveChatOrigin(ctx context.Context, o ChatOrigin) error                               // upsert by (tenant, task, commit)
+	ChatOrigin(ctx context.Context, tenant, taskID, commitID string) (ChatOrigin, error)  // fault.ErrNotFound
 }

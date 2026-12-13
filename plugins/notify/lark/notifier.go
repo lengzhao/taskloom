@@ -20,6 +20,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
+	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
 // maxBackoff bounds the poll interval after failed syncs and the wait before
@@ -29,15 +30,19 @@ const (
 	wsBackoff  = time.Second
 )
 
-// Deps are the capabilities the notifier reads and acts through. Twelve
+// Deps are the capabilities the notifier reads and acts through. Thirteen
 // fields: following events, reading as a person (vouch + queries), finding
 // Feishu members and their Agents, the task owner to start from, the dedup
 // store, the three commands a card button may run (used by the callback
-// route), and, for topics only, the project catalog, commit timeline and the
-// names of the files its commits attach.
+// route), for topics the project catalog, commit timeline and the names of
+// the files its commits attach, and for replies the comment command.
 // Projects, Commits and Files are read-only facts; they are not a second notifier:
 // the group, topic and action cards share one cursor, one client and one
-// callback (design doc section 9), so they stay in this plugin's Deps.
+// callback (topics design section 9), so they stay in this plugin's Deps.
+// Comments writes replies like the card buttons' commands, and replies arrive
+// on the same Feishu connection, which spreads one app's events over its
+// connections, so a second plugin would see only some of them (chat replies
+// design section 9).
 type Deps struct {
 	Events     record.EventLog       `json:"events"`
 	Vouch      identity.Voucher      `json:"vouch"`
@@ -51,6 +56,7 @@ type Deps struct {
 	Projects   catalog.ProjectReader `json:"projects"`
 	Commits    commit.Reader         `json:"commits"`
 	Files      TaskFiles             `json:"files"`
+	Comments   chat.Commenter        `json:"comments"`
 }
 
 // TaskFiles lists a task's files, for the names of a mirrored commit's
@@ -68,12 +74,16 @@ type Directory interface {
 
 // TaskFacts is what the notifier reads about a task before reading as anyone:
 // its owner and title, who made its current assignment (an assignment writes
-// no commit, so this is how a self-assignment is told apart), and who
-// explicitly added a participant (so only an invitation is announced).
+// no commit, so this is how a self-assignment is told apart), who explicitly
+// added a participant (so only an invitation is announced), and, for a card
+// that turns static, the question or result it was about and the commits
+// holding their text (the card keeps what it asked and says how it ended).
 type TaskFacts interface {
 	task.Reader
 	AssignedBy(ctx context.Context, tenant, taskID string) (string, error)
 	az.Inviter
+	GetQuestion(ctx context.Context, tenant, taskID, id string) (question.Question, error)
+	commit.Lookup
 }
 
 // Notifier follows one tenant's change events and pushes a Lark card to each
@@ -106,6 +116,11 @@ type Notifier struct {
 	// callback runs beside Sync, hence its own lock.
 	opWarnMu sync.Mutex
 	opWarnAt time.Time
+	// chat handles card clicks and replies; bot is this app's open_id, read
+	// once by the first reply that needs it.
+	chat  *chat.Handler
+	botMu sync.Mutex
+	bot   string
 
 	mu      sync.Mutex
 	started bool
@@ -128,10 +143,17 @@ func New(c Config, d Deps) (*Notifier, error) {
 	if c.Topics && (d.Projects == nil || d.Commits == nil || d.Files == nil) {
 		return nil, errors.New("notify/lark: projects, commits and files are required when topics is on")
 	}
+	if c.Replies != chat.RepliesOff && (d.Comments == nil || d.Commits == nil) {
+		return nil, errors.New("notify/lark: comments and commits are required when replies is on")
+	}
 	n := &Notifier{c: c, d: d, api: newClient(c.APIBase, c.AppID, c.AppSecret, c.IDType, nil), done: make(chan struct{}),
 		sleep: sleepCtx, now: time.Now}
 	n.retries = map[string]*groupRetry{}
 	n.startWS = n.runWS
+	n.chat = &chat.Handler{Channel: via, Tenant: c.Tenant, Provider: c.Provider, Via: via, Replies: c.Replies,
+		D: chat.Deps{Store: d.Store, Vouch: d.Vouch, Executions: d.Executions, Reviews: d.Reviews, Questions: d.Questions,
+			Comments: d.Comments, Queries: d.Queries, Commits: d.Commits},
+		Port: port{api: n.api}, Name: n.memberName, StillWaiting: n.stillWaiting}
 	return n, nil
 }
 

@@ -114,11 +114,15 @@ func (c *client) update(ctx context.Context, messageID string, card []byte) erro
 // do performs one JSON request and turns a non-zero Feishu code into an error.
 // out must embed apiResp.
 func (c *client) do(ctx context.Context, method, path, token string, body, out any) error {
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return err
+	var payload io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		payload = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, payload)
 	if err != nil {
 		return err
 	}
@@ -260,6 +264,12 @@ func (c *client) sendToChat(ctx context.Context, chatID, msgType string, content
 
 // replyInThread replies to rootID inside its topic and returns the new message ID.
 func (c *client) replyInThread(ctx context.Context, rootID, msgType string, content []byte) (string, error) {
+	return c.replyTo(ctx, rootID, msgType, content, true)
+}
+
+// replyTo replies to messageID, inside its topic when inThread, and returns
+// the new message ID.
+func (c *client) replyTo(ctx context.Context, messageID, msgType string, content []byte, inThread bool) (string, error) {
 	tok, err := c.tenantToken(ctx)
 	if err != nil {
 		return "", err
@@ -270,14 +280,46 @@ func (c *client) replyInThread(ctx context.Context, rootID, msgType string, cont
 			MessageID string `json:"message_id"`
 		} `json:"data"`
 	}
-	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/messages/"+url.PathEscape(rootID)+"/reply", tok, map[string]any{
-		"msg_type": msgType, "content": string(content), "reply_in_thread": true,
+	err = c.do(ctx, http.MethodPost, "/open-apis/im/v1/messages/"+url.PathEscape(messageID)+"/reply", tok, map[string]any{
+		"msg_type": msgType, "content": string(content), "reply_in_thread": inThread,
 	}, &out)
 	if err != nil {
 		return "", err
 	}
 	if out.Data.MessageID == "" {
-		return "", errors.New("lark: replyInThread returned no message_id")
+		return "", errors.New("lark: reply returned no message_id")
 	}
 	return out.Data.MessageID, nil
+}
+
+// react adds an emoji reaction (emojiType, e.g. "DONE") to a message.
+func (c *client) react(ctx context.Context, messageID, emojiType string) error {
+	tok, err := c.tenantToken(ctx)
+	if err != nil {
+		return err
+	}
+	var out apiResp
+	return c.do(ctx, http.MethodPost, "/open-apis/im/v1/messages/"+url.PathEscape(messageID)+"/reactions", tok,
+		obj{"reaction_type": obj{"emoji_type": emojiType}}, &out)
+}
+
+// botOpenID is this app's bot open_id (to tell its @ from others').
+func (c *client) botOpenID(ctx context.Context) (string, error) {
+	tok, err := c.tenantToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		apiResp
+		Bot struct {
+			OpenID string `json:"open_id"`
+		} `json:"bot"`
+	}
+	if err = c.do(ctx, http.MethodGet, "/open-apis/bot/v3/info", tok, nil, &out); err != nil {
+		return "", err
+	}
+	if out.Bot.OpenID == "" {
+		return "", errors.New("lark: bot info returned no open_id")
+	}
+	return out.Bot.OpenID, nil
 }

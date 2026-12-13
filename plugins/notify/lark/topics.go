@@ -452,7 +452,7 @@ func (n *Notifier) moveCards(ctx context.Context, chat notify.ProjectChat, view 
 		if err = n.record(ctx, rec); err != nil {
 			return err
 		}
-		n.expire(ctx, d.MessageID, view.Task.Title, link, noteMovedToGroup)
+		n.expire(ctx, d, view.Task.Title, link, noteMovedToGroup, nil)
 	}
 	return nil
 }
@@ -571,7 +571,12 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskvie
 			if err = ctx.Err(); err != nil {
 				return tp, err
 			}
-			if quiet(c) {
+			// A commit written from a chat message is in the chat already.
+			echo, err := n.chat.FromChat(ctx, tp.TaskID, c.ID)
+			if err != nil {
+				return tp, err
+			}
+			if echo || quiet(c) {
 				tp.Mirrored = c.Sequence
 				if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
 					return tp, err
@@ -772,7 +777,7 @@ func (n *Notifier) flushDirty(ctx context.Context) error {
 // rootInput is what the root card shows for the owner's view of the task.
 func (n *Notifier) rootInput(v taskview.View) topicInput {
 	in := topicInput{TaskID: v.Task.ID, Title: v.Task.Title, Link: n.link(v.Task.ID),
-		Status: topicStatus(v, n.name), Owner: n.name(v.Task.Owner), Goal: v.Task.Goal}
+		Status: topicStatus(v, n.name), Owner: n.name(v.Task.Owner), Goal: v.Task.Goal, Hint: replyHint(n.c.Replies)}
 	if v.Assignee != "" {
 		in.Assignee = n.name(v.Assignee)
 	}

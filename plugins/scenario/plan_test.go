@@ -270,11 +270,14 @@ func TestHiddenSubtaskRevealsNothing(t *testing.T) {
 	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", taskcommand.Participation{TaskID: parent.Task.ID, Subject: "agent", Present: true}); e != nil {
 		t.Fatal(e)
 	}
+	if _, err := f.controls.Cancel(f.ctx, f.owner, "cancel-hidden", flow.Cancel{TaskID: child.Task.ID}); err != nil {
+		t.Fatal(err)
+	}
 	v, e := f.query.Read(f.ctx, f.agent, parent.Task.ID, taskview.TimelineFilter{})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(v.Children) != 0 || !v.HiddenRequired {
+	if len(v.Children) != 0 || !v.HiddenRequired || v.NextActor != "" {
 		t.Fatal("hidden subtask leaked or unannounced", v.Children, v.HiddenRequired)
 	}
 	if _, e = f.query.Read(f.ctx, f.agent, child.Task.ID, taskview.TimelineFilter{}); !errors.Is(e, az.ErrForbidden) {
@@ -300,6 +303,13 @@ func TestCancelledSubtaskBlocksAndReplayIsStable(t *testing.T) {
 	if _, e := f.controls.Cancel(f.ctx, f.owner, "cancel-child", flow.Cancel{TaskID: child.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
+	if v := f.read(t, parent.Task.ID); !v.ForMe || v.NextActor != taskview.ActorOwner || !v.Position.WaitingOnSubtasks {
+		t.Fatal("missing plan action", v)
+	}
+	rows, _, err := f.query.List(f.ctx, f.owner, taskview.ListFilter{Mine: true})
+	if err != nil || len(rows) != 1 || !rows[0].ForMe || rows[0].Task.ID != parent.Task.ID {
+		t.Fatal(rows, err)
+	}
 	if _, e := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: parent.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
@@ -309,6 +319,12 @@ func TestCancelledSubtaskBlocksAndReplayIsStable(t *testing.T) {
 	}
 	if _, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: s.Execution.ID, Body: "summary"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("cancelled subtask satisfied the parent", e)
+	}
+	if _, err := f.controls.Restart(f.ctx, f.owner, "restart-child", flow.Restart{TaskID: child.Task.ID, RoundID: child.Position.RoundID}); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.read(t, parent.Task.ID); v.ForMe || v.NextActor != "" || !v.Position.WaitingOnSubtasks {
+		t.Fatal("plan action persisted after restart", v)
 	}
 }
 

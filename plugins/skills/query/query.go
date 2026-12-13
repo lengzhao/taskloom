@@ -204,16 +204,24 @@ func (m *Module) Search(ctx context.Context, token string, q skills.Query) (skil
 		if e != nil {
 			return e
 		}
+		candidates := make([]skills.Current, 0, len(all))
+		refs := make([]string, 0, len(all))
 		for _, c := range all {
-			if !r.sees(c.Capability) {
-				continue
+			if r.sees(c.Capability) {
+				refs = append(refs, c.Release.Ref)
+				candidates = append(candidates, c)
 			}
+		}
+		reviews, e := m.d.Catalog.LatestSkillReviews(tx, r.Tenant, refs)
+		if e != nil {
+			return e
+		}
+		visible = candidates[:0]
+		refs = refs[:0]
+		for _, c := range candidates {
 			var latest *skills.Review
-			v, e := m.d.Catalog.LatestSkillReview(tx, r.Tenant, c.Release.Ref)
-			if e == nil {
+			if v, ok := reviews[c.Release.Ref]; ok {
 				latest = &v
-			} else if !errors.Is(e, fault.ErrNotFound) {
-				return e
 			}
 			t := skilldelivery.Trust(m.effective(latest))
 			if q.Trust != "" && t != q.Trust {
@@ -221,12 +229,9 @@ func (m *Module) Search(ctx context.Context, token string, q skills.Query) (skil
 			}
 			trust[c.Release.Ref] = t
 			visible = append(visible, c)
+			refs = append(refs, c.Release.Ref)
 		}
 		if q.Match == skills.MatchSemantic {
-			refs := make([]string, len(visible))
-			for i, c := range visible {
-				refs[i] = c.Release.Ref
-			}
 			vectors, e = m.d.Catalog.SkillVectors(tx, r.Tenant, refs)
 		}
 		return e

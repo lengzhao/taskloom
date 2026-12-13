@@ -1,0 +1,175 @@
+package lark
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"strconv"
+	"time"
+
+	"github.com/lengzhao/taskloom/cap/commit"
+	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/taskview"
+)
+
+const commitBatch = 100
+
+// replyBackoff is the wait before each retry of a failed reply.
+var replyBackoff = []time.Duration{1 * time.Second, 4 * time.Second, 16 * time.Second}
+
+// mirror replies every commit after tp.Mirrored into the topic in order,
+// saving the topic after each; a quiet commit (see quietOf, judged from the
+// owner's current view) only counts as mirrored. A reply given up on is skipped and announced
+// before the next reply that goes through; a commit whose announcement cannot
+// be sent is skipped too, so the count never lands after it. Once one reply
+// of this pass is given up, the rest are tried once each without backoff, so
+// an outage costs one backoff sequence per pass, not one per commit.
+func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskview.View) (notify.TaskTopic, error) {
+	link := n.link(tp.TaskID)
+	quiet, err := n.quietOf(ctx, tp, view)
+	if err != nil {
+		return tp, err
+	}
+	retry := true
+	var fileNames map[string]string // read when the first commit with files comes
+	for {
+		cs, err := n.d.Commits.List(ctx, n.c.Tenant, tp.TaskID, tp.Mirrored, commitBatch)
+		if err != nil {
+			return tp, err
+		}
+		for _, c := range cs {
+			if err = ctx.Err(); err != nil {
+				return tp, err
+			}
+			// A commit written from a chat message is in the chat already.
+			echo, err := n.chat.FromChat(ctx, tp.TaskID, c.ID)
+			if err != nil {
+				return tp, err
+			}
+			if echo || quiet(c) {
+				tp.Mirrored = c.Sequence
+				if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
+					return tp, err
+				}
+				continue
+			}
+			sent, cerr := true, error(nil)
+			if tp.Skipped > 0 {
+				b, _ := json.Marshal(obj{"text": "有 " + strconv.Itoa(tp.Skipped) + " 条动态未能同步，请打开任务查看"})
+				if sent, cerr = n.reply(ctx, tp, "text", b, retry); sent {
+					tp.Skipped = 0
+				}
+			}
+			if sent && cerr == nil && len(c.Files) > 0 && fileNames == nil {
+				if fileNames, err = n.fileNames(ctx, tp.TaskID); err != nil {
+					return tp, err
+				}
+			}
+			if sent && cerr == nil {
+				var files []string
+				for _, id := range c.Files {
+					files = append(files, cmp.Or(fileNames[id], id))
+				}
+				msgType, content := replyText(c, n.name(c.Author), link, files)
+				sent, cerr = n.reply(ctx, tp, msgType, content, retry)
+			}
+			if !sent {
+				tp.Skipped++
+				retry = false
+			}
+			tp.Mirrored = c.Sequence
+			if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
+				return tp, err
+			}
+			if cerr != nil {
+				return tp, cerr
+			}
+		}
+		if len(cs) < commitBatch {
+			return tp, nil
+		}
+	}
+}
+
+// quietOf says which commits are not replied into the topic: an Agent's
+// comment, which only the root card's 最新 line shows, and a question or
+// result that its addressee or reviewer gets an action card for in this
+// topic, which says the same and @s them. A card goes to an active Feishu
+// member of the project's group who did not write the commit, for the first
+// open question to them or the result under review now (see waitOf and
+// ownAction); anything else is replied as before.
+func (n *Notifier) quietOf(ctx context.Context, tp notify.TaskTopic, view taskview.View) (func(commit.Commit) bool, error) {
+	chat, err := n.d.Store.ProjectChat(ctx, n.c.Tenant, tp.ProjectID)
+	if err != nil && !errors.Is(err, fault.ErrNotFound) {
+		return nil, err
+	}
+	if err = n.loadNames(ctx); err != nil {
+		return nil, err
+	}
+	carded := func(subject, author string) bool {
+		return subject != author && n.isLark(subject) && n.active[subject] && inGroup(chat, subject)
+	}
+	return func(c commit.Commit) bool {
+		switch c.Kind {
+		case "comment":
+			return n.agents[c.Author]
+		case "question":
+			for _, q := range view.Questions {
+				if q.CommitID == c.ID {
+					first := questionFor(view, q.Addressee)
+					return first != nil && first.ID == q.ID && carded(q.Addressee, q.Asker)
+				}
+			}
+		case "result":
+			return view.NextActor == taskview.ActorReviewer && view.Review != nil && resultOf(view) == c.ID &&
+				carded(view.Review.Reviewer, c.Author)
+		}
+		return false
+	}, nil
+}
+
+// fileNames maps the task's file IDs to their names. The empty viewer sees
+// the files some commit references, which are all a commit can list.
+func (n *Notifier) fileNames(ctx context.Context, taskID string) (map[string]string, error) {
+	fs, err := n.d.Files.ListFiles(ctx, n.c.Tenant, taskID, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(fs))
+	for _, f := range fs {
+		out[f.ID] = f.Name
+	}
+	return out, nil
+}
+
+// reply sends one reply into the topic. With retry, a refused or failed
+// request is tried again after 1s, 4s and 16s; without, it is tried once. A
+// timeout is not retried: the reply may have arrived. A cancelled ctx returns
+// its error; whether that reply arrived is unknown, and it counts as not sent
+// (a missed reply beats a duplicate).
+func (n *Notifier) reply(ctx context.Context, tp notify.TaskTopic, msgType string, content []byte, retry bool) (bool, error) {
+	for i := 0; ; i++ {
+		_, err := n.api.replyInThread(ctx, tp.RootMessageID, msgType, content)
+		if err == nil {
+			return true, nil
+		}
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if !retry || timedOut(err) || i == len(replyBackoff) {
+			n.warn("topic reply given up", tp.TaskID, err)
+			return false, nil
+		}
+		if err = n.sleep(ctx, replyBackoff[i]); err != nil {
+			return false, err
+		}
+	}
+}
+
+func timedOut(err error) bool {
+	var ne net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}

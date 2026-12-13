@@ -11,6 +11,7 @@ import (
 // cardInput is everything one card shows; built by the worker from the
 // person's own view of the task.
 type cardInput struct {
+	Private                   bool // contains facts visible only to the recipient
 	TaskID, Title, Role, Link string
 	Head                      string        // replaces the role's own head when set (被退回, 要求已更新)
 	Summary                   string        // goal / question body / result excerpt, at most 300 runes

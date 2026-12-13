@@ -149,3 +149,32 @@ func unmarshalCommit(data []byte, tenant string, c *commit.Commit) error {
 	c.Tenant = tenant
 	return nil
 }
+
+// RejectedResults counts distinct results across the task timeline. A
+// second verdict on the same result does not constitute another revision.
+func (s *Store) RejectedResults(ctx context.Context, tenant string, ids []string) (map[string]int, error) {
+	counts := map[string]int{}
+	err := s.use(ctx, false, func(db *gorm.DB) error {
+		for start := 0; start < len(ids); start += 500 {
+			keys := make([]string, 0, min(500, len(ids)-start))
+			byKey := map[string]string{}
+			for _, id := range ids[start:min(start+500, len(ids))] {
+				k := key(tenant, id)
+				keys = append(keys, k)
+				byKey[k] = id
+			}
+			var rows []struct {
+				TaskKey string
+				Total   int
+			}
+			if err := db.Model(&commitRow{}).Select("task_key, COUNT(DISTINCT ref_id) AS total").Where("task_key IN ? AND kind = ?", keys, acceptance.KindRejected).Group("task_key").Scan(&rows).Error; err != nil {
+				return err
+			}
+			for _, r := range rows {
+				counts[byKey[r.TaskKey]] = r.Total
+			}
+		}
+		return nil
+	})
+	return counts, err
+}

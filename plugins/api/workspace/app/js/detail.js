@@ -97,7 +97,7 @@ function makeContext(d, onDone) {
 route('task', async r => {
   const missing = async () => { selected = ''; await navigate('#/inbox', { replace: true }); notice('该任务不存在或你已无权查看') };
   selected = ''; detailKeep = null;
-  if (!taskCache.some(d => d.Task.ID === r.id)) await list();
+  if (inboxOnly || !taskCache.some(d => d.Task.ID === r.id)) await list();
   if (!r.current()) return;
   if (!taskCache.some(d => d.Task.ID === r.id)) return missing();
   selected = r.id; freshIDs.delete(r.id); render();
@@ -181,6 +181,7 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
   const panel = h('div', 'next' + (mine ? ' mine' : ''));
   let title;
   if (w.Position.Status === 'completed') title = w.Position.Acceptance === 'none' ? '已完成：结果已提交（免验收），需要返工请新建任务' : '已完成：结果与验收已满足，需要返工请新建任务';
+  else if (w.Position.WaitingOnSubtasks && mine === 'owner') title = '必需子任务已取消，请检查是否需要重开或改为非必需';
   else if (w.Position.WaitingOnSubtasks && !w.NextActor) {
     // Blocked is a wait cause, not a step: the work is still this task's, only delivery waits.
     const kids = (w.Children || []).filter(c => c.Required);

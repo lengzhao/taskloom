@@ -69,3 +69,17 @@ func TestOwnAction(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanActionDoesNotOfferAssignment(t *testing.T) {
+	v := taskview.View{Commits: []commit.Commit{{Author: "me"}}}
+	v.Viewer, v.NextActor, v.ForMe = "me", taskview.ActorOwner, true
+	v.Position.WaitingOnSubtasks = true
+	w := waitOf(v)
+	if ownAction(v, "") || w.object != "plan" {
+		t.Fatal("plan action suppressed or confused with assignment")
+	}
+	in := new(Notifier).cardFor(t.Context(), "me", w)
+	if !in.Private || in.Head != "等你调整计划" || in.Self != "" || len(in.Agents) != 0 {
+		t.Fatal(in)
+	}
+}

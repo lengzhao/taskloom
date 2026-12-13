@@ -73,6 +73,16 @@ func TestOpenQuestionWaitsOnOwnerAndHoldsCompletion(t *testing.T) {
 	if s.Position.Status != "completed" || len(s.Questions) != 0 {
 		t.Fatalf("answer did not release completion %+v", s.Position)
 	}
+	for i := 0; i < 2; i++ {
+		ref, err := qs.c.Answer(f.ctx, f.owner, "answer", question.Answer{TaskID: d.Task.ID, QuestionID: q.ID, Body: "用 CSV"})
+		if err != nil || ref.CommitID == "" {
+			t.Fatal("missing answer receipt", ref, err)
+		}
+		c, err := f.commits.Get(f.ctx, "t", d.Task.ID, ref.CommitID)
+		if err != nil || c.Kind != "answer" || c.RefID != q.CommitID {
+			t.Fatal("wrong answer receipt", c, err)
+		}
+	}
 	if _, e = qs.Answer(f.ctx, f.owner, "answer-again", question.Answer{TaskID: d.Task.ID, QuestionID: q.ID, Body: "x"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("answered twice", e)
 	}

@@ -295,13 +295,17 @@ func TestLarkReplayKeepsAcceptedAnswer(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	card, err := f.store.Delivery(f.ctx, "t", "lark:owner", a)
+	if err != nil || card.Role != "addressee" || card.MessageID == "" {
+		t.Fatal("missing question card", card, err)
+	}
 	const messageID = "om_answer"
 	ev := map[string]any{
 		"schema": "2.0",
 		"header": map[string]any{"event_id": "ev_answer", "event_type": "im.message.receive_v1", "app_id": "cli_xxxxxxxxxxxxxxxx"},
 		"event": map[string]any{
 			"sender": map[string]any{"sender_type": "user", "sender_id": map[string]any{"user_id": "owner"}},
-			"message": map[string]any{"message_id": messageID, "root_id": topic.RootMessageID, "parent_id": topic.RootMessageID, "chat_id": topic.ChatID,
+			"message": map[string]any{"message_id": messageID, "root_id": topic.RootMessageID, "parent_id": card.MessageID, "chat_id": topic.ChatID,
 				"chat_type": "group", "message_type": "text", "content": `{"text":"@_user_1 PoA"}`,
 				"mentions": []map[string]any{{"key": "@_user_1", "name": "Taskloom", "mentioned_type": "bot", "id": map[string]any{"open_id": "ou_bot"}}}},
 		},

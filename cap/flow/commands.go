@@ -21,6 +21,7 @@ type Restart struct{ TaskID, RoundID string }
 // no client-side version; a fenced or superseded target is a conflict.
 type Ref struct {
 	TaskID, RoundID string
+	CommitID        string `json:",omitempty"` // answer commit, when answering a question
 	ResultID        string `json:",omitempty"`
 	ExecutionID     string `json:",omitempty"`
 }

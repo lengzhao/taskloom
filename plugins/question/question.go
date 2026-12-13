@@ -202,7 +202,11 @@ func (m *QuestionModule) Answer(ctx context.Context, token, key string, in quest
 		if e = m.d.Questions.AnswerQuestion(tx, q); e != nil {
 			return flow.Ref{}, e
 		}
-		return taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
+		ref, err := taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
+		if err == nil {
+			ref.CommitID = c.ID
+		}
+		return ref, err
 	})
 }
 

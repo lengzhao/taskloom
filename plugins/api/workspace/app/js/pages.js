@@ -19,6 +19,7 @@ function plainPage(paint) {
 // caller's goals by default; everything shown is derived from the loaded list.
 let goalsMine = true;
 function renderGoals(root) {
+  if (inboxOnly) { root.append(el('p', '正在读取任务…', 'muted')); return }
   const kids = childrenIndex();
   const mine = el('input'); mine.type = 'checkbox'; mine.style.width = 'auto'; mine.checked = goalsMine;
   mine.onchange = () => { goalsMine = mine.checked; activeList.paint() };
@@ -35,21 +36,23 @@ function renderGoals(root) {
     const done = live.filter(d => d.Position.Status === 'completed'), auto = done.filter(d => d.Position.Acceptance === 'none');
     const unassigned = live.filter(d => d.Position.Status === 'active' && !overview.get(d.Task.ID)?.Assignee);
     const forMe = [g, ...all].filter(d => inboxMap.has(d.Task.ID));
-    const pct = live.length ? Math.round(done.length * 100 / live.length) : 0;
+    const blocked = [g, ...all].filter(d => d.Position.WaitingOnSubtasks);
+    const pct = all.length ? Math.round(done.length * 100 / all.length) : 0;
     const card = h('div', 'panel goal-card');
     const link = button(g.Task.Title, open(g.Task.ID), 'link'); link.title = g.Task.ID;
     const head = h('div', 'head', h('div', null, link, h('div', 'meta muted small', el('span', '负责人 ' + who(g.Task.Owner)), el('span', projects.find(p => p.ID === g.Task.ProjectID)?.Name || '未归属项目'), ...tagPills(g.Task.Tags))), pill(stateOf(g.Position, overview.get(g.Task.ID)?.Assignee)));
     const bar = h('div', 'progress'); const fill = el('span'); fill.style.width = pct + '%'; bar.append(fill);
-    const facts = [`子任务完成 ${done.length}/${live.length}`, auto.length ? `其中免验收自动完成 ${auto.length}` : null, unassigned.length ? `待分配 ${unassigned.length}` : null, all.length - live.length ? `已取消 ${all.length - live.length}` : null].filter(Boolean).join(' · ');
+    const facts = [`可见子任务完成 ${done.length}/${all.length}`, auto.length ? `其中免验收自动完成 ${auto.length}` : null, unassigned.length ? `待分配 ${unassigned.length}` : null, all.length - live.length ? `已取消 ${all.length - live.length}` : null].filter(Boolean).join(' · ');
     // A goal not split yet has no progress to show; while it is active its
     // owner can start splitting here. A finished one shows only its status.
     if (all.length) card.append(head, bar, el('p', facts, 'small'));
-    else if (g.Position.Status !== 'active') card.append(head);
+    else if (g.Position.WaitingOnSubtasks || g.Position.Status !== 'active') card.append(head);
     else card.append(head, h('div', 'actions', el('span', '尚未拆分', 'muted small'),
       g.Task.Owner === viewer.Subject || viewer.CanAdmin ? button('添加子任务', () => openCreateTask({ parentID: g.Task.ID, projectID: g.Task.ProjectID || '' }), 'link') : null));
+    if (blocked.length) card.append(el('p', blocked.some(needsPlan) ? '必需子任务已取消，等你调整计划' : '仍在等待必需子任务完成', 'pill blocked'));
     if (forMe.length) {
       const ul = el('ul', undefined, 'timeline');
-      for (const d of forMe) ul.append(h('li', null, el('span', ARRIVAL_LABEL[inboxMap.get(d.Task.ID)] || '等你处理', 'pill mine'), ' ', button(d.Task.Title, open(d.Task.ID), 'link')));
+      for (const d of forMe) ul.append(h('li', null, el('span', arrivalLabel(d.Task.ID, inboxMap.get(d.Task.ID)) || '等你处理', 'pill mine'), ' ', button(d.Task.Title, open(d.Task.ID), 'link')));
       card.append(ul);
     }
     root.append(card);
@@ -225,6 +228,7 @@ function counts(id) {
   return `可见任务 ${ts.length} · 完成 ${done} · 未完成 ${ts.length - done - cancelled} · 取消 ${cancelled}`;
 }
 function renderProjects(root) {
+  if (inboxOnly) { root.append(el('p', '正在读取任务…', 'muted')); return }
   const archived = el('input'); archived.type = 'checkbox'; archived.style.width = 'auto'; archived.checked = showArchived;
   archived.onchange = () => { showArchived = archived.checked; activeList.paint() };
   const toggle = field('显示已归档项目', archived); toggle.className = 'check';

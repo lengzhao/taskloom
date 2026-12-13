@@ -53,6 +53,7 @@ var migrations = []migration{
 	{"membership/002", "participant-added-by-v1", []any{&participantRecord{}}, nil},
 	{"notify/004", "notify-topic-root-index+delivery-message-index+chat-origins-v1", []any{&notifyTopicRootIndex{}, &notifyDeliveryMessageIndex{}, &notifyOriginRow{}}, nil},
 	{"notify/005", "notify-task-origin-index-v1", []any{&notifyOriginTaskIndex{}}, nil},
+	{"task/002", "inbox-owner-addressee-and-assignee-index-v1", []any{&taskRecord{}, &questionRecord{}, &assignmentIndex{}}, backfillInbox},
 }
 
 func migrate(ctx context.Context, db *gorm.DB, driver string) error {

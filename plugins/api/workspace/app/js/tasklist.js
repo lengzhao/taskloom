@@ -6,7 +6,7 @@
 // fixed part of the page and never appears in the address.
 const LIST_STATUSES = [['', '全部'], ['unassigned', '待分配'], ['handling', '处理中'], ['blocked', '已阻塞'], ['accepting', '验收中'], ['completed', '已完成'], ['cancelled', '已取消']];
 const LIST_LEVELS = [['', '全部层级'], ['top', '顶层任务'], ['sub', '子任务']];
-const ATTENTION = [['', '全部'], ['plan', '等我调整计划'], ['quiet', '进行中且 7 天无时间线更新']];
+const ATTENTION = [['', '全部'], ['plan', '等我调整计划'], ['claim', 'Agent 待认领'], ['returned', '进行中且至少两份结果被退回'], ['quiet', '进行中且 7 天无时间线更新']];
 const LIST_KEYS = ['q', 'project', 'status', 'tag', 'owner', 'assignee', 'level', 'attention', 'layout'];
 // The list on screen, repainted by render() when data changes.
 let activeList = null;
@@ -53,6 +53,8 @@ function listMatches(d, f, preset, kids, search) {
   if (f.owner && d.Task.Owner !== me(f.owner)) return false;
   if (f.assignee && !assigneeMatches(o.Assignee || '', f.assignee)) return false;
   if (f.tag && !(d.Task.Tags || []).includes(f.tag)) return false;
+  if (f.attention === 'claim' && !(o.NeedsClaim && isAgent(o.Assignee))) return false;
+  if (f.attention === 'returned' && !(o.RejectedResults >= 2)) return false;
   if (f.attention === 'plan' && !needsPlan(o)) return false;
   if (f.attention === 'quiet' && !(d.Position.Status === 'active' && Date.now() - Date.parse(o.UpdatedAt) >= 7 * 86400000)) return false;
   if (f.level && levelOf(d) !== f.level) return false;
@@ -144,6 +146,7 @@ function renderTaskList(container, { preset = {}, hideProject = false, head = nu
   const levelText = Object.fromEntries(LIST_LEVELS);
 
   function paint() {
+    if (inboxOnly) { results.replaceChildren(el('p', '正在读取任务…', 'muted')); return }
     if (preset.project && !projects.some(p => p.ID === preset.project)) {
       navigate(formatRoute('projects'), { replace: true }); // clears the notice before its first wait
       notice('该项目不存在或你已无权查看');
@@ -199,6 +202,8 @@ function titleCell(d, titles, kids) {
   const sub = h('div', 'tl-sub', idTag(id),
     isGoal(d) ? el('span', '目标', 'pill goal') : null,
     inboxMap.has(id) ? el('span', needsPlan(o) ? '等你调整计划' : '等你：' + ACTOR_LABEL[inboxMap.get(id)], 'pill mine') : null,
+    o.NeedsClaim && isAgent(o.Assignee) ? el('span', 'Agent 待认领', 'pill blocked') : null,
+    o.RejectedResults >= 2 ? el('span', o.RejectedResults + ' 份结果被退回', 'pill blocked') : null,
     freshIDs.has(id) ? el('span', '新', 'pill mine') : null,
     titles.has(o.ParentID) ? el('span', '属于「' + titles.get(o.ParentID) + '」', 'small muted') : null,
     ...tagPills(d.Task.Tags));

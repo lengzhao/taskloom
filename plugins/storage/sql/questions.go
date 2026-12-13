@@ -38,7 +38,7 @@ func (s *Store) CreateQuestion(ctx context.Context, v question.Question) error {
 		if e != nil {
 			return e
 		}
-		return db.Create(&questionRow{Key: questionKey(v.Tenant, v.TaskID, v.ID), Tenant: v.Tenant, TaskID: v.TaskID, RoundID: v.RoundID, Status: questionOpen, Seq: c.Sequence, Data: b}).Error
+		return db.Create(&questionRecord{Addressee: v.Addressee, Key: questionKey(v.Tenant, v.TaskID, v.ID), Tenant: v.Tenant, TaskID: v.TaskID, RoundID: v.RoundID, Status: questionOpen, Seq: c.Sequence, Data: b}).Error
 	})
 }
 

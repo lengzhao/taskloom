@@ -97,7 +97,7 @@ function makeContext(d, onDone) {
 route('task', async r => {
   const missing = async () => { selected = ''; await navigate('#/inbox', { replace: true }); notice('该任务不存在或你已无权查看') };
   selected = ''; detailKeep = null;
-  if (!taskCache.some(d => d.Task.ID === r.id)) await list();
+  if (inboxOnly || !taskCache.some(d => d.Task.ID === r.id)) await list();
   if (!r.current()) return;
   if (!taskCache.some(d => d.Task.ID === r.id)) return missing();
   selected = r.id; freshIDs.delete(r.id); render();

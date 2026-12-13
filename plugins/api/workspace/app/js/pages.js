@@ -19,6 +19,7 @@ function plainPage(paint) {
 // caller's goals by default; everything shown is derived from the loaded list.
 let goalsMine = true;
 function renderGoals(root) {
+  if (inboxOnly) { root.append(el('p', '正在读取任务…', 'muted')); return }
   const kids = childrenIndex();
   const mine = el('input'); mine.type = 'checkbox'; mine.style.width = 'auto'; mine.checked = goalsMine;
   mine.onchange = () => { goalsMine = mine.checked; activeList.paint() };
@@ -227,6 +228,7 @@ function counts(id) {
   return `可见任务 ${ts.length} · 完成 ${done} · 未完成 ${ts.length - done - cancelled} · 取消 ${cancelled}`;
 }
 function renderProjects(root) {
+  if (inboxOnly) { root.append(el('p', '正在读取任务…', 'muted')); return }
   const archived = el('input'); archived.type = 'checkbox'; archived.style.width = 'auto'; archived.checked = showArchived;
   archived.onchange = () => { showArchived = archived.checked; activeList.paint() };
   const toggle = field('显示已归档项目', archived); toggle.className = 'check';

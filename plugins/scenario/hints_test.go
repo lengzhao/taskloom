@@ -166,3 +166,36 @@ func TestApprovedTaskLeavesTheAgentInbox(t *testing.T) {
 		t.Fatal("agent inbox should be empty", items, e)
 	}
 }
+
+func TestAttentionTracksClaimAndDistinctRejectedResults(t *testing.T) {
+	f := setup(t, nil)
+	d := f.create(t)
+	id := d.Task.ID
+	check := func(claim bool, rejected int) {
+		t.Helper()
+		rows, _, err := f.query.List(f.ctx, f.owner, taskview.ListFilter{IDs: []string{id}})
+		if err != nil || len(rows) != 1 || rows[0].NeedsClaim != claim || rows[0].RejectedResults != rejected {
+			t.Fatal(rows, err)
+		}
+	}
+	check(false, 0)
+	if _, err := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: id, Subject: "agent"}); err != nil {
+		t.Fatal(err)
+	}
+	check(true, 0)
+	s, err := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: id, BasisVersion: d.Task.BasisVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(false, 0)
+	for i, k := range []string{"first", "second"} {
+		result, err := f.results.Submit(f.ctx, f.agent, "submit-"+k, delivery.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: k})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.results.Review(f.ctx, f.owner, "reject-"+k, acceptance.Decision{TaskID: id, CommitID: result.Result.CommitID, Outcome: acceptance.OutcomeRejected, Reason: "revise"}); err != nil {
+			t.Fatal(err)
+		}
+		check(false, i+1)
+	}
+}

@@ -95,12 +95,16 @@ type Snapshot struct {
 // not a secret; its title shows only if readable), who must act next and when
 // its timeline last changed. ForMe says the caller is that next actor.
 type Summary struct {
-	Task      task.Task
-	Position  flow.Position
-	Assignee  string `json:",omitempty"`
-	ParentID  string `json:",omitempty"`
-	NextActor Actor  `json:",omitempty"`
-	ForMe     bool   `json:",omitempty"`
+	// Active rows only. NeedsClaim means the assignee lacks a writable
+	// execution, not that any external process has stopped.
+	NeedsClaim      bool `json:",omitempty"`
+	RejectedResults int  `json:",omitempty"`
+	Task            task.Task
+	Position        flow.Position
+	Assignee        string `json:",omitempty"`
+	ParentID        string `json:",omitempty"`
+	NextActor       Actor  `json:",omitempty"`
+	ForMe           bool   `json:",omitempty"`
 	// Joined says the caller is one of the task's own participants; taking
 	// part through a project or an owned Agent does not count.
 	Joined    bool `json:",omitempty"`

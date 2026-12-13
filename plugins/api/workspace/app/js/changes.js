@@ -138,11 +138,15 @@ function index(rows) {
   if (x.ForMe) inboxMap.set(x.Task.ID, x.NextActor);
  }
 }
+// A mine-only read is complete for the inbox, never for a project or goal.
+let inboxOnly = false;
 async function list() {
  const epoch=readEpoch;
+ const mine = parseRoute(location.hash).name === 'inbox';
  if(readsStale(epoch))return;
- const [tasks,ps,sp,tg]=await Promise.all([allTasks(),api('/projects'),api('/space'),api('/tags')]);
- if(readsStale(epoch))return;
+ const [tasks,ps,sp,tg]=await Promise.all([allTasks(mine ? '&mine=true' : ''),api('/projects'),api('/space'),api('/tags')]);
+ if(readsStale(epoch) || (mine && parseRoute(location.hash).name !== 'inbox'))return;
+ inboxOnly = mine;
  const before=inboxMap;
  taskCache=tasks;projects=ps;spaceInfo=sp;tags=tg;overview=new Map();inboxMap=new Map();index(tasks);
  pendingIDs.clear();

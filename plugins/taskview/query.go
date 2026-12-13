@@ -23,10 +23,22 @@ import (
 	"github.com/lengzhao/taskloom/domain/claim"
 )
 
+// TaskSource narrows inbox reads to possible actors; it grants no access.
+type TaskSource interface {
+	task.Lister
+	InboxCandidates(ctx context.Context, tenant, subject, after string, limit int) ([]task.Task, error)
+}
+
+// TimelineSource adds a grouped read to the existing timeline dependency.
+type TimelineSource interface {
+	commit.Reader
+	RejectedResults(ctx context.Context, tenant string, ids []string) (map[string]int, error)
+}
+
 type QueryDeps struct {
-	Commits       commit.Reader          `json:"commits"`
+	Commits       TimelineSource         `json:"commits"`
 	Transactions  unitofwork.Viewer      `json:"transactions"`
-	Tasks         task.Lister            `json:"tasks"`
+	Tasks         TaskSource             `json:"tasks"`
 	Flow          flow.Controller        `json:"flow"`
 	Executions    execution.Reader       `json:"executions"`
 	Results       delivery.Reader        `json:"results"`
@@ -338,6 +350,13 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			if f.Mine && !row.ForMe && !(v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || (p.Kind == "human" && p.ID == t.Owner))) {
 				return nil
 			}
+			if v.Assignee != "" && v.Position.Status == flow.PhaseActive && v.NextActor != taskview.ActorReviewer {
+				ex, err := s.d.Executions.Current(tx, t.Tenant, t.ID)
+				if err != nil && !errors.Is(err, fault.ErrNotFound) {
+					return err
+				}
+				row.NeedsClaim = err != nil || !ex.Writable || ex.Subject != v.Assignee || ex.RoundID != v.Position.RoundID || ex.BasisVersion != t.BasisVersion
+			}
 			joined, e := s.d.Participants.ListParticipants(tx, t.Tenant, t.ID)
 			if e != nil {
 				return e
@@ -363,8 +382,17 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			}
 			return nil
 		}
+		page := func(after string, limit int) ([]task.Task, error) {
+			if f.Mine && len(f.IDs) == 0 {
+				return s.d.Tasks.InboxCandidates(tx, p.Tenant, p.ID, after, limit)
+			}
+			if limit == 0 {
+				return task.Pick(tx, s.d.Tasks, p.Tenant, f.IDs)
+			}
+			return s.d.Tasks.ListTasksAfter(tx, p.Tenant, after, limit)
+		}
 		if f.Limit == 0 {
-			ts, e := task.Pick(tx, s.d.Tasks, p.Tenant, f.IDs)
+			ts, e := page("", 0)
 			if e != nil {
 				return e
 			}
@@ -378,7 +406,7 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			// the cursor is the last task examined, shown or not.
 			after, full := f.Cursor, false
 			for !full {
-				ts, e := s.d.Tasks.ListTasksAfter(tx, p.Tenant, after, f.Limit)
+				ts, e := page(after, f.Limit)
 				if e != nil {
 					return e
 				}
@@ -397,7 +425,7 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			}
 			if full {
 				// A full page may also be the last; peek so a cursor always has more behind it.
-				more, e := s.d.Tasks.ListTasksAfter(tx, p.Tenant, after, 1)
+				more, e := page(after, 1)
 				if e != nil {
 					return e
 				}
@@ -407,6 +435,21 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			}
 		}
 		out = append(out, blocked...)
+		ids := make([]string, 0, len(out))
+		for _, row := range out {
+			if row.Position.Status == flow.PhaseActive {
+				ids = append(ids, row.Task.ID)
+			}
+		}
+		if len(ids) > 0 {
+			counts, err := s.d.Commits.RejectedResults(tx, p.Tenant, ids)
+			if err != nil {
+				return err
+			}
+			for i := range out {
+				out[i].RejectedResults = counts[out[i].Task.ID]
+			}
+		}
 		return nil
 	})
 	return out, next, e

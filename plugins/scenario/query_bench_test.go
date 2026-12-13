@@ -13,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Exclude fixture setup and writes. The sparse inbox must scan the tenant:
+// Exclude fixture setup and writes. The empty inbox should skip unrelated rows:
 // every task is unassigned and the agent has no work.
 func BenchmarkTaskInbox(b *testing.B) {
 	for _, n := range []int{100, 1000, 10000} {

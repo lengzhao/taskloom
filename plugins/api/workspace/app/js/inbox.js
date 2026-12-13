@@ -33,7 +33,16 @@ route('inbox', async r => {
   rows.tabIndex = 0; rows.setAttribute('role', 'listbox'); rows.setAttribute('aria-label', '收件箱');
   const pane = h('section', 'ib-pane'); pane.setAttribute('aria-label', '预览');
   const root = h('div', 'ib', rows, pane);
-  const page = h('div', null, h('div', 'page-head', el('h2', '收件箱')), root);
+  const only = el('input'); only.type = 'checkbox';
+  const label = el('label', ' 只看待验收'); label.prepend(only);
+  const page = h('div', null, h('div', 'page-head', el('h2', '收件箱'), label), root);
+  only.onchange = () => {
+    if (busy || !inbox) { only.checked = !only.checked; return }
+    inbox.reviewOnly = only.checked;
+    if (inboxSelected && only.checked && inboxMap.get(inboxSelected) !== 'reviewer') dropPreview();
+    paintInbox();
+    if (!inboxSelected && !inboxNarrow.matches && inbox.order.length) selectRow(inbox.order[0]);
+  };
   $('content').append(page);
   inbox = { r, root, list: rows, pane, order: [], shown: '', lostAt: -1, seq: 0 };
   rows.addEventListener('keydown', inboxKey);
@@ -50,7 +59,7 @@ route('inbox', async r => {
 function paintInbox() {
   const s = inbox;
   if (!s) return;
-  const groups = inboxGroups(taskCache);
+  const groups = inboxGroups(taskCache).filter(g => !s.reviewOnly || g.key === 'review');
   const order = groups.flatMap(g => g.rows.map(x => x.Task.ID));
   if (inboxSelected && !order.includes(inboxSelected)) {
     if (!s.order.includes(inboxSelected)) dropPreview(); // a selection from an earlier visit
@@ -64,7 +73,7 @@ function paintInbox() {
   }
   s.order = order;
   s.root.classList.toggle('ib-none', !groups.length);
-  if (!groups.length) { s.list.replaceChildren(el('p', '暂无需要处理的事项', 'empty')); return }
+  if (!groups.length) { s.list.replaceChildren(el('p', s.reviewOnly ? '当前没有待验收的结果' : '暂无需要处理的事项', 'empty')); return }
   const hadFocus = s.list.contains(document.activeElement); // a repaint must not drop the arrow keys
   s.list.replaceChildren(...groups.flatMap(g => [el('div', g.label + ' · ' + g.rows.length, 'ib-group'), ...g.rows.map(inboxRow)]));
   if (hadFocus) s.list.focus({ preventScroll: true });
@@ -137,11 +146,14 @@ async function loadPreview(id, view) {
 function paintPreview(d) {
   const id = d.Task.ID, ctx = makeContext(d);
   const box = h('div', 'ib-preview', renderCrumb(ctx, { back: false }), renderTitle(ctx));
-  renderNextBar(box, d, { compact: true, onDone: view => previewDone(id, view) });
+  const reviewing = inboxMap.get(id) === 'reviewer';
+  const actions = () => renderNextBar(box, d, { compact: true, onDone: view => previewDone(id, view) });
+  if (!reviewing) actions();
   box.append(sec('当前结果'));
   renderResultCard(box, d);
   box.append(sec('任务要求'));
   renderBasisView(box, d, { editable: false });
+  if (reviewing) actions();
   const open = el('a', '打开详情 ↗', 'ib-open'); open.href = formatRoute('task', id);
   box.append(h('div', 'actions', open));
   inbox.pane.replaceChildren(box);
@@ -157,7 +169,10 @@ async function previewDone(id, view) {
   if (!view) { dropPreview(); notice('该任务已不在你的可见范围内'); return }
   if (s.order.includes(id)) { await loadPreview(id, view); return }
   const next = s.order[Math.min(Math.max(at, 0), s.order.length - 1)];
-  if (next) selectRow(next); else dropPreview();
+  if (next) selectRow(next); else {
+    dropPreview();
+    if (s.reviewOnly) s.pane.replaceChildren(el('p', '当前没有待验收的结果', 'muted ib-hint'));
+  }
 }
 function dropPreview() {
   inboxSelected = '';

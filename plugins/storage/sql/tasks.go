@@ -27,7 +27,7 @@ func (s *Store) CreateTask(ctx context.Context, t task.Task) error {
 		if err != nil {
 			return err
 		}
-		return db.Create(&taskRow{Key: key(t.Tenant, t.ID), Tenant: t.Tenant, ID: t.ID, Data: b}).Error
+		return db.Create(&taskRecord{Owner: t.Owner, Key: key(t.Tenant, t.ID), Tenant: t.Tenant, ID: t.ID, Data: b}).Error
 	})
 }
 func (s *Store) GetTask(ctx context.Context, tenant, id string) (task.Task, error) {
@@ -42,19 +42,24 @@ func (s *Store) GetTask(ctx context.Context, tenant, id string) (task.Task, erro
 	return t, err
 }
 func (s *Store) ListTasks(ctx context.Context, tenant string) ([]task.Task, error) {
-	return s.listTasks(ctx, tenant, "", 0)
+	return s.listTasks(ctx, tenant, "", "", 0)
 }
 func (s *Store) ListTasksAfter(ctx context.Context, tenant, after string, limit int) ([]task.Task, error) {
 	if limit < 1 {
 		return nil, fault.ErrInput
 	}
-	return s.listTasks(ctx, tenant, after, limit)
+	return s.listTasks(ctx, tenant, "", after, limit)
 }
-func (s *Store) listTasks(ctx context.Context, tenant, after string, limit int) ([]task.Task, error) {
+func (s *Store) listTasks(ctx context.Context, tenant, subject, after string, limit int) ([]task.Task, error) {
 	var rows []taskRow
 	out := []task.Task{}
 	err := s.use(ctx, false, func(db *gorm.DB) error {
-		q := db.Where("tenant = ? AND id > ?", tenant, after).Order("id ASC")
+		q := db.Where("tenant = ?", tenant).Order("id ASC")
+		if subject != "" {
+			q = q.Where("id IN (?)", inboxIDs(db, tenant, subject, after, limit))
+		} else {
+			q = q.Where("id > ?", after)
+		}
 		if limit > 0 {
 			q = q.Limit(limit)
 		}
@@ -109,7 +114,7 @@ func (s *Store) updateTask(ctx context.Context, tenant, taskID string, change fu
 		if e != nil {
 			return e
 		}
-		return db.Model(&taskRow{}).Where("row_key = ?", row.Key).Update("data", b).Error
+		return db.Model(&taskRecord{}).Where("row_key = ?", row.Key).Updates(map[string]any{"data": b, "owner": out.Owner}).Error
 	})
 	return out, e
 }

@@ -70,7 +70,8 @@ type Store interface {
 	// reply to a card in a direct chat).
 	DeliveryByMessage(ctx context.Context, tenant, messageID string) (Delivery, error) // fault.ErrNotFound
 	// TaskTopicByRoot finds the topic whose root message is rootMessageID.
-	TaskTopicByRoot(ctx context.Context, tenant, rootMessageID string) (TaskTopic, error) // fault.ErrNotFound
-	SaveChatOrigin(ctx context.Context, o ChatOrigin) error                               // upsert by (tenant, task, commit)
-	ChatOrigin(ctx context.Context, tenant, taskID, commitID string) (ChatOrigin, error)  // fault.ErrNotFound
+	TaskTopicByRoot(ctx context.Context, tenant, rootMessageID string) (TaskTopic, error)                   // fault.ErrNotFound
+	SaveChatOrigin(ctx context.Context, o ChatOrigin) error                                                 // upsert by (tenant, task, commit)
+	ChatOriginByMessage(ctx context.Context, tenant, taskID, channel, messageID string) (ChatOrigin, error) // fault.ErrNotFound
+	ChatOrigin(ctx context.Context, tenant, taskID, commitID string) (ChatOrigin, error)                    // fault.ErrNotFound
 }

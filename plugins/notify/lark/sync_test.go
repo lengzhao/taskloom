@@ -171,6 +171,17 @@ func (s *memStore) SaveChatOrigin(_ context.Context, o notify.ChatOrigin) error 
 	s.origins[o.TaskID+"/"+o.CommitID] = o
 	return nil
 }
+func (s *memStore) ChatOriginByMessage(_ context.Context, tenant, taskID, channel, messageID string) (notify.ChatOrigin, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.origins {
+		if o.Tenant == tenant && o.TaskID == taskID && o.Channel == channel && o.MessageID == messageID {
+			return o, nil
+		}
+	}
+	return notify.ChatOrigin{}, fault.ErrNotFound
+}
+
 func (s *memStore) ChatOrigin(_ context.Context, _, taskID, commitID string) (notify.ChatOrigin, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

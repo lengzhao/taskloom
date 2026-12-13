@@ -150,9 +150,8 @@ func TestTopicsEndToEnd(t *testing.T) {
 	for _, r := range f.lark.threadReplies(roots["A"]) {
 		got = append(got, replyKind(t, r))
 	}
-	// bot's comments only move the root card's 最新 line, and its question
-	// is the action card @-ing the owner: neither is replied on its own.
-	if want := "处理卡片,回答,提交结果"; strings.Join(got, ",") != want {
+	// Both progress comments are mirrored. The question has its own action card.
+	if want := "留言,留言,处理卡片,回答,提交结果"; strings.Join(got, ",") != want {
 		t.Fatal("A's topic", got, "want", want)
 	}
 	var parentLines []string

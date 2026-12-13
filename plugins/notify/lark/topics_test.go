@@ -1334,9 +1334,7 @@ func TestTopicHumanResultWithReviewCardNotMirrored(t *testing.T) {
 	}
 }
 
-// An Agent's comment only moves the root card's 最新 line; a person's comment
-// is still replied into the topic.
-func TestTopicAgentCommentOnlyUpdatesRoot(t *testing.T) {
+func TestTopicAgentCommentRepliesAndUpdatesRoot(t *testing.T) {
 	e := newTopicEnv(t)
 	e.w.addTask("t1", "p1", 1)
 	n := e.notifier(t, true, stubEvents{})
@@ -1346,8 +1344,8 @@ func TestTopicAgentCommentOnlyUpdatesRoot(t *testing.T) {
 	cs[len(cs)-1].Author = "agent:a1"
 	e.clock = e.clock.Add(refreshInterval)
 	e.resync(t, n)
-	if lines := e.f.replyLines(); len(lines) != 0 {
-		t.Fatalf("agent comment replied: %v", lines)
+	if lines := e.f.replyLines(); len(lines) != 1 || !strings.Contains(lines[0], "助手（留言）：跑完单测") {
+		t.Fatalf("agent comment replies: %v", lines)
 	}
 	if e.st.topics["t1"].Mirrored != e.w.seq {
 		t.Fatal("agent comment not counted", e.st.topics["t1"].Mirrored)
@@ -1359,7 +1357,7 @@ func TestTopicAgentCommentOnlyUpdatesRoot(t *testing.T) {
 	mustContain(t, "root", fmt.Sprint(ups[0].Body["content"]), "最新：助手（留言）：跑完单测")
 	e.w.addCommit("t1", "comment", "看过了")
 	e.resync(t, n)
-	if lines := e.f.replyLines(); len(lines) != 1 || !strings.Contains(lines[0], "小明（留言）：看过了") {
+	if lines := e.f.replyLines(); len(lines) != 2 || !strings.Contains(lines[1], "小明（留言）：看过了") {
 		t.Fatalf("person comment replies: %v", lines)
 	}
 }

@@ -92,8 +92,8 @@ async function refreshOwnAgents() {
 let creatingAgent = false;
 function daysSelect() {
   const days = el('select', null, 'days');
-  for (const n of [1, 7, 30, 90, 180, 360]) { const o = el('option', n + ' 天'); o.value = n; days.append(o) }
-  days.value = '30';
+  for (const n of [1, 7, 30, 90, 180, 360, 365]) { const o = el('option', n + ' 天'); o.value = n; days.append(o) }
+  days.value = '365';
   return days;
 }
 // issueControls: 有效期 + 签发新凭证 for one subject. pending holds the last

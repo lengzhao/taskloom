@@ -30,7 +30,7 @@ async function paintMembers(box, r, preselect = '') {
   if (!box.isConnected || (r && !r.current())) return;
   box.replaceChildren(); // Never retain a previously issued secret across reloads.
   const reload = async (select = '') => { await paintMembers(box, r, select) };
-  box.append(pageHead('成员与 Agent'), el('p', '在成员行右侧签发凭证（默认 30 天）。每个成员只保留一张，签发新的会立即作废旧的；Agent 的一张凭证对应一个运行实例，重新签发后旧执行端下次请求即被拒绝。改密码不影响已签发的凭证。', 'muted small'));
+  box.append(pageHead('成员与 Agent'), el('p', '在成员行右侧签发凭证（默认 365 天）。每个成员只保留一张，签发新的会立即作废旧的；Agent 的一张凭证对应一个运行实例，重新签发后旧执行端下次请求即被拒绝。改密码不影响已签发的凭证。', 'muted small'));
 
   // Registered members.
   const pendingIssue = new Map(); // the last unanswered issue request per member

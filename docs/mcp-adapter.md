@@ -25,7 +25,7 @@ curl -fsSL 'https://taskloom.example.com/v1/connect.sh' | sh -s -- --target clau
 | --- | --- |
 | `claude` | 经 stdin 执行 `claude mcp add-json --scope user` |
 | `codex` | `$CODEX_HOME/config.toml` 的 `[mcp_servers.<name>]`，凭证放在 `http_headers` |
-| `agentdock` | 经 stdin 执行 `agentdock setup --platform taskloom --app-secret-stdin`。只接受 Agent 凭证；`--taskloom-owners` 默认是该 Agent 的所属人；`--` 之后的参数原样传给 `agentdock setup` |
+| `agentdock` | 经 stdin 执行 `agentdock setup --platform taskloom --app-secret-stdin`。只接受 Agent 凭证。新版支持在终端输入旧 Agent ID 确认切换，默认 Home 中已运行的服务会重启并核对新身份。浏览器回调只表示已收到凭证，请以终端结果为准。`--taskloom-owners` 默认是该 Agent 的所属人；`--` 之后的参数原样传给 `agentdock setup` |
 | `env` | `~/.taskloom/<subject>.env`，格式与 `deploy/agent/issue-credential.sh` 相同 |
 
 其他选项见 `sh -s -- --help`；用 `--api-url` 可以改用别的地址。

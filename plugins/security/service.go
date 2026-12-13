@@ -57,7 +57,7 @@ func (c *Config) SetDefaults() {
 }
 func (c *Config) Validate() error {
 	d, e := time.ParseDuration(c.SessionLifetime)
-	if e != nil || d < time.Minute || d > domain.MaxCredentialLifetime {
+	if e != nil || d < time.Minute || d > 8640*time.Hour {
 		return errors.New("sessionLifetime must be a duration between 1m and 8640h")
 	}
 	return nil

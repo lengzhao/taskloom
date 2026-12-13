@@ -37,7 +37,7 @@ function renderConnect(root, r) {
   const who = el('select');
   for (const a of myAgents()) { const o = el('option', '🤖 ' + (a.Name || a.Subject)); o.value = 'agent:' + a.Subject; o.dataset.label = a.Name || a.Subject; who.append(o) }
   const fresh = el('option', '+ 新建 Agent'); fresh.value = 'new'; who.append(fresh);
-  const self = el('option', '我本人（个人凭证）'); self.value = 'self'; who.append(self);
+  if (r.query.get('client') !== 'agentdock') { const self = el('option', '我本人（个人凭证）'); self.value = 'self'; who.append(self) }
   const name = el('input'); name.maxLength = 64; name.placeholder = 'Agent 名称，例如 ' + client;
   const nameField = field('新 Agent 名称', name);
   const days = daysSelect(); const want = r.query.get('days');
@@ -66,7 +66,7 @@ function renderConnect(root, r) {
     const issued = await api(who.value === 'self' ? '/account/credential' : '/agents/' + encodeURIComponent(subject) + '/credentials', 'POST', pending.input);
     connectPending.delete(choice);
     if (!issued.Secret) { slot.replaceChildren(el('p', '这次请求已签发过凭证，明文不能重新读取。请再签发一次。', 'muted')); return }
-    if (cb) { notice('凭证已交给本机命令，可以关闭此页。', { ok: true }); sendToCallback(cb, issued.Secret); return }
+    if (cb) { notice('正在发送凭证，请回到终端确认配置结果。'); sendToCallback(cb, issued.Secret); return }
     slot.replaceChildren(issuedCredentialView(issued, pending.input, null));
   });
   root.append(form);

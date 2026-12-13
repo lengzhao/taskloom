@@ -204,16 +204,16 @@ func TestIssueToPeople(t *testing.T) {
 	}
 }
 
-// Issued credentials may live up to 360 days and no longer.
+// Issued credentials may live up to 365 days and no longer.
 func TestIssueLifetimeBound(t *testing.T) {
 	_, _, svc, token := fixture(t)
 	ctx := context.Background()
 	day := 24 * time.Hour
-	if _, err := svc.Issue(ctx, token, "max", capsecurity.IssueInput{Tenant: "t", Subject: "admin", ExpiresAt: time.Now().Add(360*day - time.Minute)}); err != nil {
-		t.Fatal("360-day credential rejected", err)
+	if _, err := svc.Issue(ctx, token, "max", capsecurity.IssueInput{Tenant: "t", Subject: "admin", ExpiresAt: time.Now().Add(365 * day)}); err != nil {
+		t.Fatal("365-day credential rejected", err)
 	}
-	if _, err := svc.Issue(ctx, token, "over", capsecurity.IssueInput{Tenant: "t", Subject: "admin", ExpiresAt: time.Now().Add(361 * day)}); !errors.Is(err, fault.ErrInput) {
-		t.Fatal("credential beyond 360 days issued", err)
+	if _, err := svc.Issue(ctx, token, "over", capsecurity.IssueInput{Tenant: "t", Subject: "admin", ExpiresAt: time.Now().Add(366 * day)}); !errors.Is(err, fault.ErrInput) {
+		t.Fatal("credential beyond 365 days issued", err)
 	}
 }
 

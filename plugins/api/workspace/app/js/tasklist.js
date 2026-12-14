@@ -6,7 +6,7 @@
 // fixed part of the page and never appears in the address.
 const LIST_STATUSES = [['', '全部'], ['unassigned', '待分配'], ['handling', '处理中'], ['blocked', '已阻塞'], ['accepting', '验收中'], ['completed', '已完成'], ['cancelled', '已取消']];
 const LIST_LEVELS = [['', '全部层级'], ['top', '顶层任务'], ['sub', '子任务']];
-const ATTENTION = [['', '全部'], ['plan', '等我调整计划'], ['claim', 'Agent 待认领'], ['returned', '进行中且至少两份结果被退回'], ['quiet', '进行中且 7 天无时间线更新']];
+const ATTENTION = [['', '全部'], ['claim', 'Agent 待认领'], ['returned', '进行中且至少两份结果被退回'], ['quiet', '进行中且 7 天无时间线更新']];
 const LIST_KEYS = ['q', 'project', 'status', 'tag', 'owner', 'assignee', 'level', 'attention', 'layout'];
 // The list on screen, repainted by render() when data changes.
 let activeList = null;
@@ -17,7 +17,7 @@ function repaintTaskList() {
 
 const isAgent = s => !!s && (people || []).some(m => m.Subject === s && m.Kind === 'agent');
 const personText = s => s ? (isAgent(s) ? '🤖 ' : '') + who(s) : '—';
-// "blocked" is a mark on active work waiting for required subtasks, not a state of its own.
+// "blocked" is a mark on active work waiting for subtasks, not a state of its own.
 const statusMatches = (d, status) => !status || (status === 'blocked'
   ? !!d.Position.WaitingOnSubtasks
   : stateOf(d.Position, overview.get(d.Task.ID)?.Assignee).key === status);
@@ -55,7 +55,6 @@ function listMatches(d, f, preset, kids, search) {
   if (f.tag && !(d.Task.Tags || []).includes(f.tag)) return false;
   if (f.attention === 'claim' && !(o.NeedsClaim && isAgent(o.Assignee))) return false;
   if (f.attention === 'returned' && !(o.RejectedResults >= 2)) return false;
-  if (f.attention === 'plan' && !needsPlan(o)) return false;
   if (f.attention === 'quiet' && !(d.Position.Status === 'active' && Date.now() - Date.parse(o.UpdatedAt) >= 7 * 86400000)) return false;
   if (f.level && levelOf(d) !== f.level) return false;
   return !search || [d.Task.Title, d.Task.Goal, d.Task.ID].some(x => (x || '').toLowerCase().includes(search));
@@ -201,7 +200,7 @@ function titleCell(d, titles, kids) {
   const a = el('a', d.Task.Title, 'title'); a.href = formatRoute('task', id);
   const sub = h('div', 'tl-sub', idTag(id),
     isGoal(d) ? el('span', '目标', 'pill goal') : null,
-    inboxMap.has(id) ? el('span', needsPlan(o) ? '等你调整计划' : '等你：' + ACTOR_LABEL[inboxMap.get(id)], 'pill mine') : null,
+    inboxMap.has(id) ? el('span', '等你：' + ACTOR_LABEL[inboxMap.get(id)], 'pill mine') : null,
     o.NeedsClaim && isAgent(o.Assignee) ? el('span', 'Agent 待认领', 'pill blocked') : null,
     o.RejectedResults >= 2 ? el('span', o.RejectedResults + ' 份结果被退回', 'pill blocked') : null,
     freshIDs.has(id) ? el('span', '新', 'pill mine') : null,
@@ -254,15 +253,13 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const acceptance = el('select'); acceptance.name = 'Acceptance'; acceptanceOptions(acceptance);
   const assignee = el('select'); assignee.name = 'Assignee'; assigneeOptions(assignee, members);
   const picker = tagPicker();
-  const required = el('input'); required.type = 'checkbox'; required.checked = true; required.style.width = 'auto';
-  const requiredLabel = el('label', ' 必需：完成后本任务才能提交结果'); requiredLabel.prepend(required);
   const status = el('p', '', 'form-error'); status.setAttribute('role', 'alert');
   // Only what a task cannot start without shows; the rest has defaults and
   // waits under 更多.
   // A preset project (project page, parent) stays in sight: it is where the task lands.
   const projectField = field('所属项目', project);
   const more = h('details', 'form-more', el('summary', '更多'),
-    projectID ? null : projectField, field('验收标准（可选）', criteria), parentID ? requiredLabel : null, field('验收方式', acceptance),
+    projectID ? null : projectField, field('验收标准（可选）', criteria), field('验收方式', acceptance),
     h('div', null, el('span', '标签（可选）', 'small'), picker.node));
   const form = h('form', null, field('标题', title), field('期望结果', goal), field('处理人（可选）', searchable(assignee)), projectID ? projectField : null, more,
     status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
@@ -274,7 +271,7 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
       const v = formdata(form);
       checkCreate(v, goal);
       const body = { ...v, Tags: asGoal ? [...picker.value(), GOAL_TAG] : picker.value() };
-      if (parentID) Object.assign(body, { ParentID: parentID, Required: required.checked });
+      if (parentID) Object.assign(body, { ParentID: parentID });
       const d = await api('/tasks', 'POST', body);
       dlg.close();
       // A subtask placed under the open task changes that task too: it is

@@ -3,6 +3,7 @@ package sql
 import (
 	"context"
 	"encoding/json"
+
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
@@ -18,6 +19,7 @@ type executionRow struct {
 	Sequence int64
 	Data     []byte
 }
+
 // submissionRow keeps its historical name (and table); it stores delivery.Result
 // keyed by the result commit.
 type submissionRow struct {
@@ -79,6 +81,7 @@ func (s *Store) SaveExecution(ctx context.Context, v execution.Execution) error 
 		return nil
 	})
 }
+
 // CredentialBound scans the task's executions; a task has only a handful, one
 // per claim, so no credential column or index is kept for it.
 func (s *Store) CredentialBound(ctx context.Context, tenant, taskID, credentialID string) (bool, error) {
@@ -102,11 +105,11 @@ func (s *Store) CredentialBound(ctx context.Context, tenant, taskID, credentialI
 	})
 	return found, e
 }
-func (s *Store) CurrentResult(ctx context.Context, tenant, taskID, round string) (delivery.Result, error) {
+func (s *Store) CurrentResult(ctx context.Context, tenant, taskID string) (delivery.Result, error) {
 	var out delivery.Result
 	e := s.use(ctx, false, func(db *gorm.DB) error {
 		var r submissionRow
-		if e := db.Where("task_round = ?", key(tenant, taskID, round)).Order("sequence DESC").First(&r).Error; e != nil {
+		if e := db.Where("task_round = ?", key(tenant, taskID)).Order("sequence DESC").First(&r).Error; e != nil {
 			return e
 		}
 		return json.Unmarshal(r.Data, &out)
@@ -123,9 +126,10 @@ func (s *Store) RegisterResult(ctx context.Context, v delivery.Result) error {
 		if e != nil {
 			return e
 		}
-		return db.Create(&submissionRow{Key: key(v.Tenant, v.CommitID), TaskRound: key(v.Tenant, v.TaskID, v.RoundID), Sequence: seq.Sequence, Data: b}).Error
+		return db.Create(&submissionRow{Key: key(v.Tenant, v.CommitID), TaskRound: key(v.Tenant, v.TaskID), Sequence: seq.Sequence, Data: b}).Error
 	})
 }
+
 type assignmentRow struct {
 	Key     string `gorm:"primaryKey;size:64;column:row_key"`
 	Subject string

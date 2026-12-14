@@ -380,7 +380,6 @@ func (n *Notifier) rootInput(ctx context.Context, v taskview.View) topicInput {
 		in.AssigneeAt = n.feishuID(v.Assignee)
 		if v.Position.Status == flow.PhaseActive && v.NextActor == taskview.ActorAssignee && !n.agents[v.Assignee] {
 			in.Agents = n.agentsOf(ctx, v.Assignee)
-			in.Basis = v.Task.BasisVersion
 		}
 	}
 	return in

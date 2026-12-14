@@ -44,9 +44,9 @@ func (s *Query) readFacts(ctx context.Context, t task.Task, detail bool) (taskvi
 	if detail || pos.State == flow.StepAccepting {
 		out.ResultCommit = facts.ResultCommit
 		out.Review = facts.Review
-		if out.Review == nil && pos.State == flow.StepAccepting && out.ResultCommit != nil {
+		if out.Review == nil && reviewrule.Pending(pos, out.Review) && out.ResultCommit != nil {
 			c := out.ResultCommit
-			out.Review = &acceptance.Review{CommitID: c.ID, Reviewer: t.Owner, Outcome: acceptance.OutcomePending, BasisVersion: c.BasisVersion}
+			out.Review = &acceptance.Review{CommitID: c.ID, Reviewer: t.Owner, Outcome: acceptance.OutcomePending}
 		}
 	}
 	if pos.Status == flow.PhaseActive {
@@ -95,13 +95,10 @@ func waitsOn(p identity.Principal, t task.Task, v taskview.Snapshot) bool {
 // Each *Block returns the first reason an action is unavailable, or "" when the
 // matching Can* flag is true, so flags and explanations cannot drift apart.
 func reviewBlock(p identity.Principal, t task.Task, out taskview.Snapshot) string {
-	if out.Review == nil || out.ResultCommit == nil {
+	if out.ResultCommit == nil || !reviewrule.Pending(out.Position, out.Review) {
 		return fault.CodeStepNotOpen
 	}
-	if code := reviewrule.ReviewerBlock(p, t, out.Position); code != "" {
-		return code
-	}
-	return reviewrule.BasisBlock(t, out.ResultCommit.BasisVersion)
+	return reviewrule.ReviewerBlock(p, t, out.Position)
 }
 
 // nextActor is viewer independent and derived only from facts already read.
@@ -114,7 +111,7 @@ func nextActor(out taskview.Snapshot) taskview.Actor {
 		// Whoever was asked must answer before the task can complete.
 		return taskview.ActorAddressee
 	case pos.WaitingOnSubtasks:
-		// The next move is on the required subtasks, which reach their own
+		// The next move is on the subtasks, which reach their own
 		// actors; nobody on this task is waited on until they complete.
 		return ""
 	case pos.State == flow.StepAccepting && out.Review != nil && out.Review.Outcome == acceptance.OutcomePending:

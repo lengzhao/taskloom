@@ -46,12 +46,6 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			if e != nil {
 				return e
 			}
-			if v.Position.WaitingOnSubtasks && v.NextActor == "" && p.ID == t.Owner && p.Kind == "human" {
-				if e = s.relations(tx, p, t, &v); e != nil {
-					return e
-				}
-				planAction(p, t, &v)
-			}
 			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
 			if f.Mine && !row.ForMe && !(v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || (p.Kind == "human" && p.ID == t.Owner))) {
 				return nil
@@ -70,19 +64,20 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 				if err != nil && !errors.Is(err, fault.ErrNotFound) {
 					return err
 				}
-				row.NeedsClaim = err != nil || !ex.Writable || ex.Subject != v.Assignee || ex.RoundID != v.Position.RoundID || ex.BasisVersion != t.BasisVersion
+				if err == nil {
+					v.Execution = &ex
+				}
+				row.NeedsClaim = err != nil || !ex.Writable || ex.Subject != v.Assignee
+			}
+			if row.CanSplit, e = s.canSplit(tx, p, t, v); e != nil {
+				return e
 			}
 			joined, e := s.d.Participants.ListParticipants(tx, t.Tenant, t.ID)
 			if e != nil {
 				return e
 			}
 			row.Joined = slices.Contains(joined, p.ID)
-			l, e := s.d.Plan.Parent(tx, t.Tenant, t.ID)
-			if e == nil {
-				row.ParentID = l.ParentID
-			} else if !errors.Is(e, fault.ErrNotFound) {
-				return e
-			}
+			row.ParentID = t.ParentID
 			c, e := s.d.Commits.Last(tx, t.Tenant, t.ID)
 			if e == nil {
 				row.UpdatedAt = c.CreatedAt

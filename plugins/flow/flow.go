@@ -1,13 +1,12 @@
 // Package flow implements the task lifecycle as a function of task facts.
-// It stores only phase, round and the acceptance mode fixed at creation; the
-// step and what it waits on are recomputed from the basis, the current
-// result, its review, open questions and required subtasks every time they
+// It stores only phase and the acceptance mode fixed at creation; the
+// step and what it waits on are recomputed from the current
+// result, its review, open questions and subtasks every time they
 // are read.
 package flow
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 
@@ -21,6 +20,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/task"
+	reviewrule "github.com/lengzhao/taskloom/domain/acceptance"
 )
 
 type Config struct {
@@ -42,16 +42,15 @@ func (c *Config) Validate() error {
 
 // Deps are the facts completion depends on, plus the stored position.
 // Six fields, reviewed: Plan is one more real input to the same completion
-// rule; a separate plugin would only move that rule, and the submit check and
-// parent lookup reuse it so commands need not read relations themselves.
+// rule; a separate plugin would only move that rule, and the submit check reuses it.
 type Deps struct {
 	Positions capflow.PositionStore `json:"positions"`
 	Results   delivery.Reader       `json:"results"`
-	// Commits reads the result commit, whose basis version decides validity.
+	// Commits reads the result commit, including its author.
 	Commits   commit.Lookup     `json:"commits"`
 	Reviews   acceptance.Reader `json:"reviews"`
 	Questions question.Reader   `json:"questions"`
-	// Plan reads the direct required subtasks a delivery waits for.
+	// Plan reads the direct subtasks a delivery waits for.
 	Plan plan.Reader `json:"plan"`
 }
 type Controller struct {
@@ -76,14 +75,6 @@ func knownAcceptance(a capflow.Acceptance) bool {
 	return a == capflow.AcceptanceManual || a == capflow.AcceptanceNone
 }
 
-func id() string {
-	var b [16]byte
-	if _, e := rand.Read(b[:]); e != nil {
-		panic("entropy unavailable")
-	}
-	return fmt.Sprintf("%x", b)
-}
-
 func (c *Controller) Initialize(ctx context.Context, t task.Task, acceptance capflow.Acceptance) (capflow.Position, error) {
 	if acceptance == "" {
 		acceptance = c.c.Acceptance
@@ -91,7 +82,7 @@ func (c *Controller) Initialize(ctx context.Context, t task.Task, acceptance cap
 	if !knownAcceptance(acceptance) {
 		return capflow.Position{}, fault.Input(fault.CodeInvalid, "Acceptance")
 	}
-	p := capflow.Position{Status: capflow.PhaseActive, Tenant: t.Tenant, TaskID: t.ID, RoundID: id(), Acceptance: acceptance}
+	p := capflow.Position{Status: capflow.PhaseActive, Tenant: t.Tenant, TaskID: t.ID, Acceptance: acceptance}
 	if e := c.d.Positions.CreatePosition(ctx, p); e != nil {
 		return p, e
 	}
@@ -113,14 +104,13 @@ func (c *Controller) load(ctx context.Context, t task.Task) (capflow.Position, e
 	return p, nil
 }
 
-// waitingChildren is the waiting text while a direct required subtask is not
-// completed; children are not refreshed, each is complete only by its own rule.
-const waitingChildren = "等待必需子任务完成"
+// waitingChildren is the waiting text while a direct subtask is active; children are not refreshed, each is complete only by its own rule.
+const waitingChildren = "等待子任务结束"
 
 // derive fills State and Waiting from facts. done reports that an active task
-// satisfies completion: a valid result for the current basis, the owner's
+// satisfies completion: a valid result, the owner's
 // approval when acceptance is manual and someone other than the owner
-// submitted, no open question in the round and every direct required subtask
+// submitted, no open question and every direct subtask
 // completed.
 func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position, facts *evaluation) (capflow.Position, bool, error) {
 	if p.Status == capflow.PhaseCompleted {
@@ -137,7 +127,8 @@ func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position
 	}
 	state, waiting := result(t, p, facts.Snapshot)
 	p.State, p.Waiting = state, waiting
-	if p.Status == capflow.PhaseActive && (state == capflow.StepExecuting || waiting == "") {
+	rejected := facts.Review != nil && facts.Review.Outcome == acceptance.OutcomeRejected
+	if p.Status == capflow.PhaseActive && (state == capflow.StepExecuting || waiting == "" || rejected) {
 		pending, e := c.childrenPending(ctx, t)
 		if e != nil {
 			return p, false, e
@@ -147,7 +138,7 @@ func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position
 		}
 	}
 	if p.Waiting == "" || (facts.view && p.Status == capflow.PhaseActive) {
-		open, e := c.d.Questions.OpenQuestions(ctx, t.Tenant, t.ID, p.RoundID)
+		open, e := c.d.Questions.OpenQuestions(ctx, t.Tenant, t.ID)
 		if e != nil {
 			return p, false, e
 		}
@@ -181,7 +172,7 @@ func (c *Controller) ReadFacts(ctx context.Context, t task.Task, detail bool) (f
 }
 
 func (c *Controller) loadResult(ctx context.Context, t task.Task, p capflow.Position, facts *evaluation) error {
-	v, err := c.d.Results.CurrentResult(ctx, t.Tenant, t.ID, p.RoundID)
+	v, err := c.d.Results.CurrentResult(ctx, t.Tenant, t.ID)
 	if errors.Is(err, fault.ErrNotFound) {
 		return nil
 	}
@@ -194,7 +185,7 @@ func (c *Controller) loadResult(ctx context.Context, t task.Task, p capflow.Posi
 		return err
 	}
 	facts.ResultCommit = &result
-	if !facts.detail && (result.BasisVersion != t.BasisVersion || p.Acceptance == capflow.AcceptanceNone || result.Author == t.Owner) {
+	if !facts.detail && p.Acceptance == capflow.AcceptanceNone {
 		return nil
 	}
 	r, err := c.d.Reviews.LatestReview(ctx, t.Tenant, t.ID, v.CommitID)
@@ -204,18 +195,25 @@ func (c *Controller) loadResult(ctx context.Context, t task.Task, p capflow.Posi
 	if err != nil {
 		return err
 	}
+	// An approval by a previous owner remains in history, but the new
+	// owner must accept an unfinished task. A rejection still requires resubmission.
+	if p.Status == capflow.PhaseActive && r.Outcome == acceptance.OutcomeApproved && r.Reviewer != t.Owner {
+		return nil
+	}
 	facts.Review = &r
 	return nil
 }
 
-// result derives the step from the basis, the current result and its review.
+// result derives the step from the current result and its review.
 func result(t task.Task, p capflow.Position, facts flowfacts.Snapshot) (capflow.Step, string) {
 	result := facts.ResultCommit
 	if result == nil {
 		return capflow.StepExecuting, "等待提交结果"
 	}
-	if result.BasisVersion != t.BasisVersion {
-		return capflow.StepExecuting, "要求已更新，需按新要求重新提交"
+
+	// A rejected result stays rejected even if its author later becomes owner.
+	if facts.Review != nil && facts.Review.Outcome == acceptance.OutcomeRejected {
+		return capflow.StepAccepting, "验收未通过，等待重新提交"
 	}
 	// The owner accepts others' work; a result the owner submitted as handler
 	// needs no acceptance from themselves, whatever the acceptance mode.
@@ -226,38 +224,34 @@ func result(t task.Task, p capflow.Position, facts flowfacts.Snapshot) (capflow.
 	if r == nil {
 		return capflow.StepAccepting, "等待负责人验收"
 	}
-	if r.Outcome == acceptance.OutcomeRejected {
-		return capflow.StepAccepting, "验收未通过，等待重新提交"
-	}
-	if r.Outcome != acceptance.OutcomeApproved || r.BasisVersion != t.BasisVersion || r.Reviewer != t.Owner {
+
+	if r.Outcome != acceptance.OutcomeApproved || r.Reviewer != t.Owner {
 		return capflow.StepAccepting, "等待负责人验收"
 	}
 	return capflow.StepAccepting, ""
 }
 
-// childrenPending reports whether a direct required subtask is not completed.
-// A cancelled subtask does not satisfy the parent either.
+// childrenPending reports whether a direct subtask is active.
+// A cancelled subtask no longer blocks submission.
 func (c *Controller) childrenPending(ctx context.Context, t task.Task) (bool, error) {
 	links, e := c.d.Plan.Children(ctx, t.Tenant, t.ID)
 	if e != nil {
 		return false, e
 	}
 	for _, l := range links {
-		if !l.Required {
-			continue
-		}
+
 		child, e := c.d.Positions.GetPosition(ctx, l.Tenant, l.ChildID)
 		if e != nil {
 			return false, e
 		}
-		if child.Status != capflow.PhaseCompleted {
+		if child.Status == capflow.PhaseActive {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// CheckSubmit allows a result only once every direct required subtask is completed.
+// CheckSubmit allows a result only once every direct subtask has ended.
 func (c *Controller) CheckSubmit(ctx context.Context, t task.Task) error {
 	pending, e := c.childrenPending(ctx, t)
 	if e != nil {
@@ -267,15 +261,6 @@ func (c *Controller) CheckSubmit(ctx context.Context, t task.Task) error {
 		return fault.Conflict("required_children_pending")
 	}
 	return nil
-}
-
-// Parent names the task whose derived view changes with this one, or "".
-func (c *Controller) Parent(ctx context.Context, t task.Task) (string, error) {
-	l, e := c.d.Plan.Parent(ctx, t.Tenant, t.ID)
-	if errors.Is(e, fault.ErrNotFound) {
-		return "", nil
-	}
-	return l.ParentID, e
 }
 
 func (c *Controller) Read(ctx context.Context, t task.Task) (capflow.Position, error) {
@@ -336,22 +321,22 @@ func (c *Controller) Cancel(ctx context.Context, t task.Task) (capflow.Position,
 	return c.Read(ctx, t)
 }
 
-// Restart reopens a cancelled task in a new active round; work and results of
-// the old round stay in history. Only a cancelled task reopens: active work
-// already has narrower ways back (review, reassignment, basis edit), and
-// completed is final, so a completion never has to be taken back.
-func (c *Controller) Restart(ctx context.Context, t task.Task) (capflow.Position, error) {
-	p, e := c.load(ctx, t)
-	if e != nil {
-		return p, e
+// CheckSplit runs inside creation's write transaction. A submitted result
+// freezes the tree even when open questions delay completion.
+func (c *Controller) CheckSplit(ctx context.Context, t task.Task) error {
+	p, err := c.load(ctx, t)
+	if err != nil {
+		return err
 	}
-	if p.Status != capflow.PhaseCancelled {
-		return p, fault.Conflict("not_cancelled")
+	if p.Status != capflow.PhaseActive {
+		return fault.Conflict(fault.CodeTaskNotActive)
 	}
-	p.RoundID = id()
-	p.Status = capflow.PhaseActive
-	if _, e = c.save(ctx, p); e != nil {
-		return p, e
+	facts := evaluation{detail: true}
+	if err = c.loadResult(ctx, t, p, &facts); err != nil {
+		return err
 	}
-	return c.Refresh(ctx, t)
+	if code := reviewrule.SplitBlock(p, facts.Result, facts.Review); code != "" {
+		return fault.Conflict(code)
+	}
+	return nil
 }

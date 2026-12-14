@@ -17,10 +17,9 @@ const (
 )
 
 // Review carries only what readers decide on: which result it judges, who
-// judged it on which basis, and the outcome with its reason.
+// judged it, and the outcome with its reason.
 type Review struct {
 	CommitID, Reviewer, Outcome, Reason string
-	BasisVersion                        int64
 }
 
 // Reader finds the latest verdict commit referring to a result commit.

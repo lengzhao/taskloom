@@ -12,7 +12,6 @@ import (
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/httpapi"
-	"github.com/lengzhao/taskloom/cap/plan"
 	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/httpx"
@@ -21,14 +20,13 @@ import (
 type Deps struct {
 	Tasks     api.Commands     `json:"tasks"`
 	Ownership api.Ownership    `json:"ownership"`
-	Plan      plan.Commands    `json:"plan"`
 	Views     taskview.Queries `json:"views"`
 }
 type Module struct{ d Deps }
 
 func init() {
 	pluginkit.Register("api/task", func(_ struct{}, d Deps) (*Module, error) {
-		if d.Tasks == nil || d.Ownership == nil || d.Plan == nil || d.Views == nil {
+		if d.Tasks == nil || d.Ownership == nil || d.Views == nil {
 			return nil, errors.New("task capabilities required")
 		}
 		return &Module{d}, nil
@@ -44,13 +42,10 @@ func (m *Module) Routes() []httpapi.Route {
 		h("POST", "/tasks", "tasks.create", m.create),
 		h("GET", "/tasks/{id}", "tasks.get", m.get),
 		h("GET", "/tasks/{id}/results/{result}", "results.get", m.result),
-		h("PATCH", "/tasks/{id}", "tasks.edit", m.edit),
-		h("POST", "/tasks/{id}/rename", "tasks.rename", m.rename),
 		h("POST", "/tasks/{id}/commits", "commits.append", m.comment),
 		h("POST", "/tasks/{id}/participants", "participants.set", m.participants),
 		h("POST", "/tasks/{id}/tags", "task.tag", m.tags),
 		h("POST", "/tasks/{id}/owner", "task.owner", m.owner),
-		h("POST", "/tasks/{id}/parent", "task.plan", m.parent),
 	}
 }
 
@@ -127,28 +122,6 @@ func (m *Module) create(w http.ResponseWriter, r *http.Request) {
 	httpx.View(r.Context(), w, m.d.Views, token, ref.TaskID, err)
 }
 
-func (m *Module) edit(w http.ResponseWriter, r *http.Request) {
-	var in api.Edit
-	if !httpx.Decode(w, r, &in) {
-		return
-	}
-	in.TaskID = r.PathValue("id")
-	token := httpx.Credential(r)
-	_, err := m.d.Tasks.Edit(r.Context(), token, key(r), in)
-	httpx.View(r.Context(), w, m.d.Views, token, in.TaskID, err)
-}
-
-func (m *Module) rename(w http.ResponseWriter, r *http.Request) {
-	var in api.Rename
-	if !httpx.Decode(w, r, &in) {
-		return
-	}
-	in.TaskID = r.PathValue("id")
-	token := httpx.Credential(r)
-	_, err := m.d.Tasks.Rename(r.Context(), token, key(r), in)
-	httpx.View(r.Context(), w, m.d.Views, token, in.TaskID, err)
-}
-
 func (m *Module) comment(w http.ResponseWriter, r *http.Request) {
 	var in api.Comment
 	if !httpx.Decode(w, r, &in) {
@@ -191,17 +164,6 @@ func (m *Module) owner(w http.ResponseWriter, r *http.Request) {
 	token := httpx.Credential(r)
 	_, err := m.d.Ownership.Handover(r.Context(), token, key(r), in)
 	httpx.View(r.Context(), w, m.d.Views, token, in.TaskID, err)
-}
-
-func (m *Module) parent(w http.ResponseWriter, r *http.Request) {
-	var in plan.Placement
-	if !httpx.Decode(w, r, &in) {
-		return
-	}
-	in.ChildID = r.PathValue("id")
-	token := httpx.Credential(r)
-	err := m.d.Plan.Place(r.Context(), token, key(r), in)
-	httpx.View(r.Context(), w, m.d.Views, token, in.ChildID, err)
 }
 
 func (m *Module) result(w http.ResponseWriter, r *http.Request) {

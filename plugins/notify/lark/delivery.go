@@ -69,15 +69,8 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 		d, has := had[subject]
 		switch {
 		case w.waiting() && has && w.same(d):
-			if d.Object != w.object { // a record from before keeping the basis
-				d.Object = w.object
-				if err = n.d.Store.SaveDelivery(ctx, d); err != nil {
-					return err
-				}
-			}
+			continue
 		case w.waiting():
-			// A new basis for the same handler: the requirement changed.
-			w.updated = has && d.Role == string(taskview.ActorAssignee) && w.role == taskview.ActorAssignee
 			if has && d.MessageID != "" {
 				// Still waited on, for something else: 已变化, unless what the
 				// card asked was done (an answered question says so).
@@ -329,21 +322,14 @@ func (n *Notifier) cardFor(ctx context.Context, subject string, w wait) cardInpu
 			in.Summary = v.ResultCommit.Body
 		}
 	case taskview.ActorOwner:
-		if v.Position.WaitingOnSubtasks {
-			in.Private = true
-			in.Head, in.Summary = "等你调整计划", "必需子任务已取消，请检查是否需要重开或改为非必需。"
-			break
-		}
 		in.Self = subject
 		in.Agents = n.agentsOf(ctx, subject)
 	case taskview.ActorAssignee:
 		in.Agents = n.agentsOf(ctx, subject)
 		switch r := v.Review; {
-		case r != nil && r.Outcome == acceptance.OutcomeRejected && r.BasisVersion == v.Task.BasisVersion:
+		case r != nil && r.Outcome == acceptance.OutcomeRejected:
 			in.Head, in.Summary = headReturned, r.Reason
-		case w.updated || (v.ResultCommit != nil && v.ResultCommit.BasisVersion < v.Task.BasisVersion):
-			// The handler's card or result predates the requirement.
-			in.Head = headUpdated
+
 		}
 	}
 	return in

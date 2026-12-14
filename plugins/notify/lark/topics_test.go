@@ -1163,10 +1163,9 @@ func TestTopicMoveKeepsDirectCardOnSendFailure(t *testing.T) {
 	}
 }
 
-// assigned makes lark:u1 the handler the task waits on, on basis version 1.
+// assigned makes lark:u1 the handler the task waits on.
 func (w *world) assigned(taskID string) {
 	t := w.tasks[taskID]
-	t.BasisVersion = 1
 	w.tasks[taskID] = t
 	w.tweak[taskID] = func(v *taskview.View) {
 		v.NextActor, v.Participants = taskview.ActorAssignee, []string{"lark:u1"}
@@ -1187,75 +1186,6 @@ func (f *fakeFeishu) cards() []string {
 	return out
 }
 
-// A requirement change gives the human handler a new card saying so: the new
-// basis is a new waiting, not swallowed as the card already sent.
-func TestCardRequirementUpdatedReachesHandler(t *testing.T) {
-	e := newTopicEnv(t)
-	e.w.addTask("t1", "", 1)
-	e.w.assigned("t1")
-	n := e.notifier(t, false, stubEvents{})
-	mustSync(t, n)
-	if cs := e.f.cards(); len(cs) != 1 || !strings.Contains(cs[0], "分给你处理") {
-		t.Fatalf("first card %v", cs)
-	}
-	e.resync(t, n) // same basis: nothing new
-	if got := len(e.f.cards()); got != 1 {
-		t.Fatalf("%d cards on an unchanged basis", got)
-	}
-	tk := e.w.tasks["t1"]
-	tk.BasisVersion, tk.Goal = 2, "新的期望结果"
-	e.w.tasks["t1"] = tk
-	e.w.addCommit("t1", "task.basis", "")
-	e.resync(t, n)
-	cs := e.f.cards()
-	if len(cs) != 2 {
-		t.Fatalf("cards after the requirement change: %v", cs)
-	}
-	mustContain(t, "updated card", cs[1], "要求已更新", "新的期望结果")
-	if strings.Contains(cs[1], "分给你处理") {
-		t.Fatal("updated card still says assigned", cs[1])
-	}
-	if d := e.st.rows["lark:u1/t1"]; d.Object != "2" || d.MessageID == "" {
-		t.Fatalf("delivery %+v", d)
-	}
-}
-
-// A handler delivery written before deliveries kept the basis (Object "")
-// is the card of the current basis: the first sync after the upgrade neither
-// marks it 已变化 nor sends a 要求已更新 card.
-func TestCardLegacyHandlerDeliveryIsCurrent(t *testing.T) {
-	e := newTopicEnv(t)
-	e.w.addTask("t1", "", 1)
-	e.w.assigned("t1")
-	n := e.notifier(t, false, stubEvents{})
-	mustSync(t, n)
-	d := e.st.rows["lark:u1/t1"]
-	if d.Role != "assignee" || d.MessageID == "" {
-		t.Fatalf("delivery %+v", d)
-	}
-	d.Object = ""
-	e.st.rows["lark:u1/t1"] = d
-	before := len(e.f.calls)
-	e.resync(t, n)
-	if got := len(e.f.cards()); got != 1 {
-		t.Fatalf("%d cards after the upgrade", got)
-	}
-	for _, c := range e.f.calls[before:] {
-		if strings.Contains(fmt.Sprint(c.Body), noteMoved) {
-			t.Fatal("legacy card marked changed", c)
-		}
-	}
-	// The record now keeps the basis, so a later change still reaches them.
-	tk := e.w.tasks["t1"]
-	tk.BasisVersion = 2
-	e.w.tasks["t1"] = tk
-	e.w.addCommit("t1", "task.basis", "")
-	e.resync(t, n)
-	if cs := e.f.cards(); len(cs) != 2 || !strings.Contains(cs[1], "要求已更新") {
-		t.Fatalf("cards after a later change %v", cs)
-	}
-}
-
 // A returned result reaches the handler as 被退回 with the reason as summary.
 func TestCardRejectedShowsReason(t *testing.T) {
 	e := newTopicEnv(t)
@@ -1265,9 +1195,9 @@ func TestCardRejectedShowsReason(t *testing.T) {
 	e.w.tweak["t1"] = func(v *taskview.View) {
 		assign(v)
 		v.Result = &delivery.Result{CommitID: "c9"}
-		v.ResultCommit = &commit.Commit{ID: "c9", Body: "结果正文", BasisVersion: 1}
+		v.ResultCommit = &commit.Commit{ID: "c9", Body: "结果正文"}
 		v.Review = &acceptance.Review{CommitID: "c9", Reviewer: "lark:owner", Outcome: acceptance.OutcomeRejected,
-			Reason: "缺少截图", BasisVersion: 1}
+			Reason: "缺少截图"}
 	}
 	mustSync(t, e.notifier(t, false, stubEvents{}))
 	cs := e.f.cards()
@@ -1438,7 +1368,6 @@ func TestTopicRootDelegate(t *testing.T) {
 	e := newTopicEnv(t)
 	e.w.addTask("t1", "p1", 1)
 	e.w.tweak["t1"] = func(v *taskview.View) {
-		v.Task.BasisVersion = 2
 		v.NextActor = taskview.ActorAssignee
 		v.ForMe = v.Viewer == v.Assignee
 		v.CanAssign = v.ForMe
@@ -1448,13 +1377,12 @@ func TestTopicRootDelegate(t *testing.T) {
 	n.d.Members = topicAgents{}
 	n.d.Executions = x
 	mustSync(t, n)
-	mustContain(t, "root", fmt.Sprint(e.f.ops("send")[0].Body["content"]), "交给 Agent", `"a":"delegate_pick"`, `"b":2`, `"value":"agent:a1"`)
-	a := action{EventID: "ev", OperatorID: "u1", OpenMessageID: e.st.topics["t1"].RootMessageID, Option: "agent:a1", Value: cbValue{A: "delegate_pick", T: "t1", B: 2}}
+	mustContain(t, "root", fmt.Sprint(e.f.ops("send")[0].Body["content"]), "交给 Agent", `"a":"delegate_pick"`, `"value":"agent:a1"`)
+	a := action{EventID: "ev", OperatorID: "u1", OpenMessageID: e.st.topics["t1"].RootMessageID, Option: "agent:a1", Value: cbValue{A: "delegate_pick", T: "t1"}}
 	for _, change := range []func(*action){
 		func(b *action) { b.OperatorID = "owner" },
 		func(b *action) { b.Option = "agent:other" },
 		func(b *action) { b.OpenMessageID = "wrong" },
-		func(b *action) { b.Value.B = 1 },
 	} {
 		b := a
 		change(&b)

@@ -38,7 +38,7 @@ func TestSnapshotExplainsBlockedActionsAndNextActor(t *testing.T) {
 	if a := asAgent(); !a.CanOpen || a.Blocked != nil {
 		t.Fatal("assigned agent can open", a.Blocked)
 	}
-	if _, e = f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); e != nil {
+	if _, e = f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: d.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	a := asAgent()
@@ -184,7 +184,7 @@ func TestAttentionTracksClaimAndDistinctRejectedResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true, 0)
-	s, err := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: id, BasisVersion: d.Task.BasisVersion})
+	s, err := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestAttentionTracksClaimAndDistinctRejectedResults(t *testing.T) {
 	}
 }
 
-func TestReviewedResultOnOldBasisCannotBeReviewedAgain(t *testing.T) {
+func TestRejectedResultCannotBeReviewedAgain(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	id := d.Task.ID
@@ -214,15 +214,12 @@ func TestReviewedResultOnOldBasisCannotBeReviewedAgain(t *testing.T) {
 	if _, err = f.results.Review(f.ctx, f.owner, "reject", decision); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.tasks.Edit(f.ctx, f.owner, "edit", taskcommand.Edit{TaskID: id, Goal: "new goal", BasisVersion: d.Task.BasisVersion}); err != nil {
-		t.Fatal(err)
-	}
 	v := f.read(t, id)
-	if v.CanReview || v.Blocked[taskview.ActionReview].Code != fault.CodeBasisChanged {
+	if v.CanReview || v.Blocked[taskview.ActionReview].Code != fault.CodeStepNotOpen {
 		t.Errorf("CanReview=%v blocked=%v", v.CanReview, v.Blocked)
 	}
 	var conflict *fault.Error
-	if _, err = f.results.Review(f.ctx, f.owner, "again", decision); !errors.Is(err, fault.ErrConflict) || !errors.As(err, &conflict) || conflict.Code != fault.CodeBasisChanged {
+	if _, err = f.results.Review(f.ctx, f.owner, "again", decision); !errors.Is(err, fault.ErrConflict) || !errors.As(err, &conflict) || conflict.Code != fault.CodeStepNotOpen {
 		t.Fatal(err)
 	}
 }

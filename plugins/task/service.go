@@ -16,7 +16,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
-	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 )
@@ -33,19 +32,10 @@ type Deps struct {
 	Members       az.MemberDirectory     `json:"members"`
 	Participants  az.ParticipantWriter   `json:"participants"`
 	Events        record.EventWriter     `json:"events"`
-	// Executor is the caller's own execution of a task: an Agent's comment
-	// counts as progress on it, and an Agent splitting the task it executes
-	// keeps it across the basis change it made.
+	// Comments and creation of subtasks count as execution progress.
 	Executor execution.Executor `json:"executor"`
-	// Placer places a task created under a parent in the same transaction.
-	Placer plan.Placer `json:"placer"`
-	// Assigner assigns a task created in the same transaction, and restarts
-	// a person's work when Edit changes the basis.
-	// Thirteen fields, reviewed: every one is a capability a task command
-	// writes or checks in its own transaction. Placement and assignment rules
-	// stay in the plan and execution modules; Placer and Assigner only let
-	// creation, placing and assigning, or a basis edit and the handler's
-	// restart, be one atomic command.
+	// Creation checks membership, project, execution and access, then writes the
+	// task, timeline, assignment and events atomically. Assignment stays in execution.
 	Assigner execution.Assigner `json:"assigner"`
 }
 
@@ -91,7 +81,7 @@ func NewWithConfig(c Config, d Deps) (*Service, error) {
 	if e := c.Validate(); e != nil {
 		return nil, e
 	}
-	if d.Catalog == nil || d.Tasks == nil || d.Commits == nil || d.Flow == nil || d.Members == nil || d.Participants == nil || d.Identity == nil || d.Authorization == nil || d.Events == nil || d.Executor == nil || d.Placer == nil || d.Assigner == nil {
+	if d.Catalog == nil || d.Tasks == nil || d.Commits == nil || d.Flow == nil || d.Members == nil || d.Participants == nil || d.Identity == nil || d.Authorization == nil || d.Events == nil || d.Executor == nil || d.Assigner == nil {
 		return nil, errors.New("task capabilities required")
 	}
 	if d.Commands == nil {
@@ -114,9 +104,9 @@ func (s *Service) append(ctx context.Context, p identity.Principal, t task.Task,
 	return s.appendCommit(ctx, p, t, commit.Commit{Kind: kind, Body: body, RefID: ref})
 }
 
-// appendCommit fills in the commit's task, author and basis, then appends it.
+// appendCommit fills in the commit's task, author, then appends it.
 func (s *Service) appendCommit(ctx context.Context, p identity.Principal, t task.Task, c commit.Commit) (commit.Commit, error) {
-	c.Tenant, c.TaskID, c.ID, c.Author, c.OwnerID, c.BasisVersion = p.Tenant, t.ID, id(), p.ID, p.OwnerID, t.BasisVersion
+	c.Tenant, c.TaskID, c.ID, c.Author, c.OwnerID = p.Tenant, t.ID, id(), p.ID, p.OwnerID
 	if e := s.d.Commits.Append(ctx, c); e != nil {
 		return c, e
 	}
@@ -139,7 +129,6 @@ func (s *Service) actor(ctx context.Context, token string) (identity.Principal, 
 
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
-	flow.Reader
 	flow.Initializer
-	flow.Refresher
+	CheckSplit(ctx context.Context, t task.Task) error
 }

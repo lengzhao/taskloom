@@ -54,7 +54,7 @@ func TestGoalTag(t *testing.T) {
 	if e = f.tasks.SetTags(f.ctx, f.owner, "mark", mark); e != nil {
 		t.Fatal(e)
 	}
-	if f.basis(t, plain.Task.ID) != 1 || !slices.Equal(f.taskTags(t, plain.Task.ID), []string{catalog.GoalTagID}) {
+	if !slices.Equal(f.taskTags(t, plain.Task.ID), []string{catalog.GoalTagID}) {
 		t.Fatal("marking a goal changed the basis or was lost")
 	}
 	if e = f.tasks.SetTags(f.ctx, f.owner, "unmark", taskcommand.TagChange{TaskID: plain.Task.ID, Remove: []string{catalog.GoalTagID}}); e != nil || len(f.taskTags(t, plain.Task.ID)) != 0 {

@@ -147,7 +147,7 @@ func TestHandoverMovesResponsibility(t *testing.T) {
 	if _, e = f.ex.Assign(f.ctx, lead, "assign", execution.Assignment{TaskID: d.Task.ID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
+	s, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: d.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}

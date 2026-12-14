@@ -10,7 +10,7 @@ import (
 
 // Delivery is what was pushed to one person about one task: the role they
 // were waited on as, the object that role acts on (the question ID for an
-// addressee, the result commit ID for a reviewer, the task's basis version for
+// addressee, the result commit ID for a reviewer, the returned result ID for
 // a handler, "" otherwise), and the chat
 // message carrying it ("" when known but not pushed: a baseline, their own
 // action, or a failed send). A new object in the same role is a new waiting.

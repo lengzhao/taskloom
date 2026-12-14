@@ -59,7 +59,7 @@ func cardTitle(t *testing.T, content string) string {
 	return c.Header.Title.Content
 }
 
-// A project with a parent and two required subtasks, run end to end through
+// A project with a parent and two subtasks, run end to end through
 // the real graph: one group, one topic per task, the subtask's timeline
 // replied into its topic in order, the owner's question card answered through
 // the card callback, and the parent told when the subtask completes.
@@ -82,7 +82,7 @@ func TestTopicsEndToEnd(t *testing.T) {
 	}
 	sub := func(title string) string {
 		v, e := f.tasks.Create(f.ctx, lead, "sub-"+title, taskcommand.Create{Title: title, Goal: "goal", Criteria: "criteria",
-			ProjectID: project, ParentID: parent.Task.ID, Required: true, Acceptance: flow.AcceptanceNone})
+			ProjectID: project, ParentID: parent.Task.ID, Acceptance: flow.AcceptanceNone})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -110,7 +110,7 @@ func TestTopicsEndToEnd(t *testing.T) {
 
 	// bot takes A, reports twice and asks the owner.
 	f.assign(t, lead, "a-bot", a, "bot")
-	s, e := f.ex.Open(f.ctx, bot, "a-open", execution.Open{TaskID: a, BasisVersion: f.basis(t, a)})
+	s, e := f.ex.Open(f.ctx, bot, "a-open", execution.Open{TaskID: a})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -121,7 +121,7 @@ func TestTopicsEndToEnd(t *testing.T) {
 		}
 	}
 	f.sync(t)
-	if _, e = f.questions().Ask(f.ctx, bot, "a-ask", question.Ask{TaskID: a, RoundID: s.Position.RoundID, Body: "用哪个共识？", Addressee: "lark:owner"}); e != nil {
+	if _, e = f.questions().Ask(f.ctx, bot, "a-ask", question.Ask{TaskID: a, Body: "用哪个共识？", Addressee: "lark:owner"}); e != nil {
 		t.Fatal(e)
 	}
 	f.sync(t)
@@ -169,8 +169,8 @@ func TestTopicsEndToEnd(t *testing.T) {
 	// P was created after topics started: its topic carries its timeline
 	// from the first commit on (the two subtasks added), but not the
 	// task.created line the root card already stands for.
-	if len(parentLines) != 3 || !strings.Contains(parentLines[0], "调整了子任务") ||
-		!strings.Contains(parentLines[1], "调整了子任务") || !strings.Contains(parentLines[2], "子任务 [A] 已完成") {
+	if len(parentLines) != 3 || !strings.Contains(parentLines[0], "新增了子任务") ||
+		!strings.Contains(parentLines[1], "新增了子任务") || !strings.Contains(parentLines[2], "子任务 [A] 已完成") {
 		t.Fatal("parent topic", parentLines)
 	}
 
@@ -213,7 +213,7 @@ func TestTopicsMigrationHandover(t *testing.T) {
 		return v.Task.ID
 	}
 	reviewed := inProject("reviewed")
-	s, e := f.ex.Open(f.ctx, f.agent, "reviewed-open", execution.Open{TaskID: reviewed, BasisVersion: f.basis(t, reviewed)})
+	s, e := f.ex.Open(f.ctx, f.agent, "reviewed-open", execution.Open{TaskID: reviewed})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -221,10 +221,10 @@ func TestTopicsMigrationHandover(t *testing.T) {
 		t.Fatal(e)
 	}
 	asked := inProject("asked")
-	if s, e = f.ex.Open(f.ctx, f.agent, "asked-open", execution.Open{TaskID: asked, BasisVersion: f.basis(t, asked)}); e != nil {
+	if s, e = f.ex.Open(f.ctx, f.agent, "asked-open", execution.Open{TaskID: asked}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.questions().Ask(f.ctx, f.agent, "asked-ask", question.Ask{TaskID: asked, RoundID: s.Position.RoundID, Body: "问 admin", Addressee: "owner"}); e != nil {
+	if _, e = f.questions().Ask(f.ctx, f.agent, "asked-ask", question.Ask{TaskID: asked, Body: "问 admin", Addressee: "owner"}); e != nil {
 		t.Fatal(e)
 	}
 	f.larkUser(t, "lark:owner") // steps 2–4: the Feishu identity signs in
@@ -290,11 +290,11 @@ func TestLarkReplayKeepsAcceptedAnswer(t *testing.T) {
 	}
 	a := v.Task.ID
 	f.assign(t, lead, "assign", a, "agent")
-	ex, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: a, BasisVersion: f.basis(t, a)})
+	_, e = f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: a})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: a, RoundID: ex.Position.RoundID, Body: "用哪个共识？", Addressee: "lark:owner"}); e != nil {
+	if _, e = f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: a, Body: "用哪个共识？", Addressee: "lark:owner"}); e != nil {
 		t.Fatal(e)
 	}
 	f.sync(t)

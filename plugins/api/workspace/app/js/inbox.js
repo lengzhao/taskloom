@@ -24,7 +24,7 @@ function inboxGroups(rows) {
 }
 // inboxSummary: what is asked of me · who handles it · how long ago.
 function inboxSummary(x) {
-  return [needsPlan(x) ? '等你调整计划' : MINE_LABEL[x.NextActor] || '等你处理', '处理人 ' + (x.Assignee ? personText(x.Assignee) : '未分配'), x.UpdatedAt ? ago(x.UpdatedAt) : null].filter(Boolean).join(' · ');
+  return [MINE_LABEL[x.NextActor] || '等你处理', '处理人 ' + (x.Assignee ? personText(x.Assignee) : '未分配'), x.UpdatedAt ? ago(x.UpdatedAt) : null].filter(Boolean).join(' · ');
 }
 
 route('inbox', async r => {
@@ -152,7 +152,7 @@ function paintPreview(d) {
   box.append(sec('当前结果'));
   renderResultCard(box, d);
   box.append(sec('任务要求'));
-  renderBasisView(box, d, { editable: false });
+  renderBasisView(box,d);
   if (reviewing) actions();
   const open = el('a', '打开详情 ↗', 'ib-open'); open.href = formatRoute('task', id);
   box.append(h('div', 'actions', open));

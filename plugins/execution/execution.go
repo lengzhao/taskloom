@@ -45,13 +45,11 @@ func NewExecution(_ struct{}, d ExecutionDeps) (*ExecutionModule, error) {
 
 func (m *ExecutionModule) Open(ctx context.Context, token, key string, in execution.Open) (flow.Ref, error) {
 	return taskcmd.Run(ctx, m.d.Commands, token, key, "execution.open", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
-		t, pos, e := taskcmd.Load(tx, m.d.Tasks, m.d.Flow, p, in.TaskID)
+		t, e := m.d.Tasks.GetTask(tx, p.Tenant, in.TaskID)
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		if in.BasisVersion != t.BasisVersion {
-			return flow.Ref{}, fault.Conflict(fault.CodeBasisChanged)
-		}
+
 		if !claim.HasCredential(p) {
 			return flow.Ref{}, fault.Coded(az.ErrForbidden, fault.CodeCredentialRequired)
 		}
@@ -66,10 +64,10 @@ func (m *ExecutionModule) Open(ctx context.Context, token, key string, in execut
 			return flow.Ref{}, e
 		}
 		// A new claim replaces any earlier one and fences it at once; only the
-		// caller's own live claim of this round and basis has nothing to replace.
+		// caller's own live claim on this task has nothing to replace.
 		old, e := m.d.Executions.Current(tx, t.Tenant, t.ID)
 		if e == nil {
-			if claim.AlreadyOpen(p, t, pos, old) {
+			if claim.AlreadyOpen(p, old) {
 				return flow.Ref{}, fault.Conflict(fault.CodeExecutionInProgress)
 			}
 			old.Writable = false
@@ -79,7 +77,7 @@ func (m *ExecutionModule) Open(ctx context.Context, token, key string, in execut
 		} else if !errors.Is(e, fault.ErrNotFound) {
 			return flow.Ref{}, e
 		}
-		v, e := m.start(tx, t, pos, p.ID, claim.Credential(p))
+		v, e := m.start(tx, t, p.ID, claim.Credential(p))
 		if e != nil {
 			return flow.Ref{}, e
 		}
@@ -120,42 +118,6 @@ func (m *ExecutionModule) AssignCreated(ctx context.Context, tenant, taskID, sub
 	return e
 }
 
-// FollowBasis implements execution.Assigner.
-func (m *ExecutionModule) FollowBasis(ctx context.Context, tenant, taskID string) error {
-	subject, e := m.d.Executions.Assignee(ctx, tenant, taskID)
-	if errors.Is(e, fault.ErrNotFound) || (e == nil && subject == "") {
-		return nil
-	}
-	if e != nil {
-		return e
-	}
-	who, e := m.d.Principals.Resolve(ctx, tenant, subject)
-	if e != nil || who.Kind != "human" {
-		return e
-	}
-	member, e := m.d.Members.GetMember(ctx, tenant, who.ID)
-	if errors.Is(e, fault.ErrNotFound) || (e == nil && !member.Active) {
-		// Someone must reassign the task; the old execution stays unable to submit.
-		return nil
-	}
-	if e != nil {
-		return e
-	}
-	t, e := m.d.Tasks.GetTask(ctx, tenant, taskID)
-	if e != nil {
-		return e
-	}
-	pos, e := m.d.Flow.CheckOpen(ctx, t)
-	if e != nil {
-		return e
-	}
-	if e = m.Fence(ctx, tenant, taskID); e != nil {
-		return e
-	}
-	_, e = m.start(ctx, t, pos, who.ID, "")
-	return e
-}
-
 // assign makes subject the task's handler: an active member who becomes a
 // participant, fencing the current execution. A person needs no separate
 // claim, so their manual work starts here; an Agent still claims, binding
@@ -191,15 +153,15 @@ func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Posit
 		return execution.Execution{}, e
 	}
 	if who.Kind == "human" {
-		return m.start(tx, t, pos, who.ID, "")
+		return m.start(tx, t, who.ID, "")
 	}
 	return execution.Execution{}, nil
 }
 
-// start opens a writable execution on the current round and basis. Agent work
+// start opens a writable execution for this task. Agent work
 // is bound to the credential that claimed it; human work passes no credential.
-func (m *ExecutionModule) start(ctx context.Context, t task.Task, pos flow.Position, subject, credential string) (execution.Execution, error) {
-	v := execution.Execution{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), RoundID: pos.RoundID, Subject: subject, CredentialID: credential, BasisVersion: t.BasisVersion, Writable: true, ProgressAt: time.Now()}
+func (m *ExecutionModule) start(ctx context.Context, t task.Task, subject, credential string) (execution.Execution, error) {
+	v := execution.Execution{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Subject: subject, CredentialID: credential, Writable: true, ProgressAt: time.Now()}
 	return m.d.Executions.OpenExecution(ctx, v)
 }
 
@@ -240,7 +202,7 @@ func (m *ExecutionModule) Pin(ctx context.Context, p identity.Principal, tenant,
 	if e != nil {
 		return v, e
 	}
-	if code := claim.SubmitBlock(p, t, pos, v); code != "" {
+	if code := claim.SubmitBlock(p, pos, v); code != "" {
 		return v, fault.Conflict(code)
 	}
 	v.ProgressAt = time.Now()
@@ -264,28 +226,10 @@ func (m *ExecutionModule) Hold(ctx context.Context, p identity.Principal, tenant
 	if e != nil {
 		return execution.Execution{}, e
 	}
-	if code := claim.SubmitBlock(p, t, pos, v); code != "" {
+	if code := claim.SubmitBlock(p, pos, v); code != "" {
 		return execution.Execution{}, fault.Conflict(code)
 	}
 	return v, nil
-}
-
-// Follow implements execution.Executor. Only the task's current writable
-// execution can follow; anything else was fenced and stays so.
-func (m *ExecutionModule) Follow(ctx context.Context, v execution.Execution) error {
-	current, e := m.d.Executions.Current(ctx, v.Tenant, v.TaskID)
-	if e != nil {
-		return e
-	}
-	if current.ID != v.ID || !current.Writable {
-		return fault.ErrConflict
-	}
-	t, e := m.d.Tasks.GetTask(ctx, v.Tenant, v.TaskID)
-	if e != nil {
-		return e
-	}
-	current.BasisVersion, current.ProgressAt = t.BasisVersion, time.Now()
-	return m.d.Executions.SaveExecution(ctx, current)
 }
 
 // RecordProgress implements execution.Progress. Callers invoke it inside their
@@ -322,6 +266,6 @@ func (m *ExecutionModule) RecordProgress(ctx context.Context, p identity.Princip
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
 	flow.Reader
-	flow.Completion
+	flow.Refresher
 	flow.OpenChecker
 }

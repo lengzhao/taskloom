@@ -248,9 +248,7 @@ func TestResultDeliversFiles(t *testing.T) {
 	if code := f.json("POST", "/tasks/"+id+"/assign", f.owner, "assign", map[string]string{"Subject": "agent"}, nil); code != 200 {
 		t.Fatal("assign", code)
 	}
-	var task struct{ Task struct{ BasisVersion int64 } }
-	f.json("GET", "/tasks/"+id, f.agent, "", nil, &task)
-	if code := f.json("POST", "/tasks/"+id+"/start", f.agent, "open", map[string]any{"BasisVersion": task.Task.BasisVersion}, &w); code != 200 || w.Execution == nil {
+	if code := f.json("POST", "/tasks/"+id+"/start", f.agent, "open", map[string]any{}, &w); code != 200 || w.Execution == nil {
 		t.Fatal("open", code)
 	}
 	exec := w.Execution.ID

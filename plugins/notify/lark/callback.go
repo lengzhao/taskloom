@@ -225,7 +225,7 @@ func reply(w http.ResponseWriter, v any) {
 // then read as the clicker and check their current role and agent membership.
 func (n *Notifier) delegate(ctx context.Context, a action) (string, string) {
 	v := a.Value
-	if !n.c.Topics || a.EventID == "" || a.OpenMessageID == "" || v.T == "" || v.S == "" || v.B <= 0 {
+	if !n.c.Topics || a.EventID == "" || a.OpenMessageID == "" || v.T == "" || v.S == "" {
 		return chat.ToastError, toastStale
 	}
 	tp, err := n.d.Store.TaskTopicByRoot(ctx, n.c.Tenant, a.OpenMessageID)
@@ -242,7 +242,7 @@ func (n *Notifier) delegate(ctx context.Context, a action) (string, string) {
 	if err != nil || view.Assignee != subject {
 		return chat.ToastError, "仅当前处理人可转交"
 	}
-	if view.Position.Status != flow.PhaseActive || view.NextActor != taskview.ActorAssignee || !view.ForMe || !view.CanAssign || view.Task.BasisVersion != v.B {
+	if view.Position.Status != flow.PhaseActive || view.NextActor != taskview.ActorAssignee || !view.ForMe || !view.CanAssign {
 		return chat.ToastWarning, chat.ToastChanged
 	}
 	if !n.ownsAgent(ctx, subject, v.S) {

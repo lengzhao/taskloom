@@ -2,8 +2,9 @@ package result
 
 import (
 	"context"
-	"errors"
 	"strings"
+
+	"github.com/lengzhao/taskloom/cap/flowfacts"
 
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/acceptance"
@@ -24,7 +25,7 @@ import (
 )
 
 // ResultDeps has eight fields: a result is a commit (commits) registered as
-// the round's result (results) by a live execution the execution module
+// the task's result (results) by a live execution the execution module
 // pins (executions), and an approval, or the owner's own submission, closes
 // the owner's open questions (questions), besides the command lifecycle, the task, its flow position and
 // the change event. Questions is the question module's own write, so the
@@ -56,7 +57,11 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 		if in.ExecutionID == "" {
 			return flow.Ref{}, fault.Input(fault.CodeRequired, "ExecutionID")
 		}
-		t, pos, e := taskcmd.Load(tx, m.d.Tasks, m.d.Flow, p, in.TaskID)
+		t, e := m.d.Tasks.GetTask(tx, p.Tenant, in.TaskID)
+		if e != nil {
+			return flow.Ref{}, e
+		}
+		facts, e := m.d.Flow.ReadFacts(tx, t, true)
 		if e != nil {
 			return flow.Ref{}, e
 		}
@@ -68,33 +73,27 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 		if e = attachment.Check(in.Body, in.Files, in.Links); e != nil {
 			return flow.Ref{}, e
 		}
-		// The parent delivers only once its required subtasks are completed.
+		// The parent delivers only once its subtasks have ended.
 		if e = m.d.Flow.CheckSubmit(tx, t); e != nil {
 			return flow.Ref{}, e
 		}
-		current, currentErr := m.d.Results.CurrentResult(tx, t.Tenant, t.ID, v.RoundID)
-		if currentErr == nil && current.ExecutionID == v.ID {
-			old, e := m.d.Commits.Get(tx, t.Tenant, t.ID, current.CommitID)
-			if e != nil {
-				return flow.Ref{}, e
-			}
-			if old.BasisVersion == t.BasisVersion && attachment.Same(old, in.Body, in.Files, in.Links) {
-				return flow.Ref{TaskID: t.ID, RoundID: pos.RoundID, ResultID: current.CommitID}, nil
-			}
-		} else if currentErr != nil && !errors.Is(currentErr, fault.ErrNotFound) {
-			return flow.Ref{}, currentErr
+		// A retry after rejection needs a new commit, even for identical content.
+		rejected := facts.Review != nil && facts.Review.Outcome == acceptance.OutcomeRejected
+		if current := facts.Result; !rejected && current != nil && current.ExecutionID == v.ID &&
+			attachment.Same(*facts.ResultCommit, in.Body, in.Files, in.Links) {
+			return flow.Ref{TaskID: t.ID, ResultID: current.CommitID}, nil
 		}
-		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: delivery.KindResult, Body: in.Body, Files: in.Files, Links: in.Links, Author: p.ID, OwnerID: p.OwnerID, BasisVersion: t.BasisVersion}
+		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: delivery.KindResult, Body: in.Body, Files: in.Files, Links: in.Links, Author: p.ID, OwnerID: p.OwnerID}
 		if e = m.d.Commits.Append(tx, c); e != nil {
 			return flow.Ref{}, e
 		}
-		if e = m.d.Results.RegisterResult(tx, delivery.Result{Tenant: t.Tenant, TaskID: t.ID, RoundID: v.RoundID, ExecutionID: v.ID, CommitID: c.ID}); e != nil {
+		if e = m.d.Results.RegisterResult(tx, delivery.Result{Tenant: t.Tenant, TaskID: t.ID, ExecutionID: v.ID, CommitID: c.ID}); e != nil {
 			return flow.Ref{}, e
 		}
 		// The owner's own result needs no acceptance (see flow), so their
 		// submission settles what they were asked, as approving would.
 		if p.ID == t.Owner {
-			if e = m.d.Questions.CloseAddressedTo(tx, p, t, v.RoundID, question.ClosedOnOwnerSubmit); e != nil {
+			if e = m.d.Questions.CloseAddressedTo(tx, p, t, question.ClosedOnOwnerSubmit); e != nil {
 				return flow.Ref{}, e
 			}
 		}
@@ -106,11 +105,15 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 
 func (m *ResultModule) Review(ctx context.Context, token, key string, in acceptance.Decision) (flow.Ref, error) {
 	return taskcmd.Run(ctx, m.d.Commands, token, key, "result.review", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
-		t, pos, e := taskcmd.Load(tx, m.d.Tasks, m.d.Flow, p, in.TaskID)
+		t, e := m.d.Tasks.GetTask(tx, p.Tenant, in.TaskID)
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		if code := reviewrule.ReviewerBlock(p, t, pos); code != "" {
+		facts, e := m.d.Flow.ReadFacts(tx, t, true)
+		if e != nil {
+			return flow.Ref{}, e
+		}
+		if code := reviewrule.ReviewerBlock(p, t, facts.Position); code != "" {
 			if code == fault.CodeNotReviewer {
 				return flow.Ref{}, fault.Coded(az.ErrForbidden, code)
 			}
@@ -126,29 +129,25 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 		if in.Outcome == acceptance.OutcomeRejected && strings.TrimSpace(in.Reason) == "" {
 			return flow.Ref{}, fault.Input(fault.CodeRequired, "Reason")
 		}
-		v, e := m.d.Results.CurrentResult(tx, t.Tenant, t.ID, pos.RoundID)
-		if e != nil {
-			return flow.Ref{}, e
+		v := facts.Result
+		if v == nil {
+			return flow.Ref{}, fault.ErrNotFound
 		}
 		if v.CommitID != in.CommitID {
 			return flow.Ref{}, fault.Conflict("result_changed")
 		}
-		result, e := m.d.Commits.Get(tx, t.Tenant, t.ID, v.CommitID)
-		if e != nil {
-			return flow.Ref{}, e
-		}
-		if code := reviewrule.BasisBlock(t, result.BasisVersion); code != "" {
-			return flow.Ref{}, fault.Conflict(code)
+		if !reviewrule.Pending(facts.Position, facts.Review) {
+			return flow.Ref{}, fault.Conflict(fault.CodeStepNotOpen)
 		}
 		// The verdict is stored once, as an immutable commit referring to the result.
-		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: acceptance.Kind(in.Outcome), Body: in.Reason, RefID: v.CommitID, Author: p.ID, BasisVersion: t.BasisVersion}
+		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: acceptance.Kind(in.Outcome), Body: in.Reason, RefID: v.CommitID, Author: p.ID}
 		if e = m.d.Commits.Append(tx, c); e != nil {
 			return flow.Ref{}, e
 		}
 		// Approving settles whatever the owner was asked; questions to
 		// others still hold completion.
 		if in.Outcome == acceptance.OutcomeApproved {
-			if e = m.d.Questions.CloseAddressedTo(tx, p, t, pos.RoundID, question.ClosedOnApproval); e != nil {
+			if e = m.d.Questions.CloseAddressedTo(tx, p, t, question.ClosedOnApproval); e != nil {
 				return flow.Ref{}, e
 			}
 		}
@@ -158,7 +157,7 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
-	flow.Reader
-	flow.Completion
+	ReadFacts(ctx context.Context, t task.Task, detail bool) (flowfacts.Snapshot, error)
+	flow.Refresher
 	flow.SubmitChecker
 }

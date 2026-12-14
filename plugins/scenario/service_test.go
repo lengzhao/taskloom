@@ -4,6 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/lengzhao/pluginkit/build"
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	"github.com/lengzhao/taskloom/cap/commit"
@@ -22,11 +28,6 @@ import (
 	_ "github.com/lengzhao/taskloom/plugins"
 	"github.com/lengzhao/taskloom/plugins/security"
 	"github.com/lengzhao/taskloom/runtime/config"
-	"os"
-	"path/filepath"
-	"sync"
-	"testing"
-	"time"
 )
 
 type fixture struct {
@@ -139,7 +140,7 @@ func (f *fixture) open(t *testing.T, d taskview.View) taskview.Snapshot {
 	if e != nil {
 		t.Fatal(e)
 	}
-	s, e = f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
+	s, e = f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: d.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -150,13 +151,12 @@ func TestApprovalCompletesTheTask(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	s := f.open(t, d)
-	round := s.Position.RoundID
 	var e error
 	s, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "immutable result"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if s.Position.State != "accepting" || s.Position.RoundID != round || s.Review == nil {
+	if s.Position.State != "accepting" || s.Review == nil {
 		t.Fatalf("submission %+v", s)
 	}
 	submitted := *s.Result
@@ -180,7 +180,7 @@ func TestApprovalCompletesTheTask(t *testing.T) {
 	if last := timeline[len(timeline)-1]; last.Kind != acceptance.KindApproved || last.RefID != submitted.CommitID || last.Body != "符合标准" {
 		t.Fatal("verdict missing from the timeline", last)
 	}
-	if s.Position.Status != "completed" || s.Position.RoundID != round || s.NextActor != "" {
+	if s.Position.Status != "completed" || s.NextActor != "" {
 		t.Fatalf("approval did not complete %+v", s.Position)
 	}
 	c, e := f.commits.Get(f.ctx, "t", d.Task.ID, submitted.CommitID)
@@ -188,48 +188,8 @@ func TestApprovalCompletesTheTask(t *testing.T) {
 		t.Fatal("result content drift", c, e)
 	}
 	// Completed is final: rework is a new task, so the completion stands.
-	if _, e = f.controls.Restart(f.ctx, f.owner, "reopen", flow.Restart{TaskID: d.Task.ID, RoundID: s.Position.RoundID}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("completed task reopened", e)
-	}
-	if now := f.read(t, d.Task.ID); now.Position.Status != "completed" || now.Position.RoundID != round || now.Result == nil || now.Result.CommitID != submitted.CommitID {
-		t.Fatal("rejected reopen changed the task", now.Position, now.Result)
-	}
-}
-
-// The basis may change while work runs. Work on the old basis can no longer
-// submit, a result on it stops counting, and the executor claims again.
-func TestBasisEditDuringWorkRequiresNewClaim(t *testing.T) {
-	f := setup(t, nil)
-	d := f.create(t)
-	s := f.open(t, d)
-	old := *s.Execution
-	first, e := f.results.Submit(f.ctx, f.agent, "first", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "first"})
-	if e != nil || first.Position.State != "accepting" {
-		t.Fatal("first result", first.Position, e)
-	}
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit-running", taskcommand.Edit{TaskID: d.Task.ID, Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
-	if e != nil {
-		t.Fatal("basis edit rejected", e)
-	}
-	if edited.Position.State != "executing" || edited.Position.Waiting != "要求已更新，需按新要求重新提交" {
-		t.Fatal("stale result still under review", edited.Position)
-	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "stale", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("old basis submitted", e)
-	}
-	agentView, e := f.query.Read(f.ctx, f.agent, d.Task.ID, taskview.TimelineFilter{})
-	if e != nil || agentView.Blocked[taskview.ActionSubmit].Code != fault.CodeBasisChanged || !agentView.CanOpen {
-		t.Fatal("agent not told to claim again", agentView.Blocked, agentView.CanOpen, e)
-	}
-	if _, e = f.ex.Open(f.ctx, f.agent, "stale-open", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("claim on unseen basis", e)
-	}
-	s, e = f.ex.Open(f.ctx, f.agent, "reopen", execution.Open{TaskID: d.Task.ID, BasisVersion: edited.Task.BasisVersion})
-	if e != nil || s.Execution.ID == old.ID {
-		t.Fatal("new claim", e)
-	}
-	if s, e = f.results.Submit(f.ctx, f.agent, "second", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "second"}); e != nil || s.Position.State != "accepting" {
-		t.Fatal("new result", s.Position, e)
+	if now := f.read(t, d.Task.ID); now.Position.Status != "completed" || now.Result == nil || now.Result.CommitID != submitted.CommitID {
+		t.Fatal("read changed the task", now.Position, now.Result)
 	}
 }
 
@@ -252,20 +212,6 @@ func TestCancelFencesWritesImmediately(t *testing.T) {
 	if items, _ := inbox(f.ctx, f.query, f.agent, nil); len(items) != 0 {
 		t.Fatal("cancelled task still waits on the agent", items)
 	}
-	s, e = f.controls.Restart(f.ctx, f.owner, "reopen", flow.Restart{TaskID: d.Task.ID, RoundID: s.Position.RoundID})
-	if e != nil {
-		t.Fatal(e)
-	}
-	s, e = f.ex.Open(f.ctx, f.agent, "new-open", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if s.Execution.ID == old.ID {
-		t.Fatal("generation not advanced")
-	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "old-again", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "old"}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("old generation wrote into the new round", e)
-	}
 }
 func TestConcurrentClaimAndSilenceKeepsExecution(t *testing.T) {
 	f := setup(t, nil)
@@ -276,7 +222,7 @@ func TestConcurrentClaimAndSilenceKeepsExecution(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	in := execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}
+	in := execution.Open{TaskID: d.Task.ID}
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
 	for _, key := range []string{"claim-a", "claim-b"} {
@@ -303,7 +249,7 @@ func TestConcurrentClaimAndSilenceKeepsExecution(t *testing.T) {
 	if !s.Execution.Writable {
 		t.Fatal("execution changed without a command")
 	}
-	if _, e = f.ex.Open(f.ctx, f.agent, "blind-retry", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.ex.Open(f.ctx, f.agent, "blind-retry", execution.Open{TaskID: d.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("blind retry", e)
 	}
 }
@@ -345,12 +291,11 @@ func TestFlowWithoutAcceptanceCompletesOnResult(t *testing.T) {
 	}
 }
 
-func TestSameRoundRetryFencesOldExecutionAndReopenAdoptsBasis(t *testing.T) {
+func TestRetryFencesOldExecution(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	s := f.open(t, d)
 	old := *s.Execution
-	oldRound := s.Position.RoundID
 	// A restarted agent gets a new credential, which replaces the old one: the
 	// old instance can no longer authenticate, let alone write.
 	other, e := f.security.Issue(f.ctx, f.owner, "other-instance", capsecurity.IssueInput{Tenant: "t", Subject: "agent", ExpiresAt: time.Now().Add(time.Hour)})
@@ -358,11 +303,11 @@ func TestSameRoundRetryFencesOldExecutionAndReopenAdoptsBasis(t *testing.T) {
 		t.Fatal(e)
 	}
 	s = f.read(t, d.Task.ID)
-	s, e = f.ex.Open(f.ctx, other.Secret, "retry", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
+	s, e = f.ex.Open(f.ctx, other.Secret, "retry", execution.Open{TaskID: d.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if s.Position.RoundID != oldRound || s.Execution.ID == old.ID {
+	if s.Execution.ID == old.ID {
 		t.Fatal("retry switched round or reused generation")
 	}
 	var coded *fault.Error
@@ -372,31 +317,6 @@ func TestSameRoundRetryFencesOldExecutionAndReopenAdoptsBasis(t *testing.T) {
 	}
 	if _, e = f.results.Submit(f.ctx, f.agent, "old-result", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "late old"}); !errors.Is(e, identity.ErrUnauthenticated) {
 		t.Fatal("old execution wrote", e)
-	}
-	// Active work is never restarted: a new round comes only from reopening a cancelled task.
-	s = f.read(t, d.Task.ID)
-	if _, e = f.controls.Restart(f.ctx, f.owner, "return", flow.Restart{TaskID: d.Task.ID, RoundID: s.Position.RoundID}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("active task restarted", e)
-	}
-	if now := f.read(t, d.Task.ID); now.Position.RoundID != oldRound || now.Execution == nil || !now.Execution.Writable {
-		t.Fatal("rejected restart changed the task", now.Position, now.Execution)
-	}
-	if s, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID}); e != nil {
-		t.Fatal(e)
-	}
-	s, e = f.controls.Restart(f.ctx, f.owner, "reopen", flow.Restart{TaskID: d.Task.ID, RoundID: s.Position.RoundID})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if s.Position.RoundID == oldRound || s.Result != nil {
-		t.Fatal("reopen did not isolate round")
-	}
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "adopt-basis", taskcommand.Edit{TaskID: d.Task.ID, Goal: "new", Criteria: "new", BasisVersion: d.Task.BasisVersion})
-	if e != nil {
-		t.Fatal("new round could not adopt basis", e)
-	}
-	if edited.Task.Owner != d.Task.Owner || edited.Task.BasisVersion != 2 {
-		t.Fatal("owner changed or basis not versioned")
 	}
 }
 
@@ -412,7 +332,7 @@ func TestReplayReturnsSameRefAndCurrentFacts(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if first.TaskID != d.Task.ID || first.RoundID != s.Position.RoundID {
+	if first.TaskID != d.Task.ID {
 		t.Fatal("ref does not name the task and round", first)
 	}
 	submitted := f.read(t, d.Task.ID).Result
@@ -439,7 +359,7 @@ func TestReplayReturnsSameRefAndCurrentFacts(t *testing.T) {
 		t.Fatal(e)
 	}
 	for k := range fields {
-		if k != "TaskID" && k != "RoundID" && k != "ExecutionID" && k != "ResultID" {
+		if k != "TaskID" && k != "ExecutionID" && k != "ResultID" {
 			t.Fatal("receipt stores derivable facts", k)
 		}
 	}

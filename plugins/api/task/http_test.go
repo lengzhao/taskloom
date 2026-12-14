@@ -104,17 +104,16 @@ func TestErrorsExplainTheFix(t *testing.T) {
 	status, raw := call("POST", "/tasks", "create", map[string]any{"Title": "写周报", "Goal": "汇总本周进展"})
 	var v struct {
 		Task struct {
-			ID           string
-			BasisVersion int64
-			Tenant       *string
+			ID     string
+			Tenant *string
 		}
 		Position  struct{ State, Waiting string }
 		NextActor string
 		Viewer    string
 		Commits   []struct{ Kind string }
-		CanEdit   bool
+		CanManage bool
 	}
-	if status != 200 || json.Unmarshal(raw, &v) != nil || v.Task.ID == "" || v.Task.Tenant != nil || v.Position.State != "executing" || v.Position.Waiting != "等待负责人分配处理人" || v.NextActor != "owner" || v.Viewer != "owner" || len(v.Commits) != 1 || !v.CanEdit {
+	if status != 200 || json.Unmarshal(raw, &v) != nil || v.Task.ID == "" || v.Task.Tenant != nil || v.Position.State != "executing" || v.Position.Waiting != "等待负责人分配处理人" || v.NextActor != "owner" || v.Viewer != "owner" || len(v.Commits) != 1 || !v.CanManage {
 		t.Fatalf("create view %d %s", status, raw)
 	}
 	id := v.Task.ID
@@ -126,17 +125,6 @@ func TestErrorsExplainTheFix(t *testing.T) {
 		t.Fatalf("submit without execution %d %s", status, raw)
 	}
 	// An edit on a stale basis says the requirements changed.
-	if status, raw = call("PATCH", "/tasks/"+id, "e0", map[string]any{"Goal": "x", "BasisVersion": 9}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "basis_changed" {
-		t.Fatalf("stale edit %d %s", status, raw)
-	}
-	// The title is renamed on its own route, pinned to the title the caller saw.
-	var renamed struct{ Task struct{ Title string } }
-	if status, raw = call("POST", "/tasks/"+id+"/rename", "n0", map[string]any{"Title": "写周报草稿", "SeenTitle": "写周报"}); status != 200 || json.Unmarshal(raw, &renamed) != nil || renamed.Task.Title != "写周报草稿" {
-		t.Fatalf("rename %d %s", status, raw)
-	}
-	if status, raw = call("POST", "/tasks/"+id+"/rename", "n1", map[string]any{"Title": "再改", "SeenTitle": "写周报"}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "version_changed" {
-		t.Fatalf("stale rename %d %s", status, raw)
-	}
 	// Reusing a key for a different request is not a state conflict to refresh away.
 	if status, raw = call("POST", "/tasks", "create", map[string]any{"Title": "另一个", "Goal": "g"}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "idempotency_key_reused" {
 		t.Fatalf("reused key %d %s", status, raw)

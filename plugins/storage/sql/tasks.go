@@ -3,6 +3,7 @@ package sql
 import (
 	"context"
 	"encoding/json"
+
 	"github.com/lengzhao/taskloom/cap/fault"
 
 	"github.com/lengzhao/taskloom/cap/task"
@@ -27,17 +28,19 @@ func (s *Store) CreateTask(ctx context.Context, t task.Task) error {
 		if err != nil {
 			return err
 		}
-		return db.Create(&taskRecord{Owner: t.Owner, Key: key(t.Tenant, t.ID), Tenant: t.Tenant, ID: t.ID, Data: b}).Error
+		return db.Create(&treeTask{ParentID: t.ParentID, Owner: t.Owner, Key: key(t.Tenant, t.ID), Tenant: t.Tenant, ID: t.ID, Data: b}).Error
 	})
 }
 func (s *Store) GetTask(ctx context.Context, tenant, id string) (task.Task, error) {
-	var r taskRow
+	var r treeTask
 	var t task.Task
 	err := s.use(ctx, false, func(db *gorm.DB) error {
 		if err := db.First(&r, "row_key = ?", key(tenant, id)).Error; err != nil {
 			return err
 		}
-		return decodeTask(r.Data, &t)
+		err := decodeTask(r.Data, &t)
+		t.ParentID = r.ParentID
+		return err
 	})
 	return t, err
 }
@@ -51,7 +54,7 @@ func (s *Store) ListTasksAfter(ctx context.Context, tenant, after string, limit 
 	return s.listTasks(ctx, tenant, "", after, limit)
 }
 func (s *Store) listTasks(ctx context.Context, tenant, subject, after string, limit int) ([]task.Task, error) {
-	var rows []taskRow
+	var rows []treeTask
 	out := []task.Task{}
 	err := s.use(ctx, false, func(db *gorm.DB) error {
 		q := db.Where("tenant = ?", tenant).Order("id ASC")
@@ -71,28 +74,12 @@ func (s *Store) listTasks(ctx context.Context, tenant, subject, after string, li
 			if err := decodeTask(r.Data, &t); err != nil {
 				return err
 			}
+			t.ParentID = r.ParentID
 			out = append(out, t)
 		}
 		return nil
 	})
 	return out, err
-}
-
-// Task writes run under the global write lock, so they are plain updates;
-// commands check the client's pinned basis version before writing.
-func (s *Store) UpdateBasis(ctx context.Context, change task.BasisChange) (task.Task, error) {
-	return s.updateTask(ctx, change.Tenant, change.TaskID, func(t *task.Task) {
-		t.Goal, t.Criteria = change.Goal, change.Criteria
-		t.BasisVersion++
-	})
-}
-
-func (s *Store) Rename(ctx context.Context, tenant, taskID, title string) (task.Task, error) {
-	return s.updateTask(ctx, tenant, taskID, func(t *task.Task) { t.Title = title })
-}
-
-func (s *Store) AdvanceBasis(ctx context.Context, tenant, taskID string) (task.Task, error) {
-	return s.updateTask(ctx, tenant, taskID, func(t *task.Task) { t.BasisVersion++ })
 }
 
 func (s *Store) SetTags(ctx context.Context, tenant, taskID string, tags []string) (task.Task, error) {
@@ -102,13 +89,14 @@ func (s *Store) SetTags(ctx context.Context, tenant, taskID string, tags []strin
 func (s *Store) updateTask(ctx context.Context, tenant, taskID string, change func(*task.Task)) (task.Task, error) {
 	var out task.Task
 	e := s.use(ctx, true, func(db *gorm.DB) error {
-		var row taskRow
+		var row treeTask
 		if e := db.First(&row, "row_key = ?", key(tenant, taskID)).Error; e != nil {
 			return e
 		}
 		if e := decodeTask(row.Data, &out); e != nil {
 			return e
 		}
+		out.ParentID = row.ParentID
 		change(&out)
 		b, e := encodeTask(out)
 		if e != nil {

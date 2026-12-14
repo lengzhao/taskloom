@@ -80,24 +80,24 @@ func options(in question.Ask) ([]string, string, error) {
 	return out, rec, nil
 }
 
-// activeRound loads the task and requires its current active round.
-func (m *QuestionModule) activeRound(ctx context.Context, p identity.Principal, taskID string) (task.Task, flow.Position, error) {
+// activeTask rejects questions and answers on terminal tasks.
+func (m *QuestionModule) activeTask(ctx context.Context, p identity.Principal, taskID string) (task.Task, error) {
 	t, e := m.d.Tasks.GetTask(ctx, p.Tenant, taskID)
 	if e != nil {
-		return t, flow.Position{}, e
+		return t, e
 	}
 	pos, e := m.d.Flow.Read(ctx, t)
 	if e != nil {
-		return t, pos, e
+		return t, e
 	}
 	if pos.Status != flow.PhaseActive {
-		return t, pos, fault.Conflict(fault.CodeTaskNotActive)
+		return t, fault.Conflict(fault.CodeTaskNotActive)
 	}
-	return t, pos, nil
+	return t, nil
 }
 
 func (m *QuestionModule) newCommit(p identity.Principal, t task.Task, kind, body, ref string) commit.Commit {
-	return commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: kind, Body: body, RefID: ref, Author: p.ID, OwnerID: p.OwnerID, BasisVersion: t.BasisVersion}
+	return commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: kind, Body: body, RefID: ref, Author: p.ID, OwnerID: p.OwnerID}
 }
 
 func (m *QuestionModule) appendCommit(ctx context.Context, p identity.Principal, t task.Task, kind, body, ref string) (commit.Commit, error) {
@@ -147,13 +147,11 @@ func (m *QuestionModule) Ask(ctx context.Context, token, key string, in question
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		t, pos, e := m.activeRound(tx, p, in.TaskID)
+		t, e := m.activeTask(tx, p, in.TaskID)
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		if pos.RoundID != in.RoundID {
-			return flow.Ref{}, fault.Conflict(fault.CodeRoundChanged)
-		}
+
 		to, e := m.addressee(tx, p, t, in.Addressee)
 		if e != nil {
 			return flow.Ref{}, e
@@ -163,7 +161,7 @@ func (m *QuestionModule) Ask(ctx context.Context, token, key string, in question
 		if e = m.d.Commits.Append(tx, c); e != nil {
 			return flow.Ref{}, e
 		}
-		if e = m.d.Questions.CreateQuestion(tx, question.Question{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), RoundID: pos.RoundID, CommitID: c.ID, Addressee: to}); e != nil {
+		if e = m.d.Questions.CreateQuestion(tx, question.Question{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), CommitID: c.ID, Addressee: to}); e != nil {
 			return flow.Ref{}, e
 		}
 		if e = m.d.Progress.RecordProgress(tx, p, t.Tenant, t.ID); e != nil {
@@ -173,14 +171,14 @@ func (m *QuestionModule) Ask(ctx context.Context, token, key string, in question
 	})
 }
 
-// Answer is reserved to the addressee and only for the current round.
+// Answer is reserved to the addressee and only on an active task.
 // The flow is refreshed afterwards, so a completion held by the question can proceed.
 func (m *QuestionModule) Answer(ctx context.Context, token, key string, in question.Answer) (flow.Ref, error) {
 	return taskcmd.Run(ctx, m.d.Commands, token, key, "commit.append", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
 		if !validText(in.Body) {
 			return flow.Ref{}, fault.Input(fault.CodeRequired, "Body")
 		}
-		t, pos, e := m.activeRound(tx, p, in.TaskID)
+		t, e := m.activeTask(tx, p, in.TaskID)
 		if e != nil {
 			return flow.Ref{}, e
 		}
@@ -191,7 +189,7 @@ func (m *QuestionModule) Answer(ctx context.Context, token, key string, in quest
 		if p.ID != q.Addressee {
 			return flow.Ref{}, az.ErrForbidden
 		}
-		if q.AnswerCommitID != "" || q.RoundID != pos.RoundID {
+		if q.AnswerCommitID != "" {
 			return flow.Ref{}, fault.Conflict("question_closed")
 		}
 		c, e := m.appendCommit(tx, p, t, "answer", in.Body, q.CommitID)
@@ -211,8 +209,8 @@ func (m *QuestionModule) Answer(ctx context.Context, token, key string, in quest
 }
 
 // CloseAddressedTo implements question.Closer.
-func (m *QuestionModule) CloseAddressedTo(ctx context.Context, p identity.Principal, t task.Task, roundID, reason string) error {
-	open, e := m.d.Questions.OpenQuestions(ctx, t.Tenant, t.ID, roundID)
+func (m *QuestionModule) CloseAddressedTo(ctx context.Context, p identity.Principal, t task.Task, reason string) error {
+	open, e := m.d.Questions.OpenQuestions(ctx, t.Tenant, t.ID)
 	if e != nil {
 		return e
 	}
@@ -232,7 +230,7 @@ func (m *QuestionModule) CloseAddressedTo(ctx context.Context, p identity.Princi
 	return nil
 }
 
-// Close settles an open question of the current round without an answer.
+// Close settles an open question without an answer.
 // The asker may withdraw it and the owner may release the task from it; the
 // addressee answers instead. The reason is the closing commit.
 func (m *QuestionModule) Close(ctx context.Context, token, key string, in question.Close) (flow.Ref, error) {
@@ -240,7 +238,7 @@ func (m *QuestionModule) Close(ctx context.Context, token, key string, in questi
 		if !validText(in.Reason) {
 			return flow.Ref{}, fault.Input(fault.CodeRequired, "Reason")
 		}
-		t, pos, e := m.activeRound(tx, p, in.TaskID)
+		t, e := m.activeTask(tx, p, in.TaskID)
 		if e != nil {
 			return flow.Ref{}, e
 		}
@@ -255,7 +253,7 @@ func (m *QuestionModule) Close(ctx context.Context, token, key string, in questi
 		if p.ID != asked.Author && p.ID != t.Owner {
 			return flow.Ref{}, az.ErrForbidden
 		}
-		if q.AnswerCommitID != "" || q.RoundID != pos.RoundID {
+		if q.AnswerCommitID != "" {
 			return flow.Ref{}, fault.Conflict("question_closed")
 		}
 		c, e := m.appendCommit(tx, p, t, question.KindClosed, in.Reason, q.CommitID)
@@ -273,5 +271,5 @@ func (m *QuestionModule) Close(ctx context.Context, token, key string, in questi
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
 	flow.Reader
-	flow.Completion
+	flow.Refresher
 }

@@ -51,7 +51,7 @@ func expect(t *testing.T, p capflow.Position, e error, status capflow.Phase, ste
 func TestStepIsDerivedFromFacts(t *testing.T) {
 	s := open(t)
 	c := controller(t, s, "")
-	tk := task.Task{Tenant: "t", ID: "a", Owner: "u", BasisVersion: 1}
+	tk := task.Task{Tenant: "t", ID: "a", Owner: "u"}
 	e := s.Do(context.Background(), func(ctx context.Context) error {
 		if e := s.CreateTask(ctx, tk); e != nil {
 			return e
@@ -61,27 +61,23 @@ func TestStepIsDerivedFromFacts(t *testing.T) {
 		if _, e = c.CheckOpen(ctx, tk); e != nil {
 			t.Fatal("claim refused on an active task", e)
 		}
-		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "c1", Kind: "result", Body: "r", Author: "x", BasisVersion: 1}); e != nil {
+		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "c1", Kind: "result", Body: "r", Author: "x"}); e != nil {
 			return e
 		}
-		sub := delivery.Result{Tenant: "t", TaskID: "a", RoundID: p.RoundID, CommitID: "c1"}
+		sub := delivery.Result{Tenant: "t", TaskID: "a", CommitID: "c1"}
 		if e = s.RegisterResult(ctx, sub); e != nil {
 			return e
 		}
 		p, e = c.Refresh(ctx, tk)
 		expect(t, p, e, capflow.PhaseActive, capflow.StepAccepting, "等待负责人验收")
-		stale := tk
-		stale.BasisVersion = 2
-		p, e = c.Read(ctx, stale)
-		expect(t, p, e, capflow.PhaseActive, capflow.StepExecuting, "要求已更新，需按新要求重新提交")
-		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "qc", Kind: "question", Body: "?", Author: "x", BasisVersion: 1}); e != nil {
+		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "qc", Kind: "question", Body: "?", Author: "x"}); e != nil {
 			return e
 		}
-		if e = s.CreateQuestion(ctx, question.Question{Tenant: "t", TaskID: "a", ID: "q", RoundID: p.RoundID, CommitID: "qc", Addressee: "u"}); e != nil {
+		if e = s.CreateQuestion(ctx, question.Question{Tenant: "t", TaskID: "a", ID: "q", CommitID: "qc", Addressee: "u"}); e != nil {
 			return e
 		}
 		// A verdict is a commit referring to the result.
-		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "v", Kind: acceptance.KindApproved, RefID: "c1", Author: "u", BasisVersion: 1}); e != nil {
+		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "v", Kind: acceptance.KindApproved, RefID: "c1", Author: "u"}); e != nil {
 			return e
 		}
 		p, e = c.Refresh(ctx, tk)
@@ -97,11 +93,8 @@ func TestStepIsDerivedFromFacts(t *testing.T) {
 		p, e = c.Refresh(ctx, tk)
 		expect(t, p, e, capflow.PhaseCompleted, capflow.StepCompleted, "")
 		// Completed is final: rework is a new task.
-		if _, e = c.Restart(ctx, tk); !errors.Is(e, fault.ErrConflict) {
-			t.Fatal("completed task restarted", e)
-		}
 		if p, e = c.Read(ctx, tk); e != nil || p.Status != capflow.PhaseCompleted {
-			t.Fatal("rejected restart changed the task", p, e)
+			t.Fatal("read changed the task", p, e)
 		}
 		return nil
 	})
@@ -115,7 +108,7 @@ func TestStepIsDerivedFromFacts(t *testing.T) {
 func TestAcceptanceIsFixedPerTask(t *testing.T) {
 	s := open(t)
 	manual, none := controller(t, s, capflow.AcceptanceManual), controller(t, s, capflow.AcceptanceNone)
-	tk := task.Task{Tenant: "t", ID: "a", Owner: "u", Goal: "g", Criteria: "c", BasisVersion: 1}
+	tk := task.Task{Tenant: "t", ID: "a", Owner: "u", Goal: "g", Criteria: "c"}
 	e := s.Do(context.Background(), func(ctx context.Context) error {
 		if e := s.CreateTask(ctx, tk); e != nil {
 			return e
@@ -124,10 +117,10 @@ func TestAcceptanceIsFixedPerTask(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "c1", Kind: "result", Body: "r", Author: "x", BasisVersion: 1}); e != nil {
+		if e = s.Append(ctx, commit.Commit{Tenant: "t", TaskID: "a", ID: "c1", Kind: "result", Body: "r", Author: "x"}); e != nil {
 			return e
 		}
-		if e = s.RegisterResult(ctx, delivery.Result{Tenant: "t", TaskID: "a", RoundID: p.RoundID, CommitID: "c1"}); e != nil {
+		if e = s.RegisterResult(ctx, delivery.Result{Tenant: "t", TaskID: "a", CommitID: "c1"}); e != nil {
 			return e
 		}
 		// The deployment switched to no acceptance; this task still waits for review.
@@ -136,7 +129,7 @@ func TestAcceptanceIsFixedPerTask(t *testing.T) {
 		if e = s.CreateTask(ctx, task.Task{Tenant: "t", ID: "old"}); e != nil {
 			return e
 		}
-		if e = s.CreatePosition(ctx, capflow.Position{Status: capflow.PhaseActive, Tenant: "t", TaskID: "old", RoundID: "r"}); e != nil {
+		if e = s.CreatePosition(ctx, capflow.Position{Status: capflow.PhaseActive, Tenant: "t", TaskID: "old"}); e != nil {
 			return e
 		}
 		if _, e = none.Read(ctx, task.Task{Tenant: "t", ID: "old"}); !errors.Is(e, fault.ErrConflict) {

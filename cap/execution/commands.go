@@ -9,10 +9,9 @@ import (
 // Assignment names who handles a task.
 type Assignment struct{ TaskID, Subject string }
 
-// Open pins the basis the caller read, so work never starts on unseen criteria.
+// Open claims the assigned task.
 type Open struct {
-	TaskID       string
-	BasisVersion int64
+	TaskID string
 }
 
 // Commands assigns a task and opens an execution of it.

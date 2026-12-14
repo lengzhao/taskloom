@@ -13,7 +13,7 @@ import (
 type cardInput struct {
 	Private                   bool // contains facts visible only to the recipient
 	TaskID, Title, Role, Link string
-	Head                      string        // replaces the role's own head when set (被退回, 要求已更新)
+	Head                      string        // replaces the role's own head when set (被退回)
 	Summary                   string        // goal / question body / result excerpt, at most 300 runes
 	QuestionID                string        // addressee
 	Options                   []string      // addressee: the question's ready answers, one button each
@@ -29,7 +29,6 @@ type agentOption struct{ Subject, Name string }
 // Heads a handler card shows instead of 分给你处理.
 const (
 	headReturned = "被退回"
-	headUpdated  = "要求已更新"
 )
 
 const (

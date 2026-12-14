@@ -3,13 +3,14 @@ package command_test
 import (
 	"context"
 	"errors"
-	capcommand "github.com/lengzhao/taskloom/cap/command"
-	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	capcommand "github.com/lengzhao/taskloom/cap/command"
+	capsecurity "github.com/lengzhao/taskloom/cap/security"
 
 	"github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/fault"
@@ -359,7 +360,7 @@ func TestOutboxFailureRollsBackFactsAndReceipt(t *testing.T) {
 }
 
 func insertTask(s *store.Store, ctx context.Context, tenant, id string) (int64, error) {
-	return 1, s.CreateTask(ctx, task.Task{Tenant: tenant, ID: id, BasisVersion: 1})
+	return 1, s.CreateTask(ctx, task.Task{Tenant: tenant, ID: id})
 }
 
 func TestExtensionUseCaseCheckRunsBeforeReceiptReplay(t *testing.T) {

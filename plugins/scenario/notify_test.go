@@ -329,11 +329,11 @@ func TestNotifyPushesOncePerRoleAndExpires(t *testing.T) {
 
 	// The owner hands the work to an Agent, which asks u2: u2 now waits as addressee.
 	f.assign(t, u1, "to-agent", id, "agent")
-	s, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: id, BasisVersion: 1})
+	_, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: id})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: id, RoundID: s.Position.RoundID, Body: "CSV 还是 Excel？", Addressee: "lark:u2"}); e != nil {
+	if _, e = f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: id, Body: "CSV 还是 Excel？", Addressee: "lark:u2"}); e != nil {
 		t.Fatal(e)
 	}
 	f.sync(t)
@@ -415,11 +415,7 @@ func TestNotifyTellsAnAddedParticipantOnce(t *testing.T) {
 		t.Fatal("told twice", f.lark.sends())
 	}
 	// A waiting that starts and ends afterwards is not taken for an invitation.
-	v, e := f.query.Read(f.ctx, u1, id, taskview.TimelineFilter{})
-	if e != nil {
-		t.Fatal(e)
-	}
-	q, e := f.questions().Ask(f.ctx, u1, "ask", question.Ask{TaskID: id, RoundID: v.Position.RoundID, Body: "行吗？", Addressee: "lark:u2"})
+	q, e := f.questions().Ask(f.ctx, u1, "ask", question.Ask{TaskID: id, Body: "行吗？", Addressee: "lark:u2"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -435,10 +431,7 @@ func TestNotifyTellsAnAddedParticipantOnce(t *testing.T) {
 	// Someone asked into a task joined without an invitation: the question
 	// card is all they get, also once it is answered.
 	asked := f.newTask(t, u1, "asked")
-	if v, e = f.query.Read(f.ctx, u1, asked, taskview.TimelineFilter{}); e != nil {
-		t.Fatal(e)
-	}
-	if q, e = f.questions().Ask(f.ctx, u1, "ask-b", question.Ask{TaskID: asked, RoundID: v.Position.RoundID, Body: "看下？", Addressee: "lark:u2"}); e != nil {
+	if q, e = f.questions().Ask(f.ctx, u1, "ask-b", question.Ask{TaskID: asked, Body: "看下？", Addressee: "lark:u2"}); e != nil {
 		t.Fatal(e)
 	}
 	f.sync(t)
@@ -528,7 +521,7 @@ func TestNotifyOwnActionIsWhoAssigned(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.questions().Ask(f.ctx, u1, "u1-asks", question.Ask{TaskID: taken, RoundID: v.Position.RoundID, Body: "哪个版本？", Addressee: "lark:u2"}); e != nil {
+	if _, e = f.questions().Ask(f.ctx, u1, "u1-asks", question.Ask{TaskID: taken, Body: "哪个版本？", Addressee: "lark:u2"}); e != nil {
 		t.Fatal(e)
 	}
 	f.sync(t)
@@ -734,7 +727,7 @@ func (f *notifyFixture) submitted(t *testing.T, ownerToken, key string) string {
 	t.Helper()
 	id := f.newTask(t, ownerToken, key)
 	f.assign(t, ownerToken, key+"-agent", id, "agent")
-	s, e := f.ex.Open(f.ctx, f.agent, key+"-open", execution.Open{TaskID: id, BasisVersion: 1})
+	s, e := f.ex.Open(f.ctx, f.agent, key+"-open", execution.Open{TaskID: id})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -784,11 +777,11 @@ func TestCallbackAnswersApprovesRejectsAndAssigns(t *testing.T) {
 
 	asked := f.newTask(t, u1, "ask")
 	f.assign(t, u1, "ask-agent", asked, "agent")
-	s, e := f.ex.Open(f.ctx, f.agent, "ask-open", execution.Open{TaskID: asked, BasisVersion: 1})
+	_, e := f.ex.Open(f.ctx, f.agent, "ask-open", execution.Open{TaskID: asked})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: asked, RoundID: s.Position.RoundID, Body: "CSV 还是 Excel？", Addressee: "lark:u2"}); e != nil {
+	if _, e = f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: asked, Body: "CSV 还是 Excel？", Addressee: "lark:u2"}); e != nil {
 		t.Fatal(e)
 	}
 	f.sync(t)
@@ -991,7 +984,7 @@ func TestNotifyRefreshesCardWhenObjectChanges(t *testing.T) {
 
 	id := f.newTask(t, u1, "replace")
 	f.assign(t, u1, "replace-agent", id, "agent")
-	s, e := f.ex.Open(f.ctx, f.agent, "replace-open", execution.Open{TaskID: id, BasisVersion: 1})
+	s, e := f.ex.Open(f.ctx, f.agent, "replace-open", execution.Open{TaskID: id})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -1026,12 +1019,12 @@ func TestNotifyRefreshesCardWhenObjectChanges(t *testing.T) {
 	// person still waits as addressee, now on the second question.
 	asked := f.newTask(t, u1, "two-questions")
 	f.assign(t, u1, "two-agent", asked, "agent")
-	s, e = f.ex.Open(f.ctx, f.agent, "two-open", execution.Open{TaskID: asked, BasisVersion: 1})
+	s, e = f.ex.Open(f.ctx, f.agent, "two-open", execution.Open{TaskID: asked})
 	if e != nil {
 		t.Fatal(e)
 	}
 	ask := func(key, body string) {
-		if _, e := f.questions().Ask(f.ctx, f.agent, key, question.Ask{TaskID: asked, RoundID: s.Position.RoundID, Body: body, Addressee: "lark:u2"}); e != nil {
+		if _, e := f.questions().Ask(f.ctx, f.agent, key, question.Ask{TaskID: asked, Body: body, Addressee: "lark:u2"}); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -1082,37 +1075,5 @@ func TestCallbackAssignOnlyWhileStillWaiting(t *testing.T) {
 	}
 	if v := f.read(t, handed); v.Assignee != "u1bot" {
 		t.Fatal("assignee", v.Assignee)
-	}
-}
-
-// The owner changes the requirement while a person handles the task: the
-// handler gets a new card saying so (not swallowed as the card already sent),
-// and the old one turns static.
-func TestNotifyRequirementUpdatedReachesHandler(t *testing.T) {
-	f := setupNotify(t)
-	u1 := f.larkUser(t, "lark:u1")
-	f.larkUser(t, "lark:u2")
-	id := f.newTask(t, u1, "regoal")
-	f.sync(t) // baseline
-	f.assign(t, u1, "to-u2", id, "lark:u2")
-	f.sync(t)
-	sent := f.lark.sends()
-	if len(sent) != 1 || !strings.Contains(sent[0].Content, "分给你处理") {
-		t.Fatal("assignee card", sent)
-	}
-	v, e := f.query.Read(f.ctx, u1, id, taskview.TimelineFilter{})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = f.tasks.Edit(f.ctx, u1, "edit", taskcommand.Edit{TaskID: id, Goal: "新的期望结果", Criteria: v.Task.Criteria, BasisVersion: v.Task.BasisVersion}); e != nil {
-		t.Fatal(e)
-	}
-	f.sync(t)
-	sent = f.lark.sends()
-	if len(sent) != 2 || sent[1].User != "u2" || !strings.Contains(sent[1].Content, "要求已更新") || !strings.Contains(sent[1].Content, "新的期望结果") {
-		t.Fatal("requirement card", sent)
-	}
-	if up := f.lark.updates(sent[0].ID); len(up) != 1 || strings.Contains(up[0], "callback") {
-		t.Fatal("old card not static", up)
 	}
 }

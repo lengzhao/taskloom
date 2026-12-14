@@ -67,7 +67,7 @@ func TestAgentSplitAcceptanceAndAssignment(t *testing.T) {
 	if s.Position.Acceptance != flow.AcceptanceNone || s.Assignee != "agent" {
 		t.Fatal("Agent subtask: none by default, assigned to itself", s.Position.Acceptance, s.Assignee)
 	}
-	s, e = f.ex.Open(f.ctx, f.agent, "open-mine", execution.Open{TaskID: mine, BasisVersion: 1})
+	s, e = f.ex.Open(f.ctx, f.agent, "open-mine", execution.Open{TaskID: mine})
 	if e != nil {
 		t.Fatal("self-assigned subtask could not be claimed", e)
 	}

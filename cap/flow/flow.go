@@ -1,4 +1,4 @@
-// Package flow defines a task's lifecycle. Only the phase, the round and
+// Package flow defines a task's lifecycle. Only the phase and
 // whether the task needs human acceptance are stored; the current step and
 // what it waits on are derived from task facts on every read, so they can
 // never drift from those facts.
@@ -23,7 +23,7 @@ const (
 type Step string
 
 const (
-	// StepExecuting: no valid result for the current basis yet.
+	// StepExecuting: no valid result yet.
 	StepExecuting Step = "executing"
 	// StepAccepting: a valid result waits for the owner's approval.
 	StepAccepting Step = "accepting"
@@ -39,17 +39,17 @@ const (
 	AcceptanceNone   Acceptance = "none"
 )
 
-// Position is a task's place in its lifecycle. Status, RoundID and Acceptance
+// Position is a task's place in its lifecycle. Status and Acceptance
 // are stored; State, Waiting and WaitingOnSubtasks are derived on read.
 type Position struct {
-	Status          Phase
-	Tenant          string `json:"-"`
-	TaskID, RoundID string
-	Acceptance      Acceptance
-	State           Step
-	Waiting         string
+	Status     Phase
+	Tenant     string `json:"-"`
+	TaskID     string
+	Acceptance Acceptance
+	State      Step
+	Waiting    string
 	// WaitingOnSubtasks: the active task cannot deliver because a direct required
-	// subtask is not completed. It is a wait cause, not a step: work may still
+	// subtask is active. It is a wait cause, not a step: work may still
 	// be claimed, discussed and prepared; Waiting says why.
 	WaitingOnSubtasks bool `json:",omitempty"`
 }
@@ -85,29 +85,13 @@ type OpenChecker interface {
 }
 
 type SubmitChecker interface {
-	// CheckSubmit allows a result once every direct required subtask is
+	// CheckSubmit allows a result once every direct subtask is
 	// completed; otherwise it returns fault.ErrConflict.
 	CheckSubmit(ctx context.Context, value task.Task) error
 }
 
-type ParentReader interface {
-	// Parent names the direct parent whose derived view changes with this
-	// task, or "" for a root task. Commands use it to announce the change.
-	Parent(ctx context.Context, value task.Task) (string, error)
-}
-
 type Lifecycle interface {
 	Cancel(ctx context.Context, value task.Task) (Position, error)
-	// Restart reopens a cancelled task in a new active round. An active task
-	// rejects it (send a result back by review, a person by reassigning, a
-	// requirement by editing the basis); a completed task is final.
-	Restart(ctx context.Context, value task.Task) (Position, error)
-}
-
-// Completion lets taskcmd refresh a task and identify its parent for notification.
-type Completion interface {
-	Refresher
-	ParentReader
 }
 
 // Controller retains the full contract for existing implementations.
@@ -117,6 +101,5 @@ type Controller interface {
 	Refresher
 	OpenChecker
 	SubmitChecker
-	ParentReader
 	Lifecycle
 }

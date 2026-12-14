@@ -53,8 +53,6 @@ const (
 	CodeMalformedBody          = "malformed_body"
 	CodeRequired               = "field_required"
 	CodeInvalid                = "field_invalid"
-	CodeBasisChanged           = "basis_changed"
-	CodeRoundChanged           = "round_changed"
 	CodeVersionChanged         = "version_changed"
 	CodeTaskNotActive          = "task_not_active"
 	// CodeResyncRequired: a change-feed cursor precedes the retained events.
@@ -68,6 +66,6 @@ const (
 	CodeNotYourExecution    = "not_your_execution"
 	CodeExecutionFenced     = "execution_fenced"
 	CodeNotReviewer         = "not_reviewer"
-	// CodeChildrenPending: a direct required subtask is not completed.
+	// CodeChildrenPending: a direct subtask is active.
 	CodeChildrenPending = "required_children_pending"
 )

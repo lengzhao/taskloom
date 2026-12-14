@@ -8,17 +8,17 @@ import (
 )
 
 type Execution struct {
-	Tenant, TaskID, ID, RoundID, Subject string
+	Tenant, TaskID, ID, Subject string
 	// CredentialID binds an Agent execution to the credential that claimed it;
 	// a different credential of the same Agent is a different instance.
 	// CredentialID is empty exactly for human work, which binds no instance.
 	CredentialID string
-	BasisVersion int64
+
 	// ProgressAt is when the executor last recorded progress (open, comment,
 	// question or result). It is informational: nothing expires on it.
 	ProgressAt time.Time
 	// Writable is the only lifecycle fact Taskloom keeps: reassignment, a new
-	// claim, return, reopen or cancel fence it at once. Whether an external
+	// claim, return or cancel fence it at once. Whether an external
 	// process still runs is unobservable here and is the Agent layer's concern.
 	Writable bool
 }
@@ -52,8 +52,7 @@ type Fencer interface {
 }
 
 // Pinner is what result submission needs: the execution the caller named,
-// required to be p's own and the task's current one, still writable on the
-// task's current round and basis while the task is active. It stamps the
+// required to be p's own and the task's current one, still writable while the task is active. It stamps the
 // caller's progress on it (a result is progress) and returns it.
 type Pinner interface {
 	Pin(ctx context.Context, p identity.Principal, tenant, taskID, executionID string) (Execution, error)
@@ -78,25 +77,12 @@ type Assigner interface {
 	// is an active member, makes it a participant, fences the current
 	// execution and, for a person, starts their manual work.
 	AssignCreated(ctx context.Context, tenant, taskID, subject, assigner string) error
-	// FollowBasis is called after the caller advanced the task's basis. A
-	// person handling the task needs no claim, so their work restarts on the
-	// new basis at once: the current execution is fenced and a new one opens
-	// in the same round. An Agent's execution is left as it is, unable to
-	// submit on the old basis, until the Agent claims again; nothing happens
-	// when nobody handles the task or the person is no longer an active member.
-	FollowBasis(ctx context.Context, tenant, taskID string) error
 }
 
 // Executor is what a task command needs from the caller's own execution of
 // that task, inside the command's transaction.
 type Executor interface {
 	Progress
-	// Hold returns p's own writable execution of the task on its current round
-	// and basis while the task is active, or fault.ErrConflict.
+	// Hold returns p's own writable execution of the task while the task is active, or fault.ErrConflict.
 	Hold(ctx context.Context, p identity.Principal, tenant, taskID string) (Execution, error)
-	// Follow pins a held execution to the task's current basis and records
-	// progress. It is called after the executor's own change to the task, such
-	// as a required subtask it created, advanced the basis: the author of a
-	// change already knows it, so its execution is not fenced by it.
-	Follow(ctx context.Context, v Execution) error
 }

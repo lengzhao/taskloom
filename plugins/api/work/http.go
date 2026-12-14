@@ -1,5 +1,4 @@
 // Package work adapts the work on a task to HTTP: assigning, starting,
-// delivering, accepting, asking and answering, cancelling and restarting.
 // Rules live in the commands; every write answers with the caller's current
 // task view, the same as GET /tasks/{id}.
 package work
@@ -69,6 +68,5 @@ func (m *Module) Routes() []httpapi.Route {
 		command(m, "question.answer", "/tasks/{id}/questions/{qid}/answer", func(in *question.Answer, r *http.Request) { in.TaskID, in.QuestionID = id(r), r.PathValue("qid") }, m.d.Questions.Answer),
 		command(m, "question.close", "/tasks/{id}/questions/{qid}/close", func(in *question.Close, r *http.Request) { in.TaskID, in.QuestionID = id(r), r.PathValue("qid") }, m.d.Questions.Close),
 		command(m, "task.cancel", "/tasks/{id}/cancel", func(in *flow.Cancel, r *http.Request) { in.TaskID = id(r) }, m.d.Controls.Cancel),
-		command(m, "task.restart", "/tasks/{id}/restart", func(in *flow.Restart, r *http.Request) { in.TaskID = id(r) }, m.d.Controls.Restart),
 	}
 }

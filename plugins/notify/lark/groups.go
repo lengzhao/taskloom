@@ -36,6 +36,8 @@ type groupRetry struct {
 // owner and members) kept in line. ok says the group exists; a Feishu failure is
 // logged and returns ok false (or the group as far as it got), never an error.
 func (n *Notifier) syncGroup(ctx context.Context, projectID string) (notify.ProjectChat, bool, error) {
+	n.groupMu.Lock()
+	defer n.groupMu.Unlock()
 	tenant := n.c.Tenant
 	p, err := n.d.Projects.GetProject(ctx, tenant, projectID)
 	if errors.Is(err, fault.ErrNotFound) {
@@ -47,6 +49,7 @@ func (n *Notifier) syncGroup(ctx context.Context, projectID string) (notify.Proj
 	if err = n.loadNames(ctx); err != nil {
 		return notify.ProjectChat{}, false, err
 	}
+	p.Name = "[TL] " + strings.TrimPrefix(p.Name, "[TL] ")
 	want := n.groupMembers(p)
 	chat, err := n.d.Store.ProjectChat(ctx, tenant, projectID)
 	switch {
@@ -57,6 +60,9 @@ func (n *Notifier) syncGroup(ctx context.Context, projectID string) (notify.Proj
 		return n.createGroup(ctx, p, want)
 	case err != nil:
 		return notify.ProjectChat{}, false, err
+	}
+	if chat.ChatID == "" {
+		return chat, false, nil
 	}
 	changed := false
 	if chat.Name != p.Name {

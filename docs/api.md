@@ -82,6 +82,7 @@
 | 路径 | 说明 |
 | --- | --- |
 | GET/PATCH /space | 读取；管理员更新 Name、Description、ExpectedVersion，响应为当前空间 |
+| GET/DELETE /admin/lark/projects/{id}/chat | 仅启用 topics 并注入 viewer 时提供。当前租户人类管理员可读取绑定的 ChatID、Name，或带 Idempotency-Key 和 If-Match（双引号包裹的 ChatID）解散该群。解散后保留空绑定，重复删除返回 204。飞书调用和本地保存不具备跨系统原子性 |
 | GET/POST /projects、PATCH /projects/{id} | 目录、创建（Name、Description、Owner、Members）与编辑/归档（另带 Archived、ExpectedVersion），整项替换，省略 Members 即清空成员；Members 为有效成员（人或 Agent），最多 200 个，自动去重并去掉负责人；管理员或项目负责人可编辑；写入响应为该项目当前状态，回执只存项目 ID |
 | GET/POST /tags/recommended | 推荐标签：GET 返回配置中推荐、而空间里按名称（忽略大小写，含已归档）还没有的标签 `[{Name, Description}]`，任一有效成员可读；POST 由人类管理员把它们一次导入为普通标签（无请求体），响应为当前标签表；超过空间上限 409，回执只存新建的标签 ID。规则见[层级与标签](core-contracts.md#层级与标签) |
 | GET /tags、POST /tags、PATCH /tags/{id} | 标签表：任一有效成员（含 Agent）可读，按名称排序，含已归档的；人类管理员新建（Name 1–40 字、可选 Description）或编辑/归档（另带 Archived、ExpectedVersion，整项替换）；名称在空间内唯一（忽略大小写），重名 409，最多 200 个；写入响应为该标签当前状态。列表总含内置的目标标签（ID `goal`，`BuiltIn: true`），编辑它返回 409 `tag_builtin`。规则见[层级与标签](core-contracts.md#层级与标签) |
@@ -201,4 +202,4 @@
 
 ## 飞书回调
 
-`POST /v1/integrations/lark/callback` 仅在启用[飞书通知](configuration.md#飞书通知)且 `callbackMode` 为 `http`（默认）时存在；`websocket` 模式经飞书长连接接收卡片回调，不注册任何 HTTP 路由，操作人核对与命令执行与下述相同。该路由是 `External` 路由：由飞书用签名认证，不做浏览器的 Origin 与 `X-Taskloom-Request` 检查（其余检查不变）。未签名的 `url_verification` 仅在能用 Encrypt Key 解密时才回应 challenge，卡片操作一律要求有效的 `X-Lark-Signature` 校验并解密；带签名的请求时间戳偏差超过 5 分钟即丢弃。操作人取自回调的 `operator.user_id` 或 `operator.open_id`（按[飞书通知](configuration.md#飞书通知)的 `idType`），且必须是该卡片的收件人，之后以其身份走与工作台相同的命令与授权。`replies` 开启时，同一路由（或长连接）也接收 `im.message.receive_v1` 消息事件，发送人同样按 `idType` 取 ID，以其身份写留言或回答，幂等键为 `lark:msg:<message_id>`；规则见[飞书通知](configuration.md#飞书通知)的 `replies`。
+`POST /v1/integrations/lark/callback` 仅在启用[飞书通知](configuration.md#飞书通知)且 `callbackMode` 为 `http`（默认）时存在；`websocket` 模式经飞书长连接接收卡片回调，不注册 HTTP 回调路由，操作人核对与命令执行与下述相同。该路由是 `External` 路由：由飞书用签名认证，不做浏览器的 Origin 与 `X-Taskloom-Request` 检查（其余检查不变）。未签名的 `url_verification` 仅在能用 Encrypt Key 解密时才回应 challenge，卡片操作一律要求有效的 `X-Lark-Signature` 校验并解密；带签名的请求时间戳偏差超过 5 分钟即丢弃。操作人取自回调的 `operator.user_id` 或 `operator.open_id`（按[飞书通知](configuration.md#飞书通知)的 `idType`），且必须是该卡片的收件人，之后以其身份走与工作台相同的命令与授权。`replies` 开启时，同一路由（或长连接）也接收 `im.message.receive_v1` 消息事件，发送人同样按 `idType` 取 ID，以其身份写留言或回答，幂等键为 `lark:msg:<message_id>`；规则见[飞书通知](configuration.md#飞书通知)的 `replies`。

@@ -80,6 +80,8 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 		c.Op, c.Target = "add", parts[3]
 	case parts[2] == "chats" && len(parts) == 5:
 		c.Op, c.Target = "remove", parts[3]
+	case parts[2] == "chats" && r.Method == http.MethodDelete:
+		c.Op, c.Target = "disband", parts[3]
 	case parts[2] == "chats":
 		c.Op, c.Target = "rename", parts[3]
 	case len(parts) == 3:
@@ -412,7 +414,7 @@ func TestTopicCreatesGroupOncePerProject(t *testing.T) {
 	if got := fmt.Sprint(creates[0].Body["user_id_list"]); got != "[owner u1]" {
 		t.Fatalf("group members %s", got)
 	}
-	if c := e.st.chats["p1"]; !reflect.DeepEqual(c.Members, []string{"lark:owner", "lark:u1"}) || c.Name != "P1" {
+	if c := e.st.chats["p1"]; !reflect.DeepEqual(c.Members, []string{"lark:owner", "lark:u1"}) || c.Name != "[TL] P1" {
 		t.Fatalf("saved chat %+v", c)
 	}
 	if sends := e.f.ops("send"); len(sends) != 2 || sends[0].Target != "oc_1" {
@@ -632,10 +634,10 @@ func TestTopicGroupMembersFollowProject(t *testing.T) {
 	add, remove, rename := e.f.ops("add"), e.f.ops("remove"), e.f.ops("rename")
 	if len(add) != 1 || fmt.Sprint(add[0].Body["id_list"]) != "[u2]" ||
 		len(remove) != 1 || fmt.Sprint(remove[0].Body["id_list"]) != "[u1]" ||
-		len(rename) != 1 || rename[0].Body["name"] != "P1 新" {
+		len(rename) != 1 || rename[0].Body["name"] != "[TL] P1 新" {
 		t.Fatalf("add %+v remove %+v rename %+v", add, remove, rename)
 	}
-	if c := e.st.chats["p1"]; !reflect.DeepEqual(c.Members, []string{"lark:owner", "lark:u2"}) || c.Name != "P1 新" {
+	if c := e.st.chats["p1"]; !reflect.DeepEqual(c.Members, []string{"lark:owner", "lark:u2"}) || c.Name != "[TL] P1 新" {
 		t.Fatalf("chat %+v", c)
 	}
 	// A project without a group gets none from a membership change.

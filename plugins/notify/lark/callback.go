@@ -28,16 +28,22 @@ const (
 	toastStale = chat.ToastStale
 )
 
-// Routes serves the card callback. Feishu calls it cross-origin and signs it,
-// so the route authenticates the caller itself.
+// Routes keeps workspace authentication and CSRF protection on group
+// management. Only the signed Feishu callback is external.
 func (n *Notifier) Routes() []httpapi.Route {
-	if n.c.CallbackMode == "websocket" {
-		return nil
+	var routes []httpapi.Route
+	if n.c.Topics && n.d.Viewer != nil {
+		for _, method := range []string{"GET", "DELETE"} {
+			routes = append(routes, httpapi.Route{Method: method, Path: "/admin/lark/projects/{id}/chat", Operation: "notify.lark.chat." + strings.ToLower(method), Handler: http.HandlerFunc(n.manageChat)})
+		}
 	}
-	return []httpapi.Route{{
+	if n.c.CallbackMode == "websocket" {
+		return routes
+	}
+	return append(routes, httpapi.Route{
 		Method: "POST", Path: "/integrations/lark/callback", Operation: "notify.lark.callback",
 		Handler: http.HandlerFunc(n.serveCallback), External: true,
-	}}
+	})
 }
 
 // callback is the decrypted body: either a url_verification or a schema 2.0

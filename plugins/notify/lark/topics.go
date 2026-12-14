@@ -63,6 +63,9 @@ func (n *Notifier) topic(ctx context.Context, taskID string) error {
 	if err != nil {
 		return err
 	}
+	if closed, err := n.disbanded(ctx, tp); err != nil || closed {
+		return err
+	}
 	before := tp.Mirrored
 	if tp, err = n.mirror(ctx, tp, view); err != nil {
 		return err
@@ -267,6 +270,9 @@ func (n *Notifier) parentLine(ctx context.Context, child taskview.View, status s
 	if err != nil {
 		return err
 	}
+	if closed, err := n.disbanded(ctx, ptp); err != nil || closed {
+		return err
+	}
 	b, _ := json.Marshal(obj{"text": "子任务 [" + child.Task.Title + "] " + status})
 	if _, err = n.api.replyInThread(ctx, ptp.RootMessageID, "text", b); err != nil {
 		n.warn("parent topic line failed", child.Task.ID, err)
@@ -284,7 +290,11 @@ func (n *Notifier) refreshRoot(ctx context.Context, tp notify.TaskTopic, force b
 	save := func() (notify.TaskTopic, error) {
 		return tp, n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp)
 	}
-	if tp.Frozen {
+	closed, err := n.disbanded(ctx, tp)
+	if err != nil {
+		return tp, err
+	}
+	if tp.Frozen || closed {
 		tp.Dirty = false
 		return save()
 	}

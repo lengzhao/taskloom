@@ -190,16 +190,27 @@ func (n *Notifier) invite(ctx context.Context, subject string, t task.Task) erro
 
 // nameOf is a member's display name, or the subject when it has none.
 func (n *Notifier) nameOf(ctx context.Context, subject string) string {
+	return n.lookupName(ctx, subject, subject, true)
+}
+
+func (n *Notifier) lookupName(ctx context.Context, subject, fallback string, includeOwner bool) string {
 	found, err := n.d.Members.ListActiveMembers(ctx, n.c.Tenant, az.MemberQuery{Subject: subject})
 	if err != nil {
 		slog.Default().Warn("lark notify: member unreadable", slog.String("error", err.Error()))
 	}
 	for _, m := range found {
+		if includeOwner && m.Subject == subject && m.Kind == "agent" && m.OwnerID != "" {
+			name := m.Name
+			if name == "" {
+				name = subject
+			}
+			return name + "（" + n.lookupName(ctx, m.OwnerID, m.OwnerID, false) + "）"
+		}
 		if m.Subject == subject && m.Name != "" {
 			return m.Name
 		}
 	}
-	return subject
+	return fallback
 }
 
 // endNote says why a task stopped waiting on the person d recorded, from
@@ -345,13 +356,17 @@ func (n *Notifier) agentsOf(ctx context.Context, owner string) []agentOption {
 		slog.Default().Warn("lark notify: agents unreadable", slog.String("error", err.Error()))
 		return nil
 	}
+	if len(agents) == 0 {
+		return nil
+	}
+	ownerName := n.lookupName(ctx, owner, owner, false)
 	var out []agentOption
 	for _, a := range agents {
 		name := a.Name
 		if name == "" {
 			name = a.Subject
 		}
-		out = append(out, agentOption{Subject: a.Subject, Name: name})
+		out = append(out, agentOption{Subject: a.Subject, Name: name + "（" + ownerName + "）"})
 	}
 	return out
 }

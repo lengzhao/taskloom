@@ -662,7 +662,7 @@ func TestOwnAgentRoutes(t *testing.T) {
 	for _, bot := range []string{"projects-bot", "tags-bot"} {
 		must(request(admin.Secret, "POST", "/admin/identities", "mk-"+bot, map[string]any{"Subject": bot, "Kind": "agent", "OwnerID": "alice"}), 200)
 		base := "/agents/" + bot
-		must(request(alice.Secret, "POST", base+"/rename", bot+"-rn", map[string]any{"Name": "named"}), 200)
+		must(request(alice.Secret, "POST", base+"/rename", bot+"-rn", map[string]any{"Name": "named-" + bot}), 200)
 		must(request(alice.Secret, "POST", base+"/active", bot+"-off", map[string]any{"Active": false}), 200)
 		must(request(alice.Secret, "POST", base+"/active", bot+"-on", map[string]any{"Active": true}), 200)
 		must(request(alice.Secret, "POST", base+"/credentials", bot+"-is", map[string]any{"ExpiresAt": expires}), 200)
@@ -676,13 +676,15 @@ func TestOwnAgentRoutes(t *testing.T) {
 	// Limit: ten active Agents per owner; disabling one frees a slot.
 	ids := []string{id}
 	for i := 1; i < 10; i++ {
-		s, w := create(alice.Secret, "fill"+string(rune('a'+i)), "n")
+		s, w := create(alice.Secret, "fill"+string(rune('a'+i)), "n"+string(rune('a'+i)))
 		must(w, 200)
 		ids = append(ids, s)
 	}
 	_, w = create(alice.Secret, "eleventh", "n")
 	must(w, 409)
 	must(request(alice.Secret, "POST", "/agents/"+ids[1]+"/active", "free", map[string]any{"Active": false}), 200)
+	_, w = create(alice.Secret, "inactive-name", " NB ")
+	must(w, 409)
 	_, w = create(alice.Secret, "eleventh-retry", "n")
 	must(w, 200)
 }

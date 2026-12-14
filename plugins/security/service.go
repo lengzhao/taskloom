@@ -127,7 +127,7 @@ func (s *Service) Bootstrap(ctx context.Context, in AdminInput) error {
 		if err := s.d.Bootstrap.ClaimBootstrap(tx); err != nil {
 			return err
 		}
-		if err := s.d.Principals.CreatePrincipal(tx, p); err != nil {
+		if err := s.createPrincipal(tx, p); err != nil {
 			return err
 		}
 		if err := s.d.Passwords.SetPasswordHash(tx, p.Tenant, p.ID, hash); err != nil {
@@ -168,7 +168,7 @@ func (s *Service) Create(ctx context.Context, token, key string, p identity.Prin
 		if err != nil || !member.Active {
 			return nil, authorization.ErrForbidden
 		}
-		if e := s.d.Principals.CreatePrincipal(tx, p); e != nil {
+		if e := s.createPrincipal(tx, p); e != nil {
 			return nil, e
 		}
 		return nil, s.d.Members.SetMember(tx, authorization.Member{Tenant: p.Tenant, Subject: p.ID, Role: "member", Active: true})
@@ -327,7 +327,7 @@ func (s *Service) EnrollAgent(ctx context.Context, in AgentEnrollment) (capsecur
 		p, e := s.d.Principals.Resolve(tx, in.Tenant, in.Subject)
 		if errors.Is(e, fault.ErrNotFound) {
 			p = identity.Principal{Tenant: in.Tenant, ID: in.Subject, Kind: "agent", OwnerID: in.Owner}
-			if e = s.d.Principals.CreatePrincipal(tx, p); e != nil {
+			if e = s.createPrincipal(tx, p); e != nil {
 				return e
 			}
 		} else if e != nil {
@@ -374,7 +374,7 @@ func (s *Service) Rename(ctx context.Context, token, key string, in capsecurity.
 		if in.Tenant != actor.Tenant {
 			return nil, authorization.ErrForbidden
 		}
-		if err := s.d.Principals.RenamePrincipal(tx, actor.Tenant, in.Subject, name); err != nil {
+		if err := s.renamePrincipal(tx, actor.Tenant, in.Subject, name); err != nil {
 			return nil, err
 		}
 		return nil, s.d.Events.AppendEvent(tx, record.Event{Tenant: actor.Tenant, Resource: in.Subject, Kind: record.EventAccessChanged})

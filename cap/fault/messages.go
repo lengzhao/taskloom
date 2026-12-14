@@ -56,6 +56,9 @@ var messages = map[string]string{
 	"invalid_name_or_detail": "名称为空，或名称、描述过长",
 
 	// Tags.
+	"project_name_taken": "已有同名项目（含已归档项目）",
+	"agent_name_taken":   "该所属人已有同名 Agent",
+	"user_name_taken":    "该昵称已被使用",
 	"tag_name_taken":     "已有同名标签（不区分大小写）",
 	"too_many_tags":      "空间的标签数量已达上限",
 	"tag_builtin":        "内置标签不能修改",

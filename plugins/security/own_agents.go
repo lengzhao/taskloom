@@ -49,7 +49,7 @@ func (s *Service) CreateOwnAgent(ctx context.Context, token, key, owner, name st
 			return nil, errors.New("agent id entropy unavailable")
 		}
 		p := identity.Principal{Tenant: actor.Tenant, ID: "agent-" + hex.EncodeToString(b[:]), Kind: "agent", OwnerID: actor.ID, Name: name}
-		if err = s.d.Principals.CreatePrincipal(tx, p); err != nil {
+		if err = s.createPrincipal(tx, p); err != nil {
 			return nil, err
 		}
 		if err = s.d.Members.SetMember(tx, authorization.Member{Tenant: p.Tenant, Subject: p.ID, Role: "member", Active: true}); err != nil {
@@ -161,7 +161,7 @@ func (s *Service) RenameOwnAgent(ctx context.Context, token, key, subject, name 
 		if err != nil {
 			return nil, err
 		}
-		if err = s.d.Principals.RenamePrincipal(tx, p.Tenant, p.ID, name); err != nil {
+		if err = s.renamePrincipal(tx, p.Tenant, p.ID, name); err != nil {
 			return nil, err
 		}
 		return nil, s.d.Events.AppendEvent(tx, record.Event{Tenant: p.Tenant, Resource: p.ID, Kind: record.EventAccessChanged})

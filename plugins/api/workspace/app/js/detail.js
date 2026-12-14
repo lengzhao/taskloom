@@ -315,7 +315,7 @@ function memberSelect(members, placeholder) {
   const empty = el('option', placeholder); empty.value = ''; empty.disabled = true; empty.selected = true;
   select.append(empty);
   for (const m of members) {
-    const option = el('option', memberLabel(m) + (m.Kind === 'agent' ? ' · Agent' + (m.OwnerID ? ' · 所属人：' + who(m.OwnerID) : '') : ' · 用户'));
+    const option = el('option', memberLabel(m) + (m.Kind === 'agent' ? ' · Agent' : ' · 用户'));
     option.value = m.Subject;
     select.append(option);
   }

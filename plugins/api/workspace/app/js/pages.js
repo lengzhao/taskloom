@@ -177,7 +177,7 @@ function renderAgentSetup(root) {
 // revoking and deactivating make the old execution side fail on its next
 // request, so all three ask first.
 function agentRow(a) {
-  const subject = a.Subject, path = '/agents/' + encodeURIComponent(subject), label = a.Name || subject;
+  const subject = a.Subject, path = '/agents/' + encodeURIComponent(subject), label = displayMember(a);
   const title = el('strong', '🤖 ' + label);
   const state = el('span', a.Active ? '有效' : '已停用', a.Active ? 'pill done' : 'pill stopped');
   const rename = ['改名', () => renameAgent(a, path)];

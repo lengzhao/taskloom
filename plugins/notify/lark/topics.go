@@ -403,6 +403,11 @@ func (n *Notifier) loadNames(ctx context.Context) error {
 			n.names[m.Subject] = m.Name
 		}
 	}
+	for _, m := range members {
+		if m.Kind == "agent" && m.OwnerID != "" {
+			n.names[m.Subject] = n.name(m.Subject) + "（" + n.name(m.OwnerID) + "）"
+		}
+	}
 	return nil
 }
 

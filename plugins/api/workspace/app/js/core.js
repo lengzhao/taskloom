@@ -136,6 +136,12 @@ async function directory() {
 }
 // who shows a member's display name; IDs missing from the active directory
 // (inactive members) or without a name show as the ID itself.
-function who(s) { const m = s && (people || []).find(m => m.Subject === s); return m && m.Name ? m.Name : s }
+function displayMember(m) {
+  const name = m.Name || m.Subject;
+  if (m.Kind !== 'agent' || !m.OwnerID) return name;
+  const owner = (people || []).find(o => o.Subject === m.OwnerID);
+  return name + '（' + (owner?.Name || m.OwnerID) + '）';
+}
+function who(s) { const m = s && (people || []).find(m => m.Subject === s); return m ? displayMember(m) : s }
 // memberLabel is a selector option's text: name and ID together.
-function memberLabel(m) { return m.Name ? m.Name + '（' + m.Subject + '）' : m.Subject }
+function memberLabel(m) { const name = displayMember(m); return name === m.Subject ? name : name + '（' + m.Subject + '）' }

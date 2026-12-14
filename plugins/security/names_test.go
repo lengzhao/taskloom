@@ -147,3 +147,22 @@ func TestCreateWithName(t *testing.T) {
 		t.Fatalf("bad agent name: %v", e)
 	}
 }
+
+func TestUniqueMemberNames(t *testing.T) {
+	s, sec, admin, _ := fixtureWithStore(t)
+	ctx := context.Background()
+	for i, expected := range []string{"Alex", "alex(2)", "alex(3)", "alex(2)"} {
+		id := []string{"a", "b", "c", "b"}[i]
+		issued, e := sec.ExternalLogin(ctx, capsecurity.ExternalLoginInput{Subject: "lark:" + id, Name: []string{"Alex", " alex ", "alex", "changed"}[i]})
+		if e != nil {
+			t.Fatal(e)
+		}
+		v, e := s.Viewer(ctx, issued.Secret)
+		if e != nil || v.Name != expected {
+			t.Fatalf("%q %v", v.Name, e)
+		}
+	}
+	if e := sec.Rename(ctx, admin, "collision", capsecurity.RenameInput{Tenant: "t", Subject: "lark:b", Name: " ALEX "}); !errors.Is(e, fault.ErrConflict) {
+		t.Fatal(e)
+	}
+}

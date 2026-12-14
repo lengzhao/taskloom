@@ -35,7 +35,7 @@ function renderConnect(root, r) {
     ? '本机命令正在 ' + new URL(cb.url).host + ' 等待凭证。选择要以谁的身份接入，签发后凭证直接交给这台电脑上的命令，不在页面上显示。'
     : '没有可用的本机回调（或链接不是本机地址）。签发后复制凭证，粘贴到正在等待的命令里；还没运行命令的话，到「凭证与 Agent」复制本机一键接入命令。', 'muted'));
   const who = el('select');
-  for (const a of myAgents()) { const o = el('option', '🤖 ' + (a.Name || a.Subject)); o.value = 'agent:' + a.Subject; o.dataset.label = a.Name || a.Subject; who.append(o) }
+  for (const a of myAgents()) { const o = el('option', '🤖 ' + (displayMember(a))); o.value = 'agent:' + a.Subject; o.dataset.label = displayMember(a); who.append(o) }
   const fresh = el('option', '+ 新建 Agent'); fresh.value = 'new'; who.append(fresh);
   if (r.query.get('client') !== 'agentdock') { const self = el('option', '我本人（个人凭证）'); self.value = 'self'; who.append(self) }
   const name = el('input'); name.maxLength = 64; name.placeholder = 'Agent 名称，例如 ' + client;

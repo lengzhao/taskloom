@@ -50,7 +50,7 @@ func (s *Service) ExternalLogin(ctx context.Context, in capsecurity.ExternalLogi
 }
 
 func (s *Service) provision(tx context.Context, p identity.Principal) error {
-	if e := s.d.Principals.CreatePrincipal(tx, p); e != nil {
+	if e := s.createPrincipal(tx, p); e != nil {
 		return e
 	}
 	if e := s.d.Members.SetMember(tx, az.Member{Tenant: p.Tenant, Subject: p.ID, Role: "member", Active: true}); e != nil {

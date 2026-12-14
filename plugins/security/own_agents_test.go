@@ -257,3 +257,24 @@ func TestReactivateOwnAgentLimit(t *testing.T) {
 		t.Fatalf("re-enable active: %v", e)
 	}
 }
+
+func TestAgentNamePerOwner(t *testing.T) {
+	v := newEnv(t)
+	zs, ls := owners(t, v)
+	ctx := context.Background()
+	for _, a := range []struct{ token, owner string }{{zs, "zs"}, {ls, "ls"}} {
+		if _, e := v.Security.CreateOwnAgent(ctx, a.token, "bot-"+a.owner, a.owner, "Bot"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e := v.Security.CreateOwnAgent(ctx, zs, "duplicate", "zs", " bot "); !errors.Is(e, fault.ErrConflict) {
+		t.Fatal(e)
+	}
+	id, e := v.Security.CreateOwnAgent(ctx, zs, "other", "zs", "Other")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = v.Security.RenameOwnAgent(ctx, zs, "rename", id, "BOT"); !errors.Is(e, fault.ErrConflict) {
+		t.Fatal(e)
+	}
+}

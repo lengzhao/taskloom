@@ -17,6 +17,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/fault"
 	capflow "github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/flowfacts"
 	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/task"
@@ -94,7 +95,7 @@ func (c *Controller) Initialize(ctx context.Context, t task.Task, acceptance cap
 	if e := c.d.Positions.CreatePosition(ctx, p); e != nil {
 		return p, e
 	}
-	p, _, e := c.derive(ctx, t, p)
+	p, _, e := c.derive(ctx, t, p, &evaluation{})
 	return p, e
 }
 
@@ -121,15 +122,20 @@ const waitingChildren = "等待必需子任务完成"
 // approval when acceptance is manual and someone other than the owner
 // submitted, no open question in the round and every direct required subtask
 // completed.
-func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position) (capflow.Position, bool, error) {
+func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position, facts *evaluation) (capflow.Position, bool, error) {
 	if p.Status == capflow.PhaseCompleted {
 		p.State = capflow.StepCompleted
+		if facts.detail {
+			if err := c.loadResult(ctx, t, p, facts); err != nil {
+				return p, false, err
+			}
+		}
 		return p, false, nil
 	}
-	state, waiting, e := c.result(ctx, t, p)
-	if e != nil {
-		return p, false, e
+	if err := c.loadResult(ctx, t, p, facts); err != nil {
+		return p, false, err
 	}
+	state, waiting := result(t, p, facts.Snapshot)
 	p.State, p.Waiting = state, waiting
 	if p.Status == capflow.PhaseActive && (state == capflow.StepExecuting || waiting == "") {
 		pending, e := c.childrenPending(ctx, t)
@@ -140,12 +146,13 @@ func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position
 			p.Waiting, p.WaitingOnSubtasks = waitingChildren, true
 		}
 	}
-	if p.Waiting == "" {
+	if p.Waiting == "" || (facts.view && p.Status == capflow.PhaseActive) {
 		open, e := c.d.Questions.OpenQuestions(ctx, t.Tenant, t.ID, p.RoundID)
 		if e != nil {
 			return p, false, e
 		}
-		if len(open) > 0 {
+		facts.Questions = open
+		if p.Waiting == "" && len(open) > 0 {
 			p.Waiting = "等待被提问人回答问题"
 		}
 	}
@@ -156,41 +163,76 @@ func (c *Controller) derive(ctx context.Context, t task.Task, p capflow.Position
 	return p, p.Waiting == "", nil
 }
 
+type evaluation struct {
+	flowfacts.Snapshot
+	view, detail bool
+}
+
+// ReadFacts shares a single evaluation with the task view. Summary rows skip
+// completed deliveries and reviews that do not affect the current step.
+func (c *Controller) ReadFacts(ctx context.Context, t task.Task, detail bool) (flowfacts.Snapshot, error) {
+	p, err := c.load(ctx, t)
+	if err != nil {
+		return flowfacts.Snapshot{}, err
+	}
+	facts := evaluation{view: true, detail: detail}
+	facts.Position, _, err = c.derive(ctx, t, p, &facts)
+	return facts.Snapshot, err
+}
+
+func (c *Controller) loadResult(ctx context.Context, t task.Task, p capflow.Position, facts *evaluation) error {
+	v, err := c.d.Results.CurrentResult(ctx, t.Tenant, t.ID, p.RoundID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	facts.Result = &v
+	result, err := c.d.Commits.Get(ctx, t.Tenant, t.ID, v.CommitID)
+	if err != nil {
+		return err
+	}
+	facts.ResultCommit = &result
+	if !facts.detail && (result.BasisVersion != t.BasisVersion || p.Acceptance == capflow.AcceptanceNone || result.Author == t.Owner) {
+		return nil
+	}
+	r, err := c.d.Reviews.LatestReview(ctx, t.Tenant, t.ID, v.CommitID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	facts.Review = &r
+	return nil
+}
+
 // result derives the step from the basis, the current result and its review.
-func (c *Controller) result(ctx context.Context, t task.Task, p capflow.Position) (capflow.Step, string, error) {
-	v, e := c.d.Results.CurrentResult(ctx, t.Tenant, t.ID, p.RoundID)
-	if errors.Is(e, fault.ErrNotFound) {
-		return capflow.StepExecuting, "等待提交结果", nil
-	}
-	if e != nil {
-		return "", "", e
-	}
-	result, e := c.d.Commits.Get(ctx, t.Tenant, t.ID, v.CommitID)
-	if e != nil {
-		return "", "", e
+func result(t task.Task, p capflow.Position, facts flowfacts.Snapshot) (capflow.Step, string) {
+	result := facts.ResultCommit
+	if result == nil {
+		return capflow.StepExecuting, "等待提交结果"
 	}
 	if result.BasisVersion != t.BasisVersion {
-		return capflow.StepExecuting, "要求已更新，需按新要求重新提交", nil
+		return capflow.StepExecuting, "要求已更新，需按新要求重新提交"
 	}
 	// The owner accepts others' work; a result the owner submitted as handler
 	// needs no acceptance from themselves, whatever the acceptance mode.
 	if p.Acceptance == capflow.AcceptanceNone || result.Author == t.Owner {
-		return capflow.StepExecuting, "", nil
+		return capflow.StepExecuting, ""
 	}
-	r, e := c.d.Reviews.LatestReview(ctx, t.Tenant, t.ID, v.CommitID)
-	if errors.Is(e, fault.ErrNotFound) {
-		return capflow.StepAccepting, "等待负责人验收", nil
-	}
-	if e != nil {
-		return "", "", e
+	r := facts.Review
+	if r == nil {
+		return capflow.StepAccepting, "等待负责人验收"
 	}
 	if r.Outcome == acceptance.OutcomeRejected {
-		return capflow.StepAccepting, "验收未通过，等待重新提交", nil
+		return capflow.StepAccepting, "验收未通过，等待重新提交"
 	}
 	if r.Outcome != acceptance.OutcomeApproved || r.BasisVersion != t.BasisVersion || r.Reviewer != t.Owner {
-		return capflow.StepAccepting, "等待负责人验收", nil
+		return capflow.StepAccepting, "等待负责人验收"
 	}
-	return capflow.StepAccepting, "", nil
+	return capflow.StepAccepting, ""
 }
 
 // childrenPending reports whether a direct required subtask is not completed.
@@ -241,7 +283,7 @@ func (c *Controller) Read(ctx context.Context, t task.Task) (capflow.Position, e
 	if e != nil {
 		return p, e
 	}
-	p, _, e = c.derive(ctx, t, p)
+	p, _, e = c.derive(ctx, t, p, &evaluation{})
 	return p, e
 }
 
@@ -250,7 +292,7 @@ func (c *Controller) Refresh(ctx context.Context, t task.Task) (capflow.Position
 	if e != nil {
 		return p, e
 	}
-	p, done, e := c.derive(ctx, t, p)
+	p, done, e := c.derive(ctx, t, p, &evaluation{})
 	if e != nil || !done {
 		return p, e
 	}

@@ -20,23 +20,42 @@ const commitBatch = 100
 // replyBackoff is the wait before each retry of a failed reply.
 var replyBackoff = []time.Duration{1 * time.Second, 4 * time.Second, 16 * time.Second}
 
-// mirror replies every commit after tp.Mirrored into the topic in order,
+// topicMirror only reads the timeline, sends replies and saves progress.
+type topicMirror struct {
+	tenant   string
+	commits  commit.Reader
+	files    TaskFiles
+	save     func(context.Context, notify.TaskTopic) error
+	fromChat func(context.Context, string, string) (bool, error)
+	name     func(string) string
+	reply    func(context.Context, notify.TaskTopic, string, []byte, bool) (bool, error)
+}
+
+func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskview.View) (notify.TaskTopic, error) {
+	quiet, err := n.quietOf(ctx, tp, view)
+	if err != nil {
+		return tp, err
+	}
+	m := topicMirror{
+		tenant: n.c.Tenant, commits: n.d.Commits, files: n.d.Files,
+		save: n.d.Store.SaveTaskTopic, fromChat: n.chat.FromChat,
+		name: n.name, reply: n.reply,
+	}
+	return m.run(ctx, tp, n.link(tp.TaskID), quiet)
+}
+
+// run replies every commit after tp.Mirrored into the topic in order,
 // saving the topic after each; a quiet commit (see quietOf, judged from the
 // owner's current view) only counts as mirrored. A reply given up on is skipped and announced
 // before the next reply that goes through; a commit whose announcement cannot
 // be sent is skipped too, so the count never lands after it. Once one reply
 // of this pass is given up, the rest are tried once each without backoff, so
 // an outage costs one backoff sequence per pass, not one per commit.
-func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskview.View) (notify.TaskTopic, error) {
-	link := n.link(tp.TaskID)
-	quiet, err := n.quietOf(ctx, tp, view)
-	if err != nil {
-		return tp, err
-	}
+func (m topicMirror) run(ctx context.Context, tp notify.TaskTopic, link string, quiet func(commit.Commit) bool) (notify.TaskTopic, error) {
 	retry := true
 	var fileNames map[string]string // read when the first commit with files comes
 	for {
-		cs, err := n.d.Commits.List(ctx, n.c.Tenant, tp.TaskID, tp.Mirrored, commitBatch)
+		cs, err := m.commits.List(ctx, m.tenant, tp.TaskID, tp.Mirrored, commitBatch)
 		if err != nil {
 			return tp, err
 		}
@@ -45,13 +64,13 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskvie
 				return tp, err
 			}
 			// A commit written from a chat message is in the chat already.
-			echo, err := n.chat.FromChat(ctx, tp.TaskID, c.ID)
+			echo, err := m.fromChat(ctx, tp.TaskID, c.ID)
 			if err != nil {
 				return tp, err
 			}
 			if echo || quiet(c) {
 				tp.Mirrored = c.Sequence
-				if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
+				if err = m.save(context.WithoutCancel(ctx), tp); err != nil {
 					return tp, err
 				}
 				continue
@@ -59,12 +78,12 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskvie
 			sent, cerr := true, error(nil)
 			if tp.Skipped > 0 {
 				b, _ := json.Marshal(obj{"text": "有 " + strconv.Itoa(tp.Skipped) + " 条动态未能同步，请打开任务查看"})
-				if sent, cerr = n.reply(ctx, tp, "text", b, retry); sent {
+				if sent, cerr = m.reply(ctx, tp, "text", b, retry); sent {
 					tp.Skipped = 0
 				}
 			}
 			if sent && cerr == nil && len(c.Files) > 0 && fileNames == nil {
-				if fileNames, err = n.fileNames(ctx, tp.TaskID); err != nil {
+				if fileNames, err = m.fileNames(ctx, tp.TaskID); err != nil {
 					return tp, err
 				}
 			}
@@ -73,15 +92,15 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskvie
 				for _, id := range c.Files {
 					files = append(files, cmp.Or(fileNames[id], id))
 				}
-				msgType, content := replyText(c, n.name(c.Author), link, files)
-				sent, cerr = n.reply(ctx, tp, msgType, content, retry)
+				msgType, content := replyText(c, m.name(c.Author), link, files)
+				sent, cerr = m.reply(ctx, tp, msgType, content, retry)
 			}
 			if !sent {
 				tp.Skipped++
 				retry = false
 			}
 			tp.Mirrored = c.Sequence
-			if err = n.d.Store.SaveTaskTopic(context.WithoutCancel(ctx), tp); err != nil {
+			if err = m.save(context.WithoutCancel(ctx), tp); err != nil {
 				return tp, err
 			}
 			if cerr != nil {
@@ -132,8 +151,8 @@ func (n *Notifier) quietOf(ctx context.Context, tp notify.TaskTopic, view taskvi
 
 // fileNames maps the task's file IDs to their names. The empty viewer sees
 // the files some commit references, which are all a commit can list.
-func (n *Notifier) fileNames(ctx context.Context, taskID string) (map[string]string, error) {
-	fs, err := n.d.Files.ListFiles(ctx, n.c.Tenant, taskID, "")
+func (m topicMirror) fileNames(ctx context.Context, taskID string) (map[string]string, error) {
+	fs, err := m.files.ListFiles(ctx, m.tenant, taskID, "")
 	if err != nil {
 		return nil, err
 	}

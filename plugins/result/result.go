@@ -18,6 +18,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
+	reviewrule "github.com/lengzhao/taskloom/domain/acceptance"
 	"github.com/lengzhao/taskloom/domain/attachment"
 	"github.com/lengzhao/taskloom/runtime/taskcmd"
 )
@@ -32,7 +33,7 @@ import (
 type ResultDeps struct {
 	Commands   command.Handler    `json:"commands"`
 	Tasks      task.Reader        `json:"tasks"`
-	Flow       flow.Controller    `json:"flow"`
+	Flow       TaskFlow           `json:"flow"`
 	Executions execution.Pinner   `json:"executions"`
 	Results    delivery.Store     `json:"results"`
 	Commits    commit.Log         `json:"commits"`
@@ -109,14 +110,11 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		if pos.Status != flow.PhaseActive {
-			return flow.Ref{}, fault.Conflict(fault.CodeTaskNotActive)
-		}
-		if pos.Acceptance != flow.AcceptanceManual {
-			return flow.Ref{}, fault.Conflict(fault.CodeStepNotOpen)
-		}
-		if p.Kind != "human" || p.ID != t.Owner {
-			return flow.Ref{}, fault.Coded(az.ErrForbidden, fault.CodeNotReviewer)
+		if code := reviewrule.ReviewerBlock(p, t, pos); code != "" {
+			if code == fault.CodeNotReviewer {
+				return flow.Ref{}, fault.Coded(az.ErrForbidden, code)
+			}
+			return flow.Ref{}, fault.Conflict(code)
 		}
 		if in.Outcome != acceptance.OutcomeApproved && in.Outcome != acceptance.OutcomeRejected {
 			return flow.Ref{}, fault.Input(fault.CodeInvalid, "Outcome")
@@ -139,8 +137,8 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		if result.BasisVersion != t.BasisVersion {
-			return flow.Ref{}, fault.Conflict(fault.CodeBasisChanged)
+		if code := reviewrule.BasisBlock(t, result.BasisVersion); code != "" {
+			return flow.Ref{}, fault.Conflict(code)
 		}
 		// The verdict is stored once, as an immutable commit referring to the result.
 		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: acceptance.Kind(in.Outcome), Body: in.Reason, RefID: v.CommitID, Author: p.ID, BasisVersion: t.BasisVersion}
@@ -156,4 +154,11 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 		}
 		return taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
 	})
+}
+
+// TaskFlow limits flow access to the operations used here.
+type TaskFlow interface {
+	flow.Reader
+	flow.Completion
+	flow.SubmitChecker
 }

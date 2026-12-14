@@ -140,15 +140,12 @@ task-query:
   use: query/task
   deps:
     participants: sql
-    questions: sql
     commits: sql
     plan: sql
     transactions: sql
     tasks: sql
     flow: flow
     executions: sql
-    results: sql
-    reviews: sql
     identity: identity
     authorization: access
 execution-commands:

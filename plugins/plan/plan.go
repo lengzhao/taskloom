@@ -33,7 +33,7 @@ type Deps struct {
 	Commands      capcommand.Handler `json:"commands"`
 	Authorization az.Authorizer      `json:"authorization"`
 	Tasks         task.BasisAdvancer `json:"tasks"`
-	Flow          flow.Controller    `json:"flow"`
+	Flow          TaskFlow           `json:"flow"`
 	Plan          capplan.Store      `json:"plan"`
 	Commits       commit.Log         `json:"commits"`
 	Events        record.EventWriter `json:"events"`
@@ -230,4 +230,10 @@ func (m *Module) announce(ctx context.Context, tenant string, ids ...string) err
 		}
 	}
 	return nil
+}
+
+// TaskFlow limits flow access to the operations used here.
+type TaskFlow interface {
+	flow.Reader
+	flow.Refresher
 }

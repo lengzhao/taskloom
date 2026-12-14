@@ -39,7 +39,7 @@ type Deps struct {
 	Commits       commit.Log           `json:"commits"`
 	// Flow re-derives completion: whether a verdict counts depends on who
 	// the owner is, and the parent learns if this task completed.
-	Flow   flow.Controller    `json:"flow"`
+	Flow   TaskFlow           `json:"flow"`
 	Events record.EventWriter `json:"events"`
 }
 type Module struct{ d Deps }
@@ -162,4 +162,10 @@ func id() string {
 		panic("entropy unavailable")
 	}
 	return fmt.Sprintf("%x", b)
+}
+
+// TaskFlow limits flow access to the operations used here.
+type TaskFlow interface {
+	flow.Reader
+	flow.Completion
 }

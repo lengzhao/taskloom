@@ -44,6 +44,18 @@ func TestDatabaseAndPluginImplementationBoundaries(t *testing.T) {
 			if (strings.HasPrefix(imported, "gorm.io/") || imported == "database/sql" || strings.Contains(imported, "go-sql-driver") || strings.Contains(imported, "go-sqlite3") || strings.Contains(imported, "pgx")) && !strings.HasPrefix(relative, "plugins/storage/sql/") {
 				t.Errorf("database implementation leaked: %s -> %s", relative, imported)
 			}
+			// Skill delivery and task business rules share infrastructure only.
+			const rootImport = "github.com/lengzhao/taskloom/"
+			target := strings.TrimPrefix(imported, rootImport)
+			if strings.HasPrefix(relative, "cap/") && (strings.HasPrefix(target, "domain/") || strings.HasPrefix(target, "runtime/")) {
+				t.Errorf("public contract depends on implementation: %s -> %s", relative, imported)
+			}
+			if strings.HasPrefix(relative, "plugins/skills/") || strings.HasPrefix(relative, "cap/skills/") || strings.HasPrefix(relative, "domain/skill") || strings.HasPrefix(relative, "plugins/api/skills/") {
+				switch target {
+				case "cap/task", "cap/taskview", "cap/taskcommand", "cap/flow", "cap/flowfacts", "cap/execution", "cap/delivery", "cap/acceptance", "cap/commit", "cap/plan", "cap/question", "domain/claim", "domain/acceptance", "runtime/taskcmd":
+					t.Errorf("skill code depends on task business rules: %s -> %s", relative, imported)
+				}
+			}
 			// Domain packages hold plain rules: no command lifecycle, wiring or plugins.
 			if strings.HasPrefix(relative, "domain/") && (strings.HasPrefix(imported, "github.com/lengzhao/taskloom/runtime/") || strings.HasPrefix(imported, "github.com/lengzhao/taskloom/plugins/") || strings.HasPrefix(imported, "github.com/lengzhao/pluginkit")) {
 				t.Errorf("domain package depends on runtime or plugins: %s -> %s", relative, imported)

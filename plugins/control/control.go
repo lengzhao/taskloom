@@ -17,7 +17,7 @@ import (
 type ControlDeps struct {
 	Commands   command.Handler    `json:"commands"`
 	Tasks      task.Reader        `json:"tasks"`
-	Flow       flow.Controller    `json:"flow"`
+	Flow       TaskFlow           `json:"flow"`
 	Executions execution.Fencer   `json:"executions"`
 	Events     record.EventWriter `json:"events"`
 }
@@ -66,4 +66,11 @@ func (m *ControlModule) Restart(ctx context.Context, token, key string, in flow.
 		}
 		return taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
 	})
+}
+
+// TaskFlow limits flow access to the operations used here.
+type TaskFlow interface {
+	flow.Reader
+	flow.Completion
+	flow.Lifecycle
 }

@@ -8,8 +8,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/task"
 )
 
-// Ask raises a request for input to the task owner inside the round the
-// caller saw; Answer replies to one open question of the current round.
+// Ask raises a request for input.
 // Addressee is optional: empty asks the task owner; otherwise it must be a
 // current task participant and active member other than the asker.
 //
@@ -18,9 +17,9 @@ import (
 // still answer freely. Recommended, when set, is the one option the asker
 // recommends and must equal one of Options.
 type Ask struct {
-	TaskID, RoundID, Body, Addressee string
-	Options                          []string `json:",omitempty"`
-	Recommended                      string   `json:",omitempty"`
+	TaskID, Body, Addressee string
+	Options                 []string `json:",omitempty"`
+	Recommended             string   `json:",omitempty"`
 }
 
 // Limits on the ready answers of a question.
@@ -60,8 +59,8 @@ const (
 )
 
 // Closer closes, inside the caller's command transaction, every open question
-// of the round addressed to p, each with a closing commit by p carrying the
+// addressed to p, each with a closing commit by p carrying the
 // reason, as Close would. The caller has authorized p and announces the change.
 type Closer interface {
-	CloseAddressedTo(ctx context.Context, p identity.Principal, t task.Task, roundID, reason string) error
+	CloseAddressedTo(ctx context.Context, p identity.Principal, t task.Task, reason string) error
 }

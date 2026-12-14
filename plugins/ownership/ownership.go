@@ -110,7 +110,7 @@ func (m *Module) Handover(ctx context.Context, token, key string, in api.Handove
 		if e != nil {
 			return nil, e
 		}
-		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: id(), Kind: api.KindOwnerChanged, Body: string(body), Author: p.ID, OwnerID: p.OwnerID, BasisVersion: t.BasisVersion}
+		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: id(), Kind: api.KindOwnerChanged, Body: string(body), Author: p.ID, OwnerID: p.OwnerID}
 		if e = m.d.Commits.Append(tx, c); e != nil {
 			return nil, e
 		}
@@ -125,10 +125,7 @@ func (m *Module) Handover(ctx context.Context, token, key string, in api.Handove
 			return nil, e
 		}
 		if after.Status != before.Status {
-			parent, e := m.d.Flow.Parent(tx, t)
-			if e != nil {
-				return nil, e
-			}
+			parent := t.ParentID
 			if parent != "" {
 				if e = m.d.Events.AppendEvent(tx, record.Event{Tenant: t.Tenant, Resource: parent, Kind: record.EventTaskChanged}); e != nil {
 					return nil, e
@@ -167,5 +164,5 @@ func id() string {
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
 	flow.Reader
-	flow.Completion
+	flow.Refresher
 }

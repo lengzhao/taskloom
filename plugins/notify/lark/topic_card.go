@@ -13,8 +13,8 @@ import (
 
 // topicInput is everything a topic's root card shows.
 type topicInput struct {
-	Agents                  []agentOption
-	Basis                   int64
+	Agents []agentOption
+
 	TaskID, Title, Link     string
 	Status                  string // from topicStatus
 	Owner, Assignee, Parent string // display names; Parent "" means no parent
@@ -100,7 +100,7 @@ func renderTopicRoot(in topicInput) []byte {
 	if l := truncate(in.Latest, maxLatestRunes); l != "" {
 		els = append(els, obj{"tag": "div", "text": text("最新：" + l + "　" + in.LatestAt.Format("01-02 15:04"))})
 	}
-	els = append(els, agentControl(in.Agents, cbValue{A: "delegate", T: in.TaskID, B: in.Basis}, "primary")...)
+	els = append(els, agentControl(in.Agents, cbValue{A: "delegate", T: in.TaskID}, "primary")...)
 	els = append(els, linkButton(in.Link))
 	if in.Parent != "" && in.ParentLink != "" {
 		b := linkButton(in.ParentLink)
@@ -161,7 +161,7 @@ var replyLabels = map[string]string{
 
 var systemKinds = map[string]string{
 	"task.created": "创建了任务", "task.project": "归入项目", "task.owner": "更换负责人",
-	"plan.changed": "调整了子任务", "task.basis": "修改了任务要求", "task.renamed": "改了任务名称",
+	"plan.changed": "新增了子任务",
 }
 
 // replyLine is the one-line text of a timeline commit, its body cut to
@@ -173,14 +173,6 @@ func replyLine(c commit.Commit, author string) (line string, truncated bool) {
 			body, truncated = string(r[:maxReplyRunes]), true
 		}
 		return author + "（" + label + "）：" + body, truncated
-	}
-	if c.Kind == "task.renamed" && c.Body != "" {
-		// The body is the new title: show it, as a rename says nothing else.
-		title := c.Body
-		if r := []rune(title); len(r) > maxReplyRunes {
-			title, truncated = string(r[:maxReplyRunes]), true
-		}
-		return author + "：改名为「" + title + "」", truncated
 	}
 	kind := c.Kind
 	if n, ok := systemKinds[kind]; ok {

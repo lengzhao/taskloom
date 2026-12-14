@@ -41,7 +41,7 @@ func TestExecutorProgressIsRecordedWithoutChangingTheFlow(t *testing.T) {
 	}
 
 	time.Sleep(5 * time.Millisecond)
-	if _, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "用哪种格式？"}); e != nil {
+	if _, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, Body: "用哪种格式？"}); e != nil {
 		t.Fatal(e)
 	}
 	asked := at()

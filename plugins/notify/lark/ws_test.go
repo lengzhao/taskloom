@@ -207,17 +207,17 @@ func TestRunRestartsWSFailure(t *testing.T) {
 func TestAgentOptionFromBothTransports(t *testing.T) {
 	ev := sdkEvent()
 	ev.Event.Action.Option = "agent:four"
-	ev.Event.Action.Value = map[string]any{"a": "delegate_pick", "t": "t1", "b": 2}
+	ev.Event.Action.Value = map[string]any{"a": "delegate_pick", "t": "t1"}
 	a, err := actionFromSDK(ev, "user_id")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var cb callback
-	if err = json.Unmarshal([]byte(`{"event":{"action":{"option":"agent:four","value":{"a":"delegate_pick","t":"t1","b":2}}}}`), &cb); err != nil {
+	if err = json.Unmarshal([]byte(`{"event":{"action":{"option":"agent:four","value":{"a":"delegate_pick","t":"t1"}}}}`), &cb); err != nil {
 		t.Fatal(err)
 	}
 	b := cb.action("user_id")
-	if a.Option != "agent:four" || b.Option != a.Option || a.Value.B != 2 || a.Value != b.Value {
+	if a.Option != "agent:four" || b.Option != a.Option || a.Value != b.Value {
 		t.Fatal(a, b)
 	}
 }

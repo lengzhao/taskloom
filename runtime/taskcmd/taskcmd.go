@@ -56,17 +56,13 @@ func Load(ctx context.Context, tasks task.Reader, fl flow.Reader, p identity.Pri
 
 // Finish lets the flow derive completion from the facts just written and
 // announces the change, also to the direct parent whose view of its subtasks
-// may change with it; the Ref carries the round the task is now in.
-func Finish(ctx context.Context, fl flow.Completion, events record.EventWriter, t task.Task) (flow.Ref, error) {
-	pos, e := fl.Refresh(ctx, t)
+// may change with it; the Ref carries the task ID.
+func Finish(ctx context.Context, fl flow.Refresher, events record.EventWriter, t task.Task) (flow.Ref, error) {
+	_, e := fl.Refresh(ctx, t)
 	if e != nil {
 		return flow.Ref{}, e
 	}
-	parent, e := fl.Parent(ctx, t)
-	if e != nil {
-		return flow.Ref{}, e
-	}
-	for _, id := range []string{t.ID, parent} {
+	for _, id := range []string{t.ID, t.ParentID} {
 		if id == "" {
 			continue
 		}
@@ -74,5 +70,5 @@ func Finish(ctx context.Context, fl flow.Completion, events record.EventWriter, 
 			return flow.Ref{}, e
 		}
 	}
-	return flow.Ref{TaskID: t.ID, RoundID: pos.RoundID}, nil
+	return flow.Ref{TaskID: t.ID}, nil
 }

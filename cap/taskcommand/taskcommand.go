@@ -1,5 +1,5 @@
 // Package taskcommand holds the named commands on a task's own facts:
-// creating it, editing its basis, commenting, its participants, project,
+// creating it, commenting, its participants, project,
 // tags, and handing it over to another owner.
 package taskcommand
 
@@ -12,8 +12,7 @@ import (
 
 // Create may place the new task under ParentID in the same transaction; the
 // creator then needs planning rights on the parent, or, for an Agent, the
-// parent's current execution. Required says whether the parent's delivery
-// waits for it. Owner, only for a subtask, names any active human member;
+// parent's current execution. Owner names any active human member;
 // empty means the creator, or the parent's owner when an Agent creates it.
 // Acceptance fixes the task's acceptance mode; empty is the deployment
 // default for a person and none for an Agent's subtask. Assignee assigns the
@@ -22,10 +21,10 @@ import (
 // deployment's agent assignment policy.
 type Create struct {
 	Title, Goal, Criteria, ProjectID, ParentID string
-	Owner                                      string          `json:",omitempty"`
-	Required                                   bool            `json:",omitempty"`
-	Acceptance                                 flow.Acceptance `json:",omitempty"`
-	Assignee                                   string          `json:",omitempty"`
+	Owner                                      string `json:",omitempty"`
+
+	Acceptance flow.Acceptance `json:",omitempty"`
+	Assignee   string          `json:",omitempty"`
 	// Tags are active tag IDs from the tenant's vocabulary, at most
 	// catalog.MaxTaskTags; any creator, person or Agent, may choose them.
 	Tags []string `json:",omitempty"`
@@ -57,18 +56,6 @@ type Ownership interface {
 	Handover(ctx context.Context, credential, idempotencyKey string, value Handover) (Ref, error)
 }
 
-// Edit changes the basis and pins the basis version the editor saw.
-type Edit struct {
-	TaskID, Goal, Criteria string
-	BasisVersion           int64
-}
-
-// Rename changes only the title, which is outside the basis; SeenTitle is the
-// title the caller saw, so a concurrent rename is refused, not overwritten.
-type Rename struct {
-	TaskID, Title, SeenTitle string
-}
-
 // Comment may carry files of the same task and links; Body may then be empty.
 type Comment struct {
 	TaskID, Body, RefID string
@@ -90,9 +77,7 @@ type Participation struct {
 type Commands interface {
 	SetParticipant(ctx context.Context, credential, idempotencyKey string, value Participation) error
 	Create(ctx context.Context, credential, idempotencyKey string, value Create) (Ref, error)
-	Edit(ctx context.Context, credential, idempotencyKey string, value Edit) (Ref, error)
-	// Rename needs the same rights as Edit and leaves the basis version alone.
-	Rename(ctx context.Context, credential, idempotencyKey string, value Rename) (Ref, error)
+
 	Comment(ctx context.Context, credential, idempotencyKey string, value Comment) (Ref, error)
 	// SetTags is for the task's owner or an administrator.
 	SetTags(ctx context.Context, credential, idempotencyKey string, value TagChange) error

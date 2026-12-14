@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"reflect"
 	"testing"
 	"time"
+
+	capsecurity "github.com/lengzhao/taskloom/cap/security"
 
 	"github.com/lengzhao/pluginkit/build"
 	"github.com/lengzhao/taskloom/cap/acceptance"
@@ -56,7 +57,7 @@ func TestHumanProcessesAndSubmitsWithoutRuntimeProof(t *testing.T) {
 	if !s.Execution.Writable || s.Execution.CredentialID != "" || s.Execution.Subject != "worker" {
 		t.Fatal("human requires no runtime", s.Execution)
 	}
-	if _, e = f.ex.Open(f.ctx, worker, "duplicate-start", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = f.ex.Open(f.ctx, worker, "duplicate-start", execution.Open{TaskID: d.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("duplicate human execution", e)
 	}
 	v := *s.Execution
@@ -114,7 +115,7 @@ func TestHumanCanDelegateButOldWorkCannotSubmit(t *testing.T) {
 	if _, e = f.results.Submit(f.ctx, worker, "stale-human-result-2", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "still too late"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("reassignment revived old execution", e)
 	}
-	s, e = f.ex.Open(f.ctx, f.agent, "agent-start", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion})
+	s, e = f.ex.Open(f.ctx, f.agent, "agent-start", execution.Open{TaskID: d.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -168,7 +169,7 @@ func TestOverviewAndOwnerSelfAssignment(t *testing.T) {
 	f := setup(t, nil)
 	outsider := f.human(t, "outsider")
 	parent := f.create(t)
-	child, e := f.tasks.Create(f.ctx, f.owner, "child", taskcommand.Create{Title: "child", Goal: "g", Criteria: "c", ParentID: parent.Task.ID, Required: true})
+	child, e := f.tasks.Create(f.ctx, f.owner, "child", taskcommand.Create{Title: "child", Goal: "g", Criteria: "c", ParentID: parent.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -278,7 +279,7 @@ func TestHandlerDelegatesToOwnAgentForAnotherOwner(t *testing.T) {
 	if _, err = f.ex.Assign(f.ctx, worker, "delegate-again", execution.Assignment{TaskID: id, Subject: agent}); err != nil {
 		t.Fatal(err)
 	}
-	run, err := f.ex.Open(f.ctx, issued.Secret, "claim", execution.Open{TaskID: id, BasisVersion: d.Task.BasisVersion})
+	run, err := f.ex.Open(f.ctx, issued.Secret, "claim", execution.Open{TaskID: id})
 	if err != nil {
 		t.Fatal(err)
 	}

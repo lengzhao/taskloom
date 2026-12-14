@@ -105,8 +105,8 @@ func TestTaskTags(t *testing.T) {
 		t.Fatal("add/remove", got)
 	}
 	s := f.read(t, d.Task.ID)
-	if f.basis(t, d.Task.ID) != 1 || s.Execution == nil || !s.Execution.Writable {
-		t.Fatal("tags changed the basis or fenced the execution", f.basis(t, d.Task.ID), s.Execution)
+	if s.Execution == nil || !s.Execution.Writable {
+		t.Fatal("tags changed the basis or fenced the execution", s.Execution)
 	}
 	if _, e = f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: d.Task.ID, ExecutionID: s.Execution.ID, Body: "done"}); e != nil {
 		t.Fatal("execution lost after a tag change", e)

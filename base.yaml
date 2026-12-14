@@ -109,7 +109,6 @@ task-commands:
     commands: command-runtime
     events: sql
     executor: execution-commands
-    placer: plan-commands
     assigner: execution-commands
 # Who the caller is and who else is in the tenant; read-only.
 directory:
@@ -190,18 +189,6 @@ flow-commands:
     flow: flow
     executions: execution-commands
     events: sql
-plan-commands:
-  use: commands/plan
-  deps:
-    commands: command-runtime
-    authorization: access
-    tasks: sql
-    flow: flow
-    plan: sql
-    commits: sql
-    events: sql
-    assigner: execution-commands
-
 work-api:
   use: api/work
   deps:
@@ -210,14 +197,13 @@ work-api:
     controls: flow-commands
     views: task-query
     questions: question-commands
-# The task's own routes: list, read, create, edit, timeline, participants,
+# The task's own routes: list, read, create, timeline, participants,
 # project, owner and place in the breakdown; every write answers with the view.
 task-api:
   use: api/task
   deps:
     tasks: task-commands
     ownership: ownership-commands
-    plan: plan-commands
     views: task-query
 # Task handover: the owner or an administrator names another responsible person.
 ownership-commands:

@@ -85,9 +85,6 @@ function makeContext(d, onDone) {
     files: files ? new Map(files.map(f => [f.ID, f])) : null,
     // Selectors for assignee, participant and addressee; any active task may ask any member.
     candidates: people || [],
-    // Each command pins only what it needs: the basis to claim, the round to reopen.
-    claim: { BasisVersion: d.Task.BasisVersion },
-    round: { RoundID: w.Position.RoundID },
     ref: ex ? { ExecutionID: ex.ID } : {},
     async send(route, input) { await done(await api(path + route, 'POST', input)) },
   };
@@ -137,7 +134,7 @@ function paintDetail(d) {
   const main = h('div', 'dt-main', renderCrumb(ctx), renderTitle(ctx));
   renderNextBar(main, d, { onDone: view => afterWrite(view, id) });
   main.append(sec('任务要求'));
-  renderBasisView(main, d, { editable: true, onDone: view => afterWrite(view, id) });
+  renderBasisView(main,d);
   main.append(sec('当前结果'));
   renderResultCard(main, d);
   main.append(...[renderPlan(ctx), renderQuestions(ctx), renderTimeline(ctx, commits), composer?.node].filter(Boolean));
@@ -171,22 +168,22 @@ function renderTitle({ d, w }) {
 // ---------- Next step ----------
 // renderNextBar draws the next step and what the viewer can do about it. In
 // compact form (the inbox preview) the submit and assign forms fold into
-// details, and the open questions and the reopen control, which the task
+// details, and the open questions, which the task
 // page shows in their own places, are drawn in the bar.
 function renderNextBar(container, view, { compact = false, onDone } = {}) {
   const ctx = makeContext(view, onDone);
-  const { d, w, active, claim, round } = ctx;
+  const { d, w, active } = ctx;
   // The view itself says whether the next step is the viewer's, judged as for a list row.
   const mine = w.ForMe ? w.NextActor : '';
   const panel = h('div', 'next' + (mine ? ' mine' : ''));
   let title;
   if (w.Position.Status === 'completed') title = w.Position.Acceptance === 'none' ? '已完成：结果已提交（免验收），需要返工请新建任务' : '已完成：结果与验收已满足，需要返工请新建任务';
-  else if (w.Position.WaitingOnSubtasks && mine === 'owner') title = '必需子任务已取消，请检查是否需要重开或改为非必需';
+  else if (w.Position.Status === 'cancelled') title = '已取消，需要继续时请新建任务';
   else if (w.Position.WaitingOnSubtasks && !w.NextActor) {
     // Blocked is a wait cause, not a step: the work is still this task's, only delivery waits.
-    const kids = (w.Children || []).filter(c => c.Required);
+    const kids = (w.Children || []).filter(c => c.Status !== 'cancelled');
     const done = kids.filter(c => c.Status === 'completed').length;
-    title = '阻塞：等待必需子任务完成' + (kids.length ? `（可见 ${done}/${kids.length}）` : '');
+    title = '阻塞：等待子任务结束' + (kids.length ? `（可见 ${done}/${kids.length}）` : '');
   }
   else if (w.NextActor) title = mine ? '下一步：' + MINE_LABEL[mine] : '下一步等待：' + ACTOR_LABEL[w.NextActor];
   else title = '暂无需要处理的事项';
@@ -202,7 +199,7 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
 
   if (compact && questionBoxes(ctx, panel)) panel.classList.add('mine');
   // Only people sign in here; Agents work through the API.
-  if (w.CanOpen) actions.append(button('开始处理', () => ctx.send('/start', claim), 'primary'));
+  if (w.CanOpen) actions.append(button('开始处理', () => ctx.send('/start', {}), 'primary'));
   if (canHandover(ctx) && w.Assignee === w.Viewer) {
     actions.append(button('交给 Agent', () => delegateToAgent(ctx), compact ? 'primary' : ''));
   }
@@ -239,22 +236,13 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     const form = assignForm(ctx, '选择处理人');
     panel.append(compact && form.tagName === 'FORM' ? h('details', null, el('summary', '分配处理人'), form) : form);
   }
-  // Only a cancelled task can be reopened; completed is final and rework is a new task.
-  // On the task page this control sits under 任务控制.
-  if (compact) { const r = restartButton(ctx); if (r) actions.append(r) }
-  // On the task page the answer box and the reopen control live further down; point at them.
   if (!compact) {
     const jump = (text, sel) => { const l = el('button', text, 'link'); l.type = 'button'; l.onclick = () => document.querySelector(sel)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); panel.append(h('p', 'small', l)) };
     if (mine === 'addressee' && w.Questions?.length) jump('↓ 到下方回答问题', '.dt-questions');
-    else if (restartButton(ctx)) jump('→ 重开任务在「任务控制」中', '.dt-control');
   }
   if (actions.children.length) head.append(actions);
   container.append(panel);
   return panel;
-}
-function restartButton(ctx) {
-  if (ctx.w.Position.Status !== 'cancelled' || !ctx.w.CanManage) return null;
-  return button('重开任务', () => confirmThen('重开后任务重新开始，旧结果保留在历史中。继续？', () => ctx.send('/restart', ctx.round)));
 }
 
 // ---------- Questions ----------
@@ -323,8 +311,7 @@ function memberSelect(members, placeholder) {
 }
 
 function canHandover({ active, w }) {
-  return active && w.CanAssign && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected' ||
-    w.ResultCommit?.BasisVersion < w.Task.BasisVersion);
+  return active && w.CanAssign && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected');
 }
 
 async function delegateToAgent(ctx) {
@@ -504,29 +491,9 @@ function resultLink(taskID, rid) {
   return a;
 }
 
-// basisText shows a task.basis body (the saved Edit) as the agreement it set.
-function basisText(c) {
-  let v;
-  try { v = JSON.parse(c.Body) } catch { return c.Body }
-  return ['期望结果：' + (v.Goal || '（空）'), '验收标准：' + (v.Criteria || '（空）')].join('\n');
-}
-
 // ownerText turns a task.owner body into words.
 function ownerText(c) {
   try { const v = JSON.parse(c.Body); return v.From + ' → ' + v.To + (v.Reason ? '：' + v.Reason : '') } catch { return c.Body }
-}
-// planText turns a plan.changed body into words; titles come only from subtasks this viewer can read.
-function planText(c, d, w) {
-  let v;
-  try { v = JSON.parse(c.Body) } catch { return c.Body }
-  const child = (w.Children || []).find(x => x.TaskID === v.child);
-  const name = '子任务「' + (child ? child.Title : v.child.slice(0, 8)) + '」';
-  const kind = r => r ? '必需' : '非必需';
-  let text;
-  if (v.to.parent !== d.Task.ID) text = '移出' + kind(v.from.required) + name;
-  else if (v.from.parent === d.Task.ID) text = name + '改为' + kind(v.to.required);
-  else text = '加入' + kind(v.to.required) + name;
-  return text;
 }
 
 
@@ -541,7 +508,7 @@ function renderTimeline({ d, w, path, files, more, correct }, commits) {
     const li = h('li', c.Kind === 'result' ? 'result' : '',
       h('div', 'who', (KIND_LABEL[c.Kind] || c.Kind) + ' · ' + who(c.Author) + ' · ' + time(c.CreatedAt), c.Kind === 'result' ? ' · ' : null, c.Kind === 'result' ? resultLink(d.Task.ID, c.ID) : null),
       (c.Kind === 'answer' || c.Kind === 'question.closed') && byID.has(c.RefID) ? el('div', (c.Kind === 'answer' ? '回答：' : '关闭的问题：') + byID.get(c.RefID).Body, 'muted small') : null,
-      c.Kind === 'result' ? (c.Body ? folded(c.Body) : null) : c.Body || c.Kind !== 'comment' ? el('p', c.Kind === 'plan.changed' ? planText(c, d, w) : c.Kind === 'task.basis' ? basisText(c) : c.Kind === 'task.owner' ? ownerText(c) : c.Body) : null,
+      c.Kind === 'result' ? (c.Body ? folded(c.Body) : null) : c.Body || c.Kind !== 'comment' ? el('p', c.Kind === 'task.owner' ? ownerText(c) : c.Body) : null,
       attachmentsView(c, files, path),
       c.RefID && c.Kind === 'comment' ? el('div', '更正：' + (byID.get(c.RefID)?.Body || '').slice(0, 80), 'muted small') : null);
     if (correct && d.CanComment && c.Kind === 'comment' && c.Author === viewer?.Subject) li.append(button('追加更正', () => correct(c), 'link'));
@@ -555,7 +522,7 @@ function renderTimeline({ d, w, path, files, more, correct }, commits) {
 // while nothing it depends on changed, so a refresh never drops a draft.
 function keptComposer(ctx) {
   const { d, w, active, candidates } = ctx;
-  const sig = [d.Task.ID, d.CanComment, active, w.Position.RoundID, d.Task.Owner, (w.Participants || []).join(), candidates.map(m => m.Subject).join()].join('|');
+  const sig = [d.Task.ID, d.CanComment, active, d.Task.Owner, (w.Participants || []).join(), candidates.map(m => m.Subject).join()].join('|');
   if (detailKeep?.sig !== sig) detailKeep = { sig, ...(renderComposer(ctx) || {}) };
   return detailKeep.node ? detailKeep : null;
 }
@@ -597,7 +564,7 @@ function renderComposer(ctx) {
       ask = h('form', null, field('问谁', searchable(to)), field('问题', body),
         el('p', '可问任一成员；对方不在任务中时会自动加为参与者。未回答前任务不能完成。', 'muted small'),
         h('div', 'actions', el('button', '提问', 'primary')));
-      ask.onsubmit = handle(async () => { await settle(await api(path + '/questions', 'POST', { RoundID: w.Position.RoundID, Body: body.value, Addressee: to.value }), d.Task.ID) });
+      ask.onsubmit = handle(async () => { await settle(await api(path + '/questions', 'POST', { Body: body.value, Addressee: to.value }), d.Task.ID) });
     }
   }
   if (!comment && !ask) return null;
@@ -614,71 +581,36 @@ function renderComposer(ctx) {
 }
 
 // ---------- Requirements ----------
-// renderBasisView shows the goal and acceptance criteria; with editable, the
-// owner or an administrator may change them while the task is active.
-function renderBasisView(container, view, { editable = false, onDone } = {}) {
-  const { d, w, ex, active, path, done } = makeContext(view, onDone);
+function renderBasisView(container, d) {
   const box = h('div', 'dt-basis',
     el('p', d.Task.Goal || '未填写', d.Task.Goal ? '' : 'muted'),
     el('p', '验收标准：' + (d.Task.Criteria || '未填写：由负责人验收时判断'), 'muted small'));
-  // The basis can change while work runs: a claim or result on the old basis
-  // must be redone. The title is outside the basis: renaming is its own
-  // command, pinned to the title seen, and keeps work and results.
-  if (editable && d.CanEdit && active) {
-    const rename = el('form');
-    const title = el('input'); title.name = 'Title'; title.required = true; title.maxLength = 200; title.value = d.Task.Title;
-    rename.append(field('标题', title), h('div', 'actions', el('button', '改名', 'primary')));
-    rename.onsubmit = handle(async () => { await done(await api(path + '/rename', 'POST', { Title: title.value, SeenTitle: d.Task.Title })) });
-    box.append(h('details', null, el('summary', '改名'), rename));
-    const f = el('form');
-    for (const [name, text] of [['Goal', '期望结果'], ['Criteria', '验收标准']]) {
-      const input = el('textarea');
-      input.name = name;
-      input.required = name === 'Goal';
-      input.value = d.Task[name];
-      f.append(field(text, input));
-    }
-    // A person carries on under the new requirements at once; an Agent claims again.
-    if (ex && ex.Writable && ex.RoundID === w.Position.RoundID) f.append(el('p', ex.CredentialID ? '处理已开始：保存后 Agent 需要按新要求重新开始，已提交的结果不再算数。' : '处理已开始：保存后处理人直接按新要求继续，已提交的结果不再算数。', 'muted small'));
-    f.append(h('div', 'actions', el('button', '保存要求', 'primary')));
-    f.onsubmit = handle(async () => { await done(await api(path, 'PATCH', { ...formdata(f), BasisVersion: d.Task.BasisVersion })) });
-    box.append(h('details', null, el('summary', '修改要求'), f));
-  }
   container.append(box);
   return box;
 }
 
 // ---------- Subtasks ----------
-// Work breakdown. Required subtasks must be completed before this task can
-// deliver; the server lists only related tasks this viewer may read.
 function renderPlan(ctx) {
-  const { d, w, active } = ctx;
-  const manage = d.CanEdit && active;
-  if (!w.Parent && !w.Children?.length && !w.HiddenRequired && !manage) return null;
+  const { d, w } = ctx;
+  const manage = w.CanSplit;
+  if (!w.Parent && !w.Children?.length && !w.HiddenChildren && !manage) return null;
   const kids = w.Children || [];
-  const req = kids.filter(c => c.Required);
-  const box = h('section', 'dt-plan', sec('子任务', req.length ? `必需 ${req.filter(c => c.Status === 'completed').length}/${req.length}` : ''));
+  const req = kids.filter(c => c.Status !== 'cancelled');
+  const box = h('section', 'dt-plan', sec('子任务', req.length ? `完成 ${req.filter(c => c.Status === 'completed').length}/${req.length}` : ''));
   const open = id => () => openTask(id);
-  // Placing changes both tasks; this page shows the parent.
-  const place = (child, input) => async () => { await api('/tasks/' + encodeURIComponent(child) + '/parent', 'POST', input); await refresh([child, d.Task.ID]); detailKeep = null; await show() };
   const status = t => pill(stateOf({ Status: t.Status, State: t.State }, overview.get(t.TaskID)?.Assignee));
-  if (w.Parent) box.append(h('p', null, el('span', w.Parent.Required ? '必需子任务，属于 ' : '子任务，属于 ', 'muted'), button(w.Parent.Title, open(w.Parent.TaskID), 'link'), ' ', status(w.Parent)));
+  if (w.Parent) box.append(h('p', null, el('span', '子任务，属于 ', 'muted'), button(w.Parent.Title, open(w.Parent.TaskID), 'link'), ' ', status(w.Parent)));
   const ul = el('ul', undefined, 'dt-kids');
   for (const c of kids) {
     const mode = ACCEPTANCE_LABEL[overview.get(c.TaskID)?.Position.Acceptance];
-    const li = h('li', null, button(c.Title, open(c.TaskID), 'link'), status(c), el('span', (c.Required ? '必需' : '非必需') + (mode ? ' · ' + mode : ''), 'muted small'));
-    if (manage) {
-      const seen = { SeenParentID: d.Task.ID, SeenRequired: c.Required };
-      li.append(button(c.Required ? '改为非必需' : '改为必需', () => confirmThen('调整必需子任务会改变本任务的要求，已提交的结果不再算数；人工处理人直接按新要求继续，Agent 需要重新开始。继续？', place(c.TaskID, { ...seen, ParentID: d.Task.ID, Required: !c.Required })), 'link dt-kid-action'));
-    }
-    ul.append(li);
+    ul.append(h('li', null, button(c.Title, open(c.TaskID), 'link'), status(c), el('span', mode || '', 'muted small')));
   }
   if (ul.children.length) box.append(ul);
-  if (w.HiddenRequired) box.append(el('p', '另有你无权查看的必需子任务。', 'muted small'));
+  if (w.HiddenChildren) box.append(el('p', '另有你无权查看的子任务。', 'muted small'));
   // One command creates the subtask, places it under this task and, when
   // chosen, assigns it, atomically; the new-task dialog carries the subtask fields.
   if (manage) box.append(h('div', 'actions', button('+ 新建子任务', () => openCreateTask({ parentID: d.Task.ID, projectID: d.Task.ProjectID || '' })),
-    el('span', '已完成的任务不能重开；需要返工时在这里新建子任务。', 'muted small')));
+    el('span', '子任务完成或取消后才能提交父任务结果。', 'muted small')));
   return box;
 }
 
@@ -724,16 +656,16 @@ function renderProps(ctx) {
   // Participants may be asked questions besides the owner; the snapshot lists them.
   // The owner holds every right on the task, so it is never listed or offered as a participant.
   const joined = (w.Participants || []).filter(s => s !== d.Task.Owner);
-  if (d.CanEdit || joined.length) {
+  if (w.CanManage || joined.length) {
     const set = (subject, present) => async () => { await settle(await api(path + '/participants', 'POST', { Subject: subject, Present: present }), d.Task.ID) };
     const ul = el('ul', undefined, 'dt-people');
     for (const s of joined) {
       const span = el('span', personText(s)); span.title = s; const li = h('li', null, span);
-      if (d.CanEdit) li.append(' ', button('移出', () => confirmThen('移出后不能再向对方提问。继续？', set(s, false)), 'link'));
+      if (w.CanManage) li.append(' ', button('移出', () => confirmThen('移出后不能再向对方提问。继续？', set(s, false)), 'link'));
       ul.append(li);
     }
     const box = prop('参与者', joined.length ? ul : el('p', '暂无参与者；被提问或被分配的人会自动加入。', 'muted small'));
-    if (d.CanEdit) {
+    if (w.CanManage) {
       const input = memberSelect(candidates.filter(m => !joined.includes(m.Subject) && m.Subject !== d.Task.Owner), '请选择用户或 Agent');
       const f = h('form', null, field('加入参与者', searchable(input)), h('div', 'actions', el('button', '加入任务')));
       f.onsubmit = handle(() => set(input.value, true)());
@@ -749,16 +681,16 @@ function renderProps(ctx) {
   // Tags only classify; the owner or an administrator (who may edit) changes them.
   // A goal is the owner's statement, kept as the built-in tag: shown and
   // changed here, apart from the tags that classify.
-  if (isGoal(d) || d.CanEdit) {
+  if (isGoal(d) || w.CanManage) {
     const goalBox = prop('目标', isGoal(d) ? el('span', '目标', 'pill goal') : el('div', '不是目标', 'muted'));
-    if (d.CanEdit) goalBox.append(h('div', 'actions', button(isGoal(d) ? '取消目标' : '设为目标', async () => {
+    if (w.CanManage) goalBox.append(h('div', 'actions', button(isGoal(d) ? '取消目标' : '设为目标', async () => {
       await settle(await api(path + '/tags', 'POST', isGoal(d) ? { Remove: [GOAL_TAG] } : { Add: [GOAL_TAG] }), d.Task.ID);
     }, 'link')));
     side.append(goalBox);
   }
   const plain = (d.Task.Tags || []).filter(id => id !== GOAL_TAG);
   const tagBox = prop('标签', plain.length ? h('div', 'meta', ...tagPills(plain)) : el('div', '无', 'muted'));
-  if (d.CanEdit && plainTags().length) {
+  if (w.CanManage && plainTags().length) {
     const picker = tagPicker(plain);
     tagBox.append(h('details', null, el('summary', '编辑标签'), picker.node, h('div', 'actions', button('保存标签', async () => {
       const now = new Set(picker.value()), was = new Set(plain);
@@ -769,13 +701,9 @@ function renderProps(ctx) {
 
   side.append(prop('验收方式', el('div', ACCEPTANCE_LABEL[w.Position.Acceptance] || '—', 'dt-prop-value')));
 
-  // Cancelling is the only control on active work: results go back by review,
-  // people change by reassigning, requirements by editing the basis.
   if (w.CanManage) {
     const controls = h('div', 'actions');
-    if (active) controls.append(button('取消任务', () => confirmThen('取消后处理人不能再提交结果；之后可以重开任务。继续？', () => ctx.send('/cancel', {})), 'danger'));
-    const restart = restartButton(ctx);
-    if (restart) controls.append(restart);
+    if (active) controls.append(button('取消任务', () => confirmThen('取消后处理人不能再提交结果；取消后不能重开。继续？', () => ctx.send('/cancel', {})), 'danger'));
     if (controls.children.length) side.append(h('div', 'dt-prop dt-control', el('div', '任务控制', 'dt-prop-label'), controls));
   }
   return side;

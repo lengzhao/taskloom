@@ -3,8 +3,6 @@ package task_test
 import (
 	"encoding/json"
 
-	"github.com/lengzhao/taskloom/cap/plan"
-
 	"context"
 	"errors"
 	"fmt"
@@ -38,20 +36,11 @@ func (noExecutor) RecordProgress(context.Context, identity.Principal, string, st
 func (noExecutor) Hold(context.Context, identity.Principal, string, string) (execution.Execution, error) {
 	return execution.Execution{}, fault.ErrConflict
 }
-func (noExecutor) Follow(context.Context, execution.Execution) error { return fault.ErrConflict }
 
 // noAssigner stands in for the execution module; these tests assign nothing.
 type noAssigner struct{}
 
 func (noAssigner) AssignCreated(context.Context, string, string, string, string) error {
-	return fault.ErrInput
-}
-func (noAssigner) FollowBasis(context.Context, string, string) error { return nil }
-
-// noPlacer stands in for the plan module; these tests create no subtasks.
-type noPlacer struct{}
-
-func (noPlacer) Apply(context.Context, identity.Principal, plan.Placement) error {
 	return fault.ErrInput
 }
 
@@ -78,10 +67,6 @@ func (r readBack) Create(ctx context.Context, token, key string, in api.Create) 
 	ref, e := r.Service.Create(ctx, token, key, in)
 	return r.read(ctx, token, ref, e)
 }
-func (r readBack) Edit(ctx context.Context, token, key string, in api.Edit) (taskview.View, error) {
-	ref, e := r.Service.Edit(ctx, token, key, in)
-	return r.read(ctx, token, ref, e)
-}
 func (r readBack) read(ctx context.Context, token string, ref api.Ref, e error) (taskview.View, error) {
 	if e != nil {
 		return taskview.View{}, e
@@ -101,7 +86,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	inner, e := tasks.New(tasks.Deps{Catalog: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: env.Commands, Events: s, Members: s, Participants: s, Executor: noExecutor{}, Placer: noPlacer{}, Assigner: noAssigner{}})
+	inner, e := tasks.New(tasks.Deps{Catalog: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: env.Commands, Events: s, Members: s, Participants: s, Executor: noExecutor{}, Assigner: noAssigner{}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -116,7 +101,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	return readBack{inner, feed, q}, env.Security, env.Admin, s
 }
 
-func TestCreateReadCommitEditAndRevoke(t *testing.T) {
+func TestCreateReadCommitAndRevoke(t *testing.T) {
 	s, sec, token := fixture(t)
 	ctx := context.Background()
 
@@ -128,7 +113,7 @@ func TestCreateReadCommitEditAndRevoke(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if d.Position.RoundID == "" || d.Position.State != "executing" || d.Position.Waiting != "等待负责人分配处理人" {
+	if d.Position.State != "executing" || d.Position.Waiting != "等待负责人分配处理人" {
 		t.Fatalf("position %+v", d.Position)
 	}
 	again, e := s.Create(ctx, token, "create", api.Create{Title: "目标", Goal: "初稿"})
@@ -144,23 +129,11 @@ func TestCreateReadCommitEditAndRevoke(t *testing.T) {
 		t.Fatal(e)
 	}
 	got, e := s.Get(ctx, token, d.Task.ID, 0)
-	if e != nil || len(got.Commits) != 3 || got.Task.BasisVersion != 1 {
+	if e != nil || len(got.Commits) != 3 {
 		t.Fatalf("get %+v %v", got, e)
 	}
-	edited, e := s.Edit(ctx, token, "edit", api.Edit{TaskID: d.Task.ID, Goal: "交付", Criteria: "通过", BasisVersion: 1})
-	if e != nil || edited.Task.BasisVersion != 2 || edited.Position.RoundID != d.Position.RoundID {
-		t.Fatal("edit", e)
-	}
-	if _, e = s.Edit(ctx, token, "stale", api.Edit{TaskID: d.Task.ID, Goal: "stale", BasisVersion: 1}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("stale", e)
-	}
-	// Saving the same text is a no-op: no new version and no timeline entry.
-	same, e := s.Edit(ctx, token, "same", api.Edit{TaskID: d.Task.ID, Goal: "交付", Criteria: "通过", BasisVersion: 2})
-	if e != nil || same.Task.BasisVersion != 2 || len(same.Commits) != len(edited.Commits) {
-		t.Fatal("unchanged edit advanced the basis", same.Task.BasisVersion, len(same.Commits), len(edited.Commits), e)
-	}
 	page, e := s.Changes(ctx, token, start.Cursor)
-	if e != nil || len(page.Changes) < 4 {
+	if e != nil || len(page.Changes) < 3 {
 		t.Fatalf("changes %+v %v", page, e)
 	}
 	if e = sec.CreateUser(ctx, token, "second-admin", capsecurity.UserInput{Tenant: "t", Username: "admin2", Password: "UserPassword123!"}); e != nil {
@@ -326,12 +299,6 @@ func TestMembershipOwnerParticipantsAndImmediateRemoval(t *testing.T) {
 	if _, e = s.Comment(ctx, participant, "comment", comment); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Edit(ctx, participant, "edit", api.Edit{TaskID: d.Task.ID, Goal: "steal", BasisVersion: 1}); !errors.Is(e, az.ErrForbidden) {
-		t.Fatal("participant edited", e)
-	}
-	if _, e = s.Service.Rename(ctx, participant, "rename", api.Rename{TaskID: d.Task.ID, Title: "steal", SeenTitle: d.Task.Title}); !errors.Is(e, az.ErrForbidden) {
-		t.Fatal("participant renamed", e)
-	}
 	if e = s.SetParticipant(ctx, participant, "self-add", api.Participation{TaskID: d.Task.ID, Subject: "outsider", Present: true}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("participant delegated", e)
 	}
@@ -389,24 +356,18 @@ func TestReplayReturnsSameRefAndReceiptStoresNoFacts(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Service.Edit(ctx, token, "edit", api.Edit{TaskID: first.TaskID, Goal: "goal2", Criteria: "criteria", BasisVersion: 1}); e != nil {
-		t.Fatal(e)
-	}
-	if _, e = s.Service.Rename(ctx, token, "rename", api.Rename{TaskID: first.TaskID, Title: "新标题", SeenTitle: "旧标题"}); e != nil {
-		t.Fatal(e)
-	}
 	replayed, e := s.Service.Create(ctx, token, "create", in)
 	if e != nil || replayed != first {
 		t.Fatal("replay changed the ref", replayed, first, e)
 	}
-	if d, e := s.Get(ctx, token, replayed.TaskID, 0); e != nil || d.Task.Title != "新标题" {
+	if d, e := s.Get(ctx, token, replayed.TaskID, 0); e != nil || d.Task.Title != "旧标题" {
 		t.Fatal("current facts not visible after replay", d.Task.Title, e)
 	}
 	comment, e := s.Service.Comment(ctx, token, "comment", api.Comment{TaskID: first.TaskID, Body: "留言"})
 	if e != nil || comment.CommitID == "" || comment.TaskID != first.TaskID {
 		t.Fatal("comment ref", comment, e)
 	}
-	for op, key := range map[string]string{"task.create": "create", "task.edit": "edit", "task.rename": "rename", "commit.append": "comment"} {
+	for op, key := range map[string]string{"task.create": "create", "commit.append": "comment"} {
 		stored, e := db.FindReceipt(ctx, record.RequestKey{Tenant: "t", Subject: "u", Operation: op, Key: key})
 		if e != nil {
 			t.Fatal(op, e)

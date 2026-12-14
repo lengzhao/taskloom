@@ -13,70 +13,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
-// A person handling the task keeps working when the requirements change: the
-// same edit starts their execution on the new basis, so they submit at once.
-func TestBasisChangeRestartsHumanExecution(t *testing.T) {
-	f := setup(t, nil)
-	worker := f.human(t, "worker")
-	d := f.create(t)
-	s, e := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: d.Task.ID, Subject: "worker"})
-	if e != nil {
-		t.Fatal(e)
-	}
-	old := *s.Execution
-	first, e := f.results.Submit(f.ctx, worker, "first", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "first"})
-	if e != nil || first.Position.State != "accepting" {
-		t.Fatal("first result", first.Position, e)
-	}
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "regoal", taskcommand.Edit{TaskID: d.Task.ID, Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
-	if e != nil {
-		t.Fatal(e)
-	}
-	v := edited.Execution
-	if v == nil || v.ID == old.ID || !v.Writable || v.Subject != "worker" || v.CredentialID != "" || v.BasisVersion != edited.Task.BasisVersion || v.RoundID != old.RoundID {
-		t.Fatal("no new manual execution on the new basis", v)
-	}
-	if edited.Position.State != "executing" || edited.Result == nil {
-		t.Fatal("old result still counts", edited.Position)
-	}
-	view, e := f.snap(worker, d.Task.ID)
-	if e != nil || view.CanOpen || !view.CanSubmit || view.NextActor != taskview.ActorAssignee {
-		t.Fatalf("worker must submit without starting again %+v %v", view, e)
-	}
-	if _, e = f.results.Submit(f.ctx, worker, "stale", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("old execution submitted", e)
-	}
-	s, e = f.results.Submit(f.ctx, worker, "second", delivery.Submit{TaskID: d.Task.ID, ExecutionID: v.ID, Body: "second"})
-	if e != nil || s.Position.State != "accepting" || s.Position.Waiting != "等待负责人验收" {
-		t.Fatal("new basis submit", s.Position, e)
-	}
-}
-
-// An Agent is bound to the credential that claims: a basis change leaves its
-// old execution unable to submit and starts nothing in its place.
-func TestBasisChangeAgentMustReclaim(t *testing.T) {
-	f := setup(t, nil)
-	d := f.create(t)
-	s := f.open(t, d)
-	old := *s.Execution
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "regoal", taskcommand.Edit{TaskID: d.Task.ID, Goal: "new goal", Criteria: "criteria", BasisVersion: d.Task.BasisVersion})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if edited.Execution == nil || edited.Execution.ID != old.ID || edited.Execution.BasisVersion != d.Task.BasisVersion {
-		t.Fatal("an execution was started for the Agent", edited.Execution)
-	}
-	if _, e = f.results.Submit(f.ctx, f.agent, "stale", delivery.Submit{TaskID: d.Task.ID, ExecutionID: old.ID, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("old basis submitted", e)
-	}
-	view, e := f.snap(f.agent, d.Task.ID)
-	if e != nil || !view.CanOpen || view.CanSubmit {
-		t.Fatalf("agent not told to claim again %+v %v", view, e)
-	}
-}
-
-// The owner handling their own task has nothing to accept from themselves:
-// their submission completes it even though acceptance is manual.
 func TestOwnerHandlerSubmitCompletes(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
@@ -100,7 +36,7 @@ func TestOwnerAcceptClosesOwnQuestions(t *testing.T) {
 	qs := f.questions()
 	d := f.create(t)
 	s := f.open(t, d)
-	s, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "CSV 还是 Excel？"})
+	s, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, Body: "CSV 还是 Excel？"})
 	if e != nil || len(s.Questions) != 1 {
 		t.Fatal(s.Questions, e)
 	}
@@ -136,11 +72,10 @@ func TestAcceptKeepsOthersQuestions(t *testing.T) {
 	expert := f.human(t, "expert")
 	d := f.create(t)
 	s := f.open(t, d)
-	round := s.Position.RoundID
-	if _, e := qs.Ask(f.ctx, f.agent, "ask-owner", question.Ask{TaskID: d.Task.ID, RoundID: round, Body: "给谁？"}); e != nil {
+	if _, e := qs.Ask(f.ctx, f.agent, "ask-owner", question.Ask{TaskID: d.Task.ID, Body: "给谁？"}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := qs.Ask(f.ctx, f.agent, "ask-expert", question.Ask{TaskID: d.Task.ID, RoundID: round, Body: "接口对吗？", Addressee: "expert"})
+	s, e := qs.Ask(f.ctx, f.agent, "ask-expert", question.Ask{TaskID: d.Task.ID, Body: "接口对吗？", Addressee: "expert"})
 	if e != nil || len(s.Questions) != 2 {
 		t.Fatal(s.Questions, e)
 	}
@@ -160,39 +95,6 @@ func TestAcceptKeepsOthersQuestions(t *testing.T) {
 	}
 }
 
-// A change to the required subtasks also changes the basis: a person
-// handling the parent carries on under it without starting again, both when
-// an existing task is made required and when a required subtask is created.
-func TestRequiredSubtaskChangeRestartsHumanExecution(t *testing.T) {
-	f := setup(t, nil)
-	worker := f.human(t, "worker")
-	parent := f.named(t, "parent")
-	child := f.named(t, "child")
-	s, e := f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: parent.Task.ID, Subject: "worker"})
-	if e != nil {
-		t.Fatal(e)
-	}
-	old := *s.Execution
-	f.attach(t, "attach", child.Task.ID, parent.Task.ID, true)
-	view, e := f.snap(worker, parent.Task.ID)
-	if e != nil || view.Execution == nil || view.Execution.ID == old.ID || !view.Execution.Writable || view.Execution.Subject != "worker" || view.Execution.BasisVersion != f.basis(t, parent.Task.ID) || view.CanOpen {
-		t.Fatalf("no new manual execution after the plan change %+v %v", view.Execution, e)
-	}
-	before := view.Execution.ID
-	if _, e = f.tasks.Create(f.ctx, f.owner, "sub", taskcommand.Create{Title: "sub", Goal: "g", ParentID: parent.Task.ID, Required: true}); e != nil {
-		t.Fatal(e)
-	}
-	view, e = f.snap(worker, parent.Task.ID)
-	if e != nil || view.Execution.ID == before || !view.Execution.Writable || view.Execution.BasisVersion != f.basis(t, parent.Task.ID) {
-		t.Fatalf("no new manual execution after creating a required subtask %+v %v", view.Execution, e)
-	}
-	if _, e = f.results.Submit(f.ctx, worker, "stale", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: old.ID, Body: "stale"}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("old execution submitted", e)
-	}
-}
-
-// The owner's own submission is their acceptance: it closes the questions
-// asked of them, as approving would; questions to others still hold it.
 func TestOwnerHandlerSubmitClosesOwnQuestions(t *testing.T) {
 	f := setup(t, nil)
 	qs := f.questions()
@@ -206,12 +108,12 @@ func TestOwnerHandlerSubmitClosesOwnQuestions(t *testing.T) {
 	if e = f.tasks.SetParticipant(f.ctx, f.owner, "add-expert", taskcommand.Participation{TaskID: d.Task.ID, Subject: "expert", Present: true}); e != nil {
 		t.Fatal(e)
 	}
-	s, e = qs.Ask(f.ctx, expert, "ask-owner", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "要不要顺便改文档？"})
+	s, e = qs.Ask(f.ctx, expert, "ask-owner", question.Ask{TaskID: d.Task.ID, Body: "要不要顺便改文档？"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	mine := s.Questions[0]
-	s, e = qs.Ask(f.ctx, f.owner, "ask-expert", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "接口对吗？", Addressee: "expert"})
+	s, e = qs.Ask(f.ctx, f.owner, "ask-expert", question.Ask{TaskID: d.Task.ID, Body: "接口对吗？", Addressee: "expert"})
 	if e != nil || len(s.Questions) != 2 {
 		t.Fatal(s.Questions, e)
 	}
@@ -232,5 +134,56 @@ func TestOwnerHandlerSubmitClosesOwnQuestions(t *testing.T) {
 	}
 	if s, e = qs.Answer(f.ctx, expert, "answer", question.Answer{TaskID: d.Task.ID, QuestionID: s.Questions[0].ID, Body: "对"}); e != nil || s.Position.Status != "completed" {
 		t.Fatal("answer did not complete", s.Position, e)
+	}
+}
+
+// A third party's open question keeps an approved task active. The verdict
+// must still be final for this owner, even if an old tab sends another one.
+func TestApprovalWhileWaitingIsFinalForOwner(t *testing.T) {
+	f := setup(t, nil)
+	expert := f.human(t, "expert")
+	next := f.human(t, "next")
+	d := f.create(t)
+	id := d.Task.ID
+	work := f.open(t, d)
+	q, err := f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: id, Body: "verify", Addressee: "expert"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: id, ExecutionID: work.Execution.ID, Body: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSplit(t, f, f.owner, id, false)
+	decision := acceptance.Decision{TaskID: id, Verdict: acceptance.Verdict{CommitID: r.Result.CommitID, Outcome: acceptance.OutcomeApproved}}
+	for i := 0; i < 2; i++ {
+		a, err := f.results.Review(f.ctx, f.owner, "approve", decision)
+		if err != nil || a.CanReview || a.NextActor != taskview.ActorAddressee || a.Review.Outcome != acceptance.OutcomeApproved {
+			t.Fatalf("approval or replay %d: CanReview=%v next=%v err=%v", i, a.CanReview, a.NextActor, err)
+		}
+	}
+	assertSplit(t, f, f.owner, id, false)
+	for _, outcome := range []string{acceptance.OutcomeApproved, acceptance.OutcomeRejected} {
+		stale := decision
+		stale.Outcome, stale.Reason = outcome, "stale"
+		if _, err = f.results.Review(f.ctx, f.owner, "late-"+outcome, stale); !errors.Is(err, fault.ErrConflict) {
+			t.Fatalf("late %s: %v", outcome, err)
+		}
+	}
+	if _, err = f.tasks.Create(f.ctx, f.owner, "split", taskcommand.Create{ParentID: id, Title: "child", Goal: "g"}); !errors.Is(err, fault.ErrConflict) {
+		t.Fatalf("split: %v", err)
+	}
+	if _, err = f.ownership(t).Handover(f.ctx, f.owner, "handover", taskcommand.Handover{TaskID: id, SeenOwner: "owner", Owner: "next"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.questions().Answer(f.ctx, expert, "answer", question.Answer{TaskID: id, QuestionID: q.Questions[0].ID, Body: "yes"}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.query.Read(f.ctx, next, id, taskview.TimelineFilter{})
+	if err != nil || !view.CanReview || view.NextActor != taskview.ActorReviewer || view.Review.Outcome != acceptance.OutcomePending || view.Review.Reviewer != "next" {
+		t.Fatalf("handover review=%+v next=%v err=%v", view.Review, view.NextActor, err)
+	}
+	if done, err := f.results.Review(f.ctx, next, "new-approval", decision); err != nil || done.Position.Status != "completed" {
+		t.Fatal(done.Position, err)
 	}
 }

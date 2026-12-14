@@ -60,15 +60,11 @@ func (c call) key(parts ...any) string {
 	return hex.EncodeToString(h[:16])
 }
 
-// basis is what a write is pinned to: the round and task basis the model read
-// and its execution. It is handed to the model as an opaque token from
-// read_task and returned unchanged, so a write based on a stale view fails
-// with a conflict instead of silently using the latest state.
+// basis pins the task and, after a claim, its execution.
 type basis struct {
-	TaskID       string `json:"t"`
-	RoundID      string `json:"r"`
-	BasisVersion int64  `json:"b"`
-	ExecutionID  string `json:"e,omitempty"`
+	TaskID string `json:"t"`
+
+	ExecutionID string `json:"e,omitempty"`
 }
 
 func (b basis) token() string {
@@ -88,11 +84,9 @@ func parseBasis(taskID, token string) (basis, error) {
 	return b, nil
 }
 
-// next derives the follow-up basis from what the command itself fixed, never
-// from a later read that another writer may have changed. Writes never change
-// the task basis version, and an execution the command did not open is kept.
+// Only an explicit claim replaces the execution ID.
 func (b basis) next(r flow.Ref) basis {
-	n := basis{TaskID: b.TaskID, RoundID: r.RoundID, BasisVersion: b.BasisVersion, ExecutionID: b.ExecutionID}
+	n := basis{TaskID: b.TaskID, ExecutionID: b.ExecutionID}
 	if r.ExecutionID != "" {
 		n.ExecutionID = r.ExecutionID
 	}
@@ -194,8 +188,8 @@ func toolList() []tool {
 			"to":          str("可选：被提问人的 ID（list_people 返回的 subject）；留空为负责人")})},
 		{"answer_question", "回答别人向你提的问题（read_task 的 open_questions 中 for_you 为 true 的那条）。问题带 options 时可直接用其中一项作答，也可自由回答。", schema([]string{"task_id", "question_id", "text"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "text": str("回答内容")})},
 		{"close_question", "关闭你提的、已不再需要回答的问题（open_questions 中 asked_by 为你的那条），须写明理由；关闭后它不再阻止任务完成。", schema([]string{"task_id", "question_id", "reason"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "reason": str("为什么不再需要回答")})},
-		{"submit_result", "明确提交本轮的正式结果（交付物），可带文件和链接。需要已认领执行；再次提交会替换当前结果。result、files、links 至少一项。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis, "result": str("结果正文"), "files": filesProp, "links": linksProp})},
-		{"create_task", "新建任务。不带 parent_task_id 时是顶层任务：负责人默认是你的所属人，也可以用 owner 指定空间内任一有效用户（list_people 且 kind 为 human）。带 parent_task_id 时，把你正在执行的那个任务拆出子任务交给别人并行处理：需要你持有它当前有效的执行（已 start_work），负责人默认是该任务的负责人；required 为 true 时，父任务要等这个子任务完成才能提交结果，你的执行仍然有效，可以继续做自己的部分。新任务默认不需要负责人验收（提交有效结果即完成），需要验收时 acceptance 填 manual。可以用 assignee 同时指定处理人（可以是你自己），能指定谁由部署配置决定：指定 Agent 后它仍须 start_work 认领，指定人则对方立即开始；不指定就由负责人安排。可以用 tags 从空间标签中选分类（见 list_tags）。你不是负责人时会成为参与者，可以用 read_task 查看进度。", schema([]string{"title", "goal"}, map[string]any{"title": str("任务标题"), "parent_task_id": str("可选：你正在执行的任务 ID，填了就建为它的子任务，并归入它所在的项目；留空则建顶层任务"), "goal": str("期望结果：要达成什么（必填）"), "criteria": str("可选：验收标准"), "required": prop("boolean", "可选，仅子任务：true 表示父任务必须等它完成才能提交；默认 false"), "owner": str("可选：负责人 ID（必须是用户，不能是 Agent）；留空时顶层任务为你的所属人，子任务为父任务负责人"), "acceptance": map[string]any{"type": "string", "enum": []string{"manual", "none"}, "description": "可选：manual 表示结果须负责人验收；默认 none"}, "assignee": str("可选：处理人 ID（用户或 Agent，可以是你自己）"), "tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选：标签名称列表（list_tags 列出的 name），最多 10 个；只能在创建时选"}})},
+		{"submit_result", "明确提交正式结果（交付物），可带文件和链接。需要已认领执行；再次提交会替换当前结果。result、files、links 至少一项。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis, "result": str("结果正文"), "files": filesProp, "links": linksProp})},
+		{"create_task", "新建任务。不带 parent_task_id 时是顶层任务：负责人默认是你的所属人，也可以用 owner 指定空间内任一有效用户（list_people 且 kind 为 human）。带 parent_task_id 时，把你正在执行的那个任务拆出子任务交给别人并行处理：需要你持有它当前有效的执行（已 start_work），负责人默认是该任务的负责人；父任务要等这个子任务完成或取消才能提交结果，你的执行仍然有效，可以继续做自己的部分。新任务默认不需要负责人验收（提交有效结果即完成），需要验收时 acceptance 填 manual。可以用 assignee 同时指定处理人（可以是你自己），能指定谁由部署配置决定：指定 Agent 后它仍须 start_work 认领，指定人则对方立即开始；不指定就由负责人安排。可以用 tags 从空间标签中选分类（见 list_tags）。你不是负责人时会成为参与者，可以用 read_task 查看进度。", schema([]string{"title", "goal"}, map[string]any{"title": str("任务标题"), "parent_task_id": str("可选：你正在执行的任务 ID，填了就建为它的子任务，并归入它所在的项目；留空则建顶层任务"), "goal": str("期望结果：要达成什么（必填）"), "criteria": str("可选：验收标准"), "owner": str("可选：负责人 ID（必须是用户，不能是 Agent）；留空时顶层任务为你的所属人，子任务为父任务负责人"), "acceptance": map[string]any{"type": "string", "enum": []string{"manual", "none"}, "description": "可选：manual 表示结果须负责人验收；默认 none"}, "assignee": str("可选：处理人 ID（用户或 Agent，可以是你自己）"), "tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选：标签名称列表（list_tags 列出的 name），最多 10 个；只能在创建时选"}})},
 		{"list_tags", "列出空间的标签（名称和说明），用于 create_task 的 tags。标签由管理员维护，只用于分类和筛选，不影响流程。标签「目标」是内置的：带上它表示这个任务是一个目标。", schema(nil, map[string]any{})},
 		{"reassign", "把任务改派给别人（用户或 Agent），例如任务不适合你或需要别人接手。你是当前处理人，或当前这次分配是你做的时可用；改派后原执行立即失效，接手的 Agent 须 start_work 认领，接手的人立即开始。", schema([]string{"task_id", "to"}, map[string]any{"task_id": task, "to": str("新处理人的 ID（list_people 返回的 subject）")})},
 		{"upload_file", "把一个文件上传到任务，返回 file_id，供 submit_result 或 post_message 的 files 引用；只上传不会出现在时间线中。text 与 content_base64 二选一。经本工具上传的内容上限约 700KB，更大的文件用 HTTP POST /v1/tasks/{id}/files 上传（同一凭证）。", schema([]string{"task_id", "name"}, map[string]any{"task_id": task, "name": str("文件名，如 report.md"), "text": str("文本文件的内容（UTF-8）"), "content_base64": str("二进制文件内容的 base64"), "media_type": str("可选：如 text/markdown、image/png；留空按文件名推断")})},
@@ -221,9 +215,7 @@ func (a arguments) check() error {
 		}
 		switch name {
 		case "required":
-			if _, ok := v.(bool); !ok {
-				return invalid("参数 required 须为布尔值 true 或 false")
-			}
+			return invalid("不再支持 required，所有活跃子任务都会阻塞父任务提交")
 		case "files", "links", "tags", "options":
 			if _, ok := v.([]any); !ok {
 				return invalid("参数 " + name + " 须为数组")
@@ -393,7 +385,6 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err := required(args, "title", "goal"); err != nil {
 			return "", err
 		}
-		req, _ := args["required"].(bool)
 		mode := flow.Acceptance(strings.TrimSpace(args.str("acceptance")))
 		if mode != "" && mode != flow.AcceptanceManual && mode != flow.AcceptanceNone {
 			return "", invalid("acceptance 只能是 manual 或 none")
@@ -403,16 +394,13 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		if err != nil {
 			return "", err
 		}
-		ref, err := m.d.Comments.Create(ctx, c.token, c.key(name, args), taskcommand.Create{Title: args.str("title"), Goal: args.str("goal"), Criteria: args.str("criteria"), ParentID: strings.TrimSpace(args.str("parent_task_id")), Owner: args.str("owner"), Required: req, Acceptance: mode, Assignee: assignee, Tags: tagIDs})
+		ref, err := m.d.Comments.Create(ctx, c.token, c.key(name, args), taskcommand.Create{Title: args.str("title"), Goal: args.str("goal"), Criteria: args.str("criteria"), ParentID: strings.TrimSpace(args.str("parent_task_id")), Owner: args.str("owner"), Acceptance: mode, Assignee: assignee, Tags: tagIDs})
 		if err != nil {
 			return "", err
 		}
 		msg := "已创建任务；"
 		if args.str("parent_task_id") != "" {
-			msg = "已创建子任务；"
-			if req {
-				msg = "已创建必需子任务，它完成前父任务不能提交结果，你的执行仍然有效，可继续做你的部分；"
-			}
+			msg = "已创建子任务，完成或取消后父任务才能提交结果；"
 		}
 		if assignee == "" {
 			msg += "由负责人安排处理人。"
@@ -480,7 +468,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 	key := c.key(name, args)
 	switch name {
 	case "start_work":
-		s, err := m.d.Executions.Open(ctx, c.token, key, execution.Open{TaskID: b.TaskID, BasisVersion: b.BasisVersion})
+		s, err := m.d.Executions.Open(ctx, c.token, key, execution.Open{TaskID: b.TaskID})
 		if err != nil {
 			return "", err
 		}
@@ -499,7 +487,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			}
 			opts = append(opts, o)
 		}
-		s, err := m.d.Questions.Ask(ctx, c.token, key, question.Ask{TaskID: b.TaskID, RoundID: b.RoundID, Body: args.str("question"), Addressee: args.str("to"), Options: opts, Recommended: args.str("recommended")})
+		s, err := m.d.Questions.Ask(ctx, c.token, key, question.Ask{TaskID: b.TaskID, Body: args.str("question"), Addressee: args.str("to"), Options: opts, Recommended: args.str("recommended")})
 		if err != nil {
 			return "", err
 		}
@@ -582,7 +570,7 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, filter tas
 	for _, cm := range commits {
 		byID[cm.ID] = cm
 	}
-	b := basis{TaskID: d.Task.ID, RoundID: w.Position.RoundID, BasisVersion: d.Task.BasisVersion}
+	b := basis{TaskID: d.Task.ID}
 	if w.Execution != nil {
 		b.ExecutionID = w.Execution.ID
 	}
@@ -651,16 +639,16 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, filter tas
 		out["execution"] = x
 	}
 	if w.Parent != nil {
-		out["parent"] = map[string]any{"task_id": w.Parent.TaskID, "title": w.Parent.Title, "required_by_parent": w.Parent.Required, "status": w.Parent.Status}
+		out["parent"] = map[string]any{"task_id": w.Parent.TaskID, "title": w.Parent.Title, "status": w.Parent.Status}
 	}
-	if len(w.Children) > 0 || w.HiddenRequired {
+	if len(w.Children) > 0 || w.HiddenChildren {
 		subtasks := []map[string]any{}
 		for _, c := range w.Children {
-			subtasks = append(subtasks, map[string]any{"task_id": c.TaskID, "title": c.Title, "required": c.Required, "status": c.Status, "step": c.State})
+			subtasks = append(subtasks, map[string]any{"task_id": c.TaskID, "title": c.Title, "status": c.Status, "step": c.State})
 		}
 		out["subtasks"] = subtasks
-		if w.HiddenRequired {
-			out["hidden_required_subtasks"] = true
+		if w.HiddenChildren {
+			out["hidden_subtasks"] = true
 		}
 	}
 	if w.ResultCommit != nil {

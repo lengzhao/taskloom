@@ -16,32 +16,23 @@ type linkRow struct {
 	Required bool
 }
 
-func (r linkRow) link() plan.Link {
-	return plan.Link{Tenant: r.Tenant, ParentID: r.ParentID, ChildID: r.ChildID, Required: r.Required}
+// task/003 stores the immutable parent on the task itself. linkRow above
+// remains frozen for the plan/001 migration only.
+type treeTask struct {
+	Key      string `gorm:"primaryKey;size:64;column:row_key"`
+	Tenant   string `gorm:"size:128;index:idx_task_parent,priority:1"`
+	ParentID string `gorm:"size:128;index:idx_task_parent,priority:2"`
+	ID       string `gorm:"size:128"`
+	Owner    string `gorm:"size:128"`
+	Data     []byte
 }
 
-func (s *Store) Parent(ctx context.Context, tenant, childID string) (plan.Link, error) {
-	var r linkRow
-	err := s.use(ctx, false, func(db *gorm.DB) error { return db.First(&r, "row_key = ?", key(tenant, childID)).Error })
-	return r.link(), err
-}
+func (treeTask) TableName() string { return "task_rows" }
 
 func (s *Store) Children(ctx context.Context, tenant, parentID string) ([]plan.Link, error) {
-	var rows []linkRow
-	out := []plan.Link{}
+	var out []plan.Link
 	err := s.use(ctx, false, func(db *gorm.DB) error {
-		return db.Where("tenant = ? AND parent_id = ?", tenant, parentID).Order("child_id ASC").Find(&rows).Error
+		return db.Model(&treeTask{}).Select("tenant, parent_id, id AS child_id").Where("tenant = ? AND parent_id = ?", tenant, parentID).Order("id ASC").Scan(&out).Error
 	})
-	for _, r := range rows {
-		out = append(out, r.link())
-	}
 	return out, err
-}
-
-// SetParent writes under the global write lock, so a read-then-write is safe.
-func (s *Store) SetParent(ctx context.Context, l plan.Link) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
-		r := linkRow{Key: key(l.Tenant, l.ChildID), Tenant: l.Tenant, ParentID: l.ParentID, ChildID: l.ChildID, Required: l.Required}
-		return db.Save(&r).Error
-	})
 }

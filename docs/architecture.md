@@ -6,11 +6,11 @@ Taskloom 是人与 Agent 协作的任务系统，采用模块化单体：公共�
 
 | 事实 | 保存什么 | 不保存什么 |
 | --- | --- | --- |
-| Task | 标题、期望结果（Goal）、标准、负责人、项目归属及唯一版本 BasisVersion | 聊天上下文、模型运行 |
-| Commit | 不可变正文、作者及代理归属、类型、引用、文件 ID 与外部链接、对应依据版本、提交序号 | 可变状态、通用动作、文件字节、链接页面快照 |
+| Task | 标题、期望结果（Goal）、标准、负责人、项目归属及固定父任务 ID | 聊天上下文、模型运行 |
+| Commit | 不可变正文、作者及代理归属、类型、引用、文件 ID 与外部链接、提交序号 | 可变状态、通用动作、文件字节、链接页面快照 |
 | File | 任务上的不可变文件版本：名称、媒体类型、大小、SHA-256、上传者；字节在 blob 存储 | 上传状态（登记即已保存）、孤立字节清理记录、文件夹或可变版本链 |
-| 领域记录 | 分配、执行（写资格、凭证、进展时间）、交付登记、问题、成员、参与关系、当前父子关系（是否必需） | 正文副本、由自然语言猜测的决定 |
-| 流程位置 | 阶段、轮次、创建时固定的验收方式 | 当前步骤与等待原因（每次推导） |
+| 领域记录 | 分配、执行（写资格、凭证、进展时间）、交付登记、问题、成员、参与关系、固定父子关系 | 正文副本、由自然语言猜测的决定 |
+| 流程位置 | 阶段、创建时固定的验收方式 | 当前步骤与等待原因（每次推导） |
 
 正文只存于 commit，结构化记录只引用 CommitID；验收结论本身就是一条 commit。没有 Conversation/Message 层，也不从日志重放构建数据库。Taskloom 观察不到外部进程，因此不记录"在线""已停止"等无法核实的状态。
 
@@ -23,28 +23,27 @@ Taskloom 是人与 Agent 协作的任务系统，采用模块化单体：公共�
 | blobs（storage/fs 或 storage/s3） | 文件字节存储（cap/blob）：默认本地目录；S3 兼容存储以[覆盖示例](../examples/storage/s3.config.yaml)整节点替换 | 0 |
 | identity（identity/local）、access（access/default） | 凭证认证；按成员角色/负责人/参与/项目成员关系授权，另以 `tenant.member`、`tenant.admin` 两个租户角色供任务领域外的模块使用，不含 skill 规则 | 1、3 |
 | command-runtime（commands/runtime） | 命令事务、幂等回执、审计 | 5 |
-| flow（task/flow） | 阶段/轮次唯一写入者，步骤由事实推导（含直接必需子任务） | 6 |
-| task-commands（commands/task） | 任务命令：创建（含原子建为子任务、执行中的 Agent 拆分本任务）/依据修改/评论/参与者/标签 | 13 |
+| flow（task/flow） | 阶段唯一写入者，步骤由事实推导（含直接子任务） | 6 |
+| task-commands（commands/task） | 任务命令：创建（含原子建为子任务、执行中的 Agent 拆分本任务）/评论/参与者/标签 | 12 |
 | directory（query/directory） | 只读：当前会话主体（`/me`）、有效成员目录、管理员成员列表 | 4 |
 | changes（query/changes） | 只读：变化补拉，按游标读事件并逐条重新鉴权 | 4 |
-| execution-commands、result-commands、question-commands、flow-commands | 分配与认领；提交与验收；提问与回答；取消与开新轮 | 8、8、9、5 |
+| execution-commands、result-commands、question-commands、flow-commands | 分配与认领；提交与验收；提问与回答；取消 | 8、8、9、5 |
 | ownership-commands（commands/ownership） | 更换负责人：同事务改负责人、原负责人留为参与者、写 `task.owner` commit、按新验收人重推导完成并发事件 | 8 |
-| plan-commands（commands/plan） | 子任务放置：挂接、切换必需、重挂（不解除），同事务递增父依据，并让人工处理人按父任务新依据重新开始；同一规则以 Placer 供任务创建在其事务内调用 | 8 |
 | task-query（query/task） | 只读任务视图（任务、快照、可读父/子任务、可用操作原因、时间线分页）与任务列表（含"我的工作"过滤），均读取时推导 | 9 |
 | security（commands/security）、catalog（catalog/projects） | 身份/成员/凭证/密码管理；空间与项目 | 9、6 |
 | files（commands/file） | 文件上传、列出与读取，规则见[文件与链接](core-contracts.md#文件与链接) | 6 |
-| workspace-api、task-api、work-api、file-api、mcp-api、audit-api、health | HTTP 与 MCP 协议适配：workspace-api 管会话、空间、项目与标签表、成员目录、变化流和 `/admin`；task-api 管任务本身（列表、视图、创建、修改、时间线、参与者、项目、标签、负责人、拆分放置）；work-api 管执行、交付、验收、提问与取消重开；任务写入一律回答任务视图；错误统一为 `{Code, Message, Field}`；Origin/CSRF 由 http 对所有路由统一检查 | 5、4、5、1、8、4、0 |
+| workspace-api、task-api、work-api、file-api、mcp-api、audit-api、health | HTTP 与 MCP 协议适配：workspace-api 管会话、空间、项目与标签表、成员目录、变化流和 `/admin`；task-api 管任务本身（列表、视图、创建、时间线、参与者、项目、标签、负责人）；work-api 管执行、交付、验收、提问与取消；任务写入一律回答任务视图；错误统一为 `{Code, Message, Field}`；Origin/CSRF 由 http 对所有路由统一检查 | 5、3、5、1、8、4、0 |
 | identity（identity/vouched，仅[覆盖示例](../examples/notify/lark.config.yaml)） | 包装 identity/local，并提供 `Voucher`：为可信集成已核实的成员签发仅在进程内存、60 秒有效的临时令牌；见[身份、凭证与审计](#身份凭证与审计) | 2 |
 | notify-lark（notify/lark，仅同一覆盖示例） | 飞书通知：后台组件跟随变化事件推送卡片、卡片失效后改为静态，可选按项目建话题群、按任务开话题并镜像时间线，可选把话题回复写成留言或回答；卡片回调与收到的消息由 HTTP 模块（`POST /v1/integrations/lark/callback`）或组件自己持有的飞书长连接接收，点击与回复的渠道无关规则在 `runtime/chat` 包（不是插件）；规则见[飞书通知](configuration.md#飞书通知) | 13 |
 | skills、skill-review、skill-query、skills-api、embedder（可选；均仅[覆盖示例](../examples/skills/skills.config.yaml)） | skill 发布与管理、独立审核、检索与交付判定、HTTP 适配、OpenAI 兼容 embedding；规则见 [Skill 交付控制面](skills.md) | 7（embedder 可选）、4、6（embedder 可选）、3、0 |
 
 notify-lark 的 13 项：events（读变化事件）、vouch（Voucher）、members（飞书成员，以及经 `AgentLister` 取其名下 Agent，与权限判断同一定义）、tasks（task.Reader 加 AssignedBy：事件只带任务 ID，须先知道负责人才能以其身份读取；分配不写 commit，判断是否本人分给自己要看分配人；再加 `Inviter`：参与者是谁显式加入的，只有这种加入才通知）、queries（以该成员身份读任务视图，按其 `ForMe` 判断是否在等，每人每任务一次；首次基线读其整个任务列表，把在等的和已参与的都记为已知；非任务的 access.changed 读其工作列表）、store（cap/notify 去重与游标）、executions、reviews、questions（分配、验收、回答三个命令）、projects、commits 与 files（仅 `topics` 用：读项目名称与成员以同步话题群，读时间线以回复进话题，读 commit 所附文件的名称列在回复里；都是读取已有事实，没有新增写入）、comments（仅 `replies` 用：把话题回复写成留言，与三个按钮命令同性质）。同一集成的推送和卡片回调共用飞书配置与收件人核对，拆开会把同一事实分到两处；话题群、话题与处理卡片共用同一游标、飞书客户端和回调，拆成两个插件会让两个游标跟随同一变化流、回调也要分流（见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#9-插件依赖)）；收到的消息与卡片回调来自同一飞书应用的同一条长连接，飞书把一个应用的事件分摊到它的多条连接，拆成两个插件各自只能收到一部分，镜像与回复还共用防回环锁（见[回复设计](superpowers/specs/2026-12-13-chat-replies-design.md#9-插件依赖)）；每项仍是独立窄接口，保留。
 
-超过 5 个 Deps 的模块按命令事务、只读聚合或集成生命周期分别审查：每个字段是一个独立能力接口（命令生命周期、各领域事实、事件），不是服务定位器；拆开只会把同一事务协调挪到别处。task-commands 只做任务命令，13 项都是这些命令在自己事务内写入或检查的能力；成员目录与变化补拉是与任务命令无关的只读能力，已分别归 directory 与 changes。其中 Placer、Assigner 只为让创建、放置与分配成为一个原子命令，放置与分配规则仍只在 plan、execution 模块；新增执行/验收/拆分能力都放入独立命令模块，不再向它堆积。执行中的 Agent 拆分本任务没有新增字段：原有的执行进展依赖改为 `executor`（execution.Executor），由执行模块检查调用者持有当前执行（Hold）并在其自己的计划变更后让执行跟随新依据（Follow），执行规则仍只在执行模块。flow 增加的关系读取是同一完成规则的事实输入，提交检查和父任务事件也复用它，命令模块因此无需各自读取关系。ownership 的 8 项都是更换负责人这一个事务内写入或检查的事实（负责人、新负责人成员资格、原负责人参与、时间线、新验收人下的完成、事件）加命令生命周期与它自己的授权（让做出更换的原负责人能重试已生效的更换），拆开只会把同一事务挪到别处。files 的 6 项是上传命令（命令生命周期、文件登记、字节存储）与读取（事务、认证、授权）共用的同一授权边界。skills 与 skill-query 的 6 项沿用 files 的理由：上传前预检（事务、认证）、先写字节再登记、事务外派生向量；读取共用同一认证与可见性检查，再在事务外读字节或编码查询。skills 的第 7 项是授权：谁拥有或协作某个 skill 由它自己经命令的 Authorize 步骤判断，只向 access 问租户角色，因此共用的 access 不知道 skill，也不读 skill 表。mcp-api 的 8 项是 Agent 可用能力各一个局部窄接口（留言与拆分、读取、认领与改派、提交、提问、成员目录、文件、标签表），与 work-api 一样只做协议转换；标签表只用于把 Agent 给的标签名称解析为 ID 和在 read_task 中显示名称，标签规则仍在创建命令中。task-query 通过只读 TaskFlow 在同一快照中取得流程位置及推导所用的交付、结果 commit、验收与未答问题，详情额外保留历史交付信息。其余依赖用于快照事务、身份与授权、任务、执行、时间线、父子关系及参与人。评论与结果引用文件时不新增依赖：文件属于本任务这一引用完整性由 commit 仓储在追加时检查，与 RefID 相同。
+超过 5 个 Deps 的模块按命令事务、只读聚合或集成生命周期分别审查。task-commands 的 12 项依赖用于身份、授权、成员、项目、执行资格验证，以及同事务内的任务、分配、参与关系、动态、流程、事件和命令回执。执行模块负责认领和分配，flow 检查拆分与提交资格，任务存储一次写入固定父任务 ID，无独立关系写命令。
 
-命令模块不依赖查询模块：各模块持有自己声明的 Deps，共享步骤是只接收窄接口的包级函数，不存在跨模块共用的依赖并集。执行、交付与验收、提问、取消重开四个命令模块共用的命令生命周期、读取任务与位置、推导完成并发事件在 `runtime/taskcmd`；谁持有执行、能否经它提交的规则在 `domain/claim`，提交命令与任务视图的 `Blocked` 共用，避免标志与冲突不一致。执行记录只由 execution-commands 写入，与 flow 是阶段唯一写入者同理：其他命令在自己的事务内经窄接口改动执行，取消经 `Fencer` 失效写资格，提交结果经 `Pinner` 固定所指的执行并记录进展，留言与提问经 `Progress`，创建时经 `Assigner` 分配、修改依据或调整必需子任务时经它为人工处理人按新依据重建执行（plan-commands 因此有 8 项依赖：多出的 Assigner 只为让放置与人工处理人按父任务新依据重新开始同在一个事务，执行规则仍在执行模块），经 `Executor` 持有并跟随新依据，因此失效与进展的规则只在执行模块一处。问题记录同理只由提问模块写入：验收通过或负责人本人提交结果经 `question.Closer` 在同一事务关闭问负责人本人的问题，因此 result-commands 有 8 项依赖：多出的 question.Closer 只为让完成与关闭负责人本人的问题同在一个事务，问题记录仍只由提问模块写入。
+命令模块不依赖查询模块：各模块持有自己声明的 Deps，共享步骤是只接收窄接口的包级函数，不存在跨模块共用的依赖并集。执行、交付与验收、提问、取消四个命令模块共用的命令生命周期、读取任务与位置、推导完成并发事件在 `runtime/taskcmd`；谁持有执行、能否经它提交的规则在 `domain/claim`，提交命令与任务视图的 `Blocked` 共用，避免标志与冲突不一致。执行记录只由 execution-commands 写入，与 flow 是阶段唯一写入者同理：其他命令在自己的事务内经窄接口改动执行，取消经 `Fencer` 失效写资格，提交结果经 `Pinner` 固定所指的执行并记录进展，留言与提问经 `Progress`，创建时经 `Assigner` 分配，拆分时经 `Executor` 校验当前实例并记录进展。问题记录同理只由提问模块写入：验收通过或负责人本人提交结果经 `question.Closer` 在同一事务关闭问负责人本人的问题，因此 result-commands 有 8 项依赖：多出的 question.Closer 只为让完成与关闭负责人本人的问题同在一个事务，问题记录仍只由提问模块写入。
 
-流程插件仍由一个实例提供。命令按需组合 `cap/flow` 接口，只有取消与重开命令依赖 `Lifecycle`。自定义流程实现用于 `query/task` 时须实现 `ReadFacts`（返回 `cap/flowfacts.Snapshot`），旧配置应移除 `task-query.deps` 中的 `results`、`reviews`、`questions`。查询与命令复用 `domain/claim` 和 `domain/acceptance` 的资格判断，命令在事务内重新校验。
+流程插件仍由一个实例提供。命令按需组合 `cap/flow` 接口，只有取消命令依赖 `Lifecycle`。自定义流程实现用于 `query/task` 与结果命令时须实现 `ReadFacts`（返回 `cap/flowfacts.Snapshot`），旧配置应移除 `task-query.deps` 中的 `results`、`reviews`、`questions`。查询与命令复用 `domain/claim` 和 `domain/acceptance` 的资格判断，命令在事务内重新校验。
 
 插件之间只经 Deps 注入接口，不 import 其他插件实现；只读消费者不获得写接口；无消费者不预建能力。
 
@@ -72,7 +71,7 @@ GORM v1.31.1，SQLite/MySQL/PostgreSQL 驱动 v1.6.0（SQLite 驱动需 CGO）�
 
 迁移按模块 ID 顺序登记校验和；已应用的未知迁移或校验和不一致时拒绝打开数据库，不做自动破坏性升级。已应用迁移的模型保持冻结；表结构变化以新迁移 ID 追加：新模型用同表名的新类型（如 `receiptRecord`、`assignmentRecord`），只加列或索引，必要的数据回填写在该迁移里并由其定义名覆盖校验和（如 `command/002` 为旧回执补 created_at，`workflow/002` 为分配加派送人）。
 
-`task/002` 从原始记录回填任务负责人、问题接收人并建立收件箱查询索引。按负责人、处理人和未答问题接收人取候选 ID，不存待办或权限快照。每个候选仍在同一读事务内鉴权并按当前轮次和任务事实判断。
+`task/002` 建立收件箱索引，候选任务逐条鉴权。`task/003` 将 ParentID 固定在任务行并建立租户内索引。原有迁移模型保持冻结。含旧任务的库无法安全合并历史轮次和交付，启动时拒绝自动转换，请保留旧库并使用独立新库验证。
 
 ## 日志
 

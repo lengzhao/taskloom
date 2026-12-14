@@ -74,7 +74,7 @@ func TestReassignedExecutionCannotCommentOrAsk(t *testing.T) {
 	f := setup(t, nil)
 	qs := f.questions()
 	d := f.create(t)
-	s := f.open(t, d)
+	f.open(t, d)
 	other := f.secondAgent(t, "agent2")
 	if _, e := f.ex.Assign(f.ctx, f.owner, "reassign", execution.Assignment{TaskID: d.Task.ID, Subject: "agent2"}); e != nil {
 		t.Fatal(e)
@@ -83,14 +83,14 @@ func TestReassignedExecutionCannotCommentOrAsk(t *testing.T) {
 	if e := f.comment(f.agent, "before-claim", d.Task.ID); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("fenced execution commented before the new claim", e)
 	}
-	if _, e := f.ex.Open(f.ctx, other, "claim2", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); e != nil {
+	if _, e := f.ex.Open(f.ctx, other, "claim2", execution.Open{TaskID: d.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	// ...and after, when the current execution is someone else's.
 	if e := f.comment(f.agent, "after-claim", d.Task.ID); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("fenced execution commented after the new claim", e)
 	}
-	if _, e := qs.Ask(f.ctx, f.agent, "late-ask", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "还要做吗？"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e := qs.Ask(f.ctx, f.agent, "late-ask", question.Ask{TaskID: d.Task.ID, Body: "还要做吗？"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("fenced execution asked", e)
 	}
 	if e := f.comment(other, "new-executor", d.Task.ID); e != nil {
@@ -103,7 +103,7 @@ func TestReplacedInstanceCannotCommentButNewOneCan(t *testing.T) {
 	d := f.create(t)
 	f.open(t, d)
 	restarted := f.credential(t, "agent", "restarted")
-	if _, e := f.ex.Open(f.ctx, restarted, "reclaim", execution.Open{TaskID: d.Task.ID, BasisVersion: d.Task.BasisVersion}); e != nil {
+	if _, e := f.ex.Open(f.ctx, restarted, "reclaim", execution.Open{TaskID: d.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	if e := f.comment(f.agent, "old-instance", d.Task.ID); !errors.Is(e, identity.ErrUnauthenticated) {
@@ -114,20 +114,12 @@ func TestReplacedInstanceCannotCommentButNewOneCan(t *testing.T) {
 	}
 }
 
-// Fencing is about the instance, not the past: a re-claim on a new basis with
-// the same credential writes again, and nobody who never executed is affected.
 func TestFenceSparesCurrentInstancesPeopleAndBystanders(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	f.open(t, d)
-	edited, e := f.tasks.Edit(f.ctx, f.owner, "edit", taskcommand.Edit{TaskID: d.Task.ID, Goal: "g2", Criteria: "c2", BasisVersion: d.Task.BasisVersion})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = f.ex.Open(f.ctx, f.agent, "reopen-basis", execution.Open{TaskID: d.Task.ID, BasisVersion: edited.Task.BasisVersion}); e != nil {
-		t.Fatal(e)
-	}
-	if e = f.comment(f.agent, "same-instance-new-basis", d.Task.ID); e != nil {
+	var e error
+	if e = f.comment(f.agent, "same-instance", d.Task.ID); e != nil {
 		t.Fatal("re-claimed instance could not comment", e)
 	}
 

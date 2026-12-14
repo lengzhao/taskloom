@@ -16,6 +16,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/cap/unitofwork"
+	reviewrule "github.com/lengzhao/taskloom/domain/acceptance"
 	"github.com/lengzhao/taskloom/domain/claim"
 )
 
@@ -101,6 +102,9 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			if out.CanManage, e = s.allowed(tx, p, "task.cancel", taskID); e != nil {
 				return e
 			}
+			if out.CanSplit, e = s.canSplit(tx, p, t, *out); e != nil {
+				return e
+			}
 			blocked := map[string]taskview.Reason{}
 			why := func(action, code string, relevant bool) bool {
 				if code != "" && relevant {
@@ -110,9 +114,9 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			}
 			worker := p.Kind == "agent" || out.Assignee == p.ID
 			out.CanReview = why(taskview.ActionReview, reviewBlock(p, t, *out), out.Review != nil)
-			out.CanOpen = why(taskview.ActionOpen, claim.OpenBlock(p, t, out.Position, out.Assignee, out.Execution), worker)
+			out.CanOpen = why(taskview.ActionOpen, claim.OpenBlock(p, out.Position, out.Assignee, out.Execution), worker)
 			if out.Execution != nil {
-				code := claim.SubmitBlock(p, t, out.Position, *out.Execution)
+				code := claim.SubmitBlock(p, out.Position, *out.Execution)
 				if code == "" {
 					if e := s.d.Flow.CheckSubmit(tx, t); errors.Is(e, fault.ErrConflict) {
 						code = fault.CodeChildrenPending
@@ -123,9 +127,6 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 				out.CanSubmit = why(taskview.ActionSubmit, code, worker)
 			}
 			if e = s.relations(tx, p, t, out); e != nil {
-				return e
-			}
-			if view.CanEdit, e = s.allowed(tx, p, "task.edit", taskID); e != nil {
 				return e
 			}
 			if view.CanComment, e = s.allowed(tx, p, "commit.append", taskID); e != nil {
@@ -145,7 +146,6 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			if e != nil {
 				return e
 			}
-			planAction(p, t, out)
 			out.Viewer, out.ForMe = p.ID, waitsOn(p, t, *out)
 			if out.Participants, e = s.d.Participants.ListParticipants(tx, t.Tenant, t.ID); e != nil {
 				return e
@@ -157,6 +157,24 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 		return e
 	})
 	return view, e
+}
+
+// canSplit uses the execution already loaded for the detail or list row.
+// Creation rechecks both authority and parent facts in its write transaction.
+func (s *Query) canSplit(ctx context.Context, p identity.Principal, t task.Task, v taskview.Snapshot) (bool, error) {
+	if reviewrule.SplitBlock(v.Position, v.Result, v.Review) != "" {
+		return false, nil
+	}
+	if p.Kind == "agent" {
+		if v.Execution == nil || claim.SubmitBlock(p, v.Position, *v.Execution) != "" {
+			return false, nil
+		}
+		return s.allowed(ctx, p, "task.split", t.ID)
+	}
+	if ok, err := s.allowed(ctx, p, "task.plan", t.ID); err != nil || !ok {
+		return false, err
+	}
+	return s.allowed(ctx, p, "task.create", p.Tenant)
 }
 
 // allowed distinguishes a policy denial from a failed lookup.

@@ -3,6 +3,7 @@ package sql
 import (
 	"context"
 	"encoding/json"
+
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/question"
 	"gorm.io/gorm"
@@ -38,7 +39,7 @@ func (s *Store) CreateQuestion(ctx context.Context, v question.Question) error {
 		if e != nil {
 			return e
 		}
-		return db.Create(&questionRecord{Addressee: v.Addressee, Key: questionKey(v.Tenant, v.TaskID, v.ID), Tenant: v.Tenant, TaskID: v.TaskID, RoundID: v.RoundID, Status: questionOpen, Seq: c.Sequence, Data: b}).Error
+		return db.Create(&questionRecord{Addressee: v.Addressee, Key: questionKey(v.Tenant, v.TaskID, v.ID), Tenant: v.Tenant, TaskID: v.TaskID, Status: questionOpen, Seq: c.Sequence, Data: b}).Error
 	})
 }
 
@@ -54,11 +55,11 @@ func (s *Store) GetQuestion(ctx context.Context, tenant, taskID, id string) (que
 	return v, e
 }
 
-func (s *Store) OpenQuestions(ctx context.Context, tenant, taskID, roundID string) ([]question.Question, error) {
+func (s *Store) OpenQuestions(ctx context.Context, tenant, taskID string) ([]question.Question, error) {
 	out := []question.Question{}
 	e := s.use(ctx, false, func(db *gorm.DB) error {
 		var rows []questionRow
-		if e := db.Where("tenant = ? AND task_id = ? AND round_id = ? AND status = ?", tenant, taskID, roundID, questionOpen).Order("seq").Find(&rows).Error; e != nil {
+		if e := db.Where("tenant = ? AND task_id = ? AND status = ?", tenant, taskID, questionOpen).Order("seq").Find(&rows).Error; e != nil {
 			return e
 		}
 		for _, r := range rows {

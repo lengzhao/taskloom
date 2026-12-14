@@ -84,10 +84,6 @@ func (x controlCommands) Cancel(ctx context.Context, token, key string, in flow.
 	ref, e := x.c.Cancel(ctx, token, key, in)
 	return x.after(ctx, token, ref, e)
 }
-func (x controlCommands) Restart(ctx context.Context, token, key string, in flow.Restart) (taskview.Snapshot, error) {
-	ref, e := x.c.Restart(ctx, token, key, in)
-	return x.after(ctx, token, ref, e)
-}
 
 type questionCommands struct {
 	c question.Commands
@@ -120,20 +116,6 @@ type taskCommands struct {
 
 func (x taskCommands) Create(ctx context.Context, token, key string, in taskcommand.Create) (taskview.View, error) {
 	ref, e := x.Commands.Create(ctx, token, key, in)
-	if e != nil {
-		return taskview.View{}, e
-	}
-	return x.q.Read(ctx, token, ref.TaskID, taskview.TimelineFilter{})
-}
-func (x taskCommands) Rename(ctx context.Context, token, key string, in taskcommand.Rename) (taskview.View, error) {
-	ref, e := x.Commands.Rename(ctx, token, key, in)
-	if e != nil {
-		return taskview.View{}, e
-	}
-	return x.q.Read(ctx, token, ref.TaskID, taskview.TimelineFilter{})
-}
-func (x taskCommands) Edit(ctx context.Context, token, key string, in taskcommand.Edit) (taskview.View, error) {
-	ref, e := x.Commands.Edit(ctx, token, key, in)
 	if e != nil {
 		return taskview.View{}, e
 	}

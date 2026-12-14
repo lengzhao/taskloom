@@ -48,29 +48,9 @@ func (m *ControlModule) Cancel(ctx context.Context, token, key string, in flow.C
 	})
 }
 
-// Restart reopens a cancelled task in a new round from the round the caller
-// saw; flow rejects active and completed tasks. Cancelling already fenced the
-// execution and a cancelled task takes no assignment or claim, so nothing is
-// left to fence here.
-func (m *ControlModule) Restart(ctx context.Context, token, key string, in flow.Restart) (flow.Ref, error) {
-	return taskcmd.Run(ctx, m.d.Commands, token, key, "task.restart", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
-		t, pos, e := taskcmd.Load(tx, m.d.Tasks, m.d.Flow, p, in.TaskID)
-		if e != nil {
-			return flow.Ref{}, e
-		}
-		if pos.RoundID != in.RoundID {
-			return flow.Ref{}, fault.Conflict(fault.CodeRoundChanged)
-		}
-		if _, e = m.d.Flow.Restart(tx, t); e != nil {
-			return flow.Ref{}, e
-		}
-		return taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
-	})
-}
-
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
 	flow.Reader
-	flow.Completion
+	flow.Refresher
 	flow.Lifecycle
 }

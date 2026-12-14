@@ -2,8 +2,9 @@ package scenario_test
 
 import (
 	"errors"
-	"github.com/lengzhao/taskloom/cap/taskview"
 	"testing"
+
+	"github.com/lengzhao/taskloom/cap/taskview"
 
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -15,15 +16,14 @@ import (
 )
 
 // An executing Agent splits its task: the subtask goes to any human owner,
-// the Agent follows it, and its own execution survives the basis change it
-// made, so it works in parallel and submits once the subtask is completed.
+// and the original execution can submit once the child has finished.
 func TestAgentSplitsTaskItExecutes(t *testing.T) {
 	f := setup(t, nil)
 	lead := f.human(t, "lead")
 	parent := f.create(t)
 	work := f.open(t, parent).Execution.ID
 	// The Agent asks for the owner's review of this step.
-	in := taskcommand.Create{Title: "part", Goal: "goal", Criteria: "criteria", ParentID: parent.Task.ID, Owner: "lead", Required: true, Acceptance: flow.AcceptanceManual}
+	in := taskcommand.Create{Title: "part", Goal: "goal", Criteria: "criteria", ParentID: parent.Task.ID, Owner: "lead", Acceptance: flow.AcceptanceManual}
 	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "split", in)
 	if e != nil {
 		t.Fatal(e)
@@ -38,11 +38,8 @@ func TestAgentSplitsTaskItExecutes(t *testing.T) {
 	if _, e = f.query.Read(f.ctx, f.agent, ref.TaskID, taskview.TimelineFilter{}); e != nil {
 		t.Fatal("splitting Agent cannot follow its subtask", e)
 	}
-	if f.basis(t, parent.Task.ID) != 2 {
-		t.Fatal("required subtask did not advance the parent basis", f.basis(t, parent.Task.ID))
-	}
 	v, e := f.exStore.Current(f.ctx, "t", parent.Task.ID)
-	if e != nil || v.ID != work || !v.Writable || v.BasisVersion != 2 {
+	if e != nil || v.ID != work || !v.Writable {
 		t.Fatal("author's execution did not follow its own change", v, e)
 	}
 	if e = f.comment(f.agent, "still-mine", parent.Task.ID); e != nil {
@@ -56,7 +53,7 @@ func TestAgentSplitsTaskItExecutes(t *testing.T) {
 	if _, e = f.ex.Assign(f.ctx, lead, "assign-part", execution.Assignment{TaskID: ref.TaskID, Subject: "agent"}); e != nil {
 		t.Fatal(e)
 	}
-	s, e := f.ex.Open(f.ctx, f.agent, "open-part", execution.Open{TaskID: ref.TaskID, BasisVersion: 1})
+	s, e := f.ex.Open(f.ctx, f.agent, "open-part", execution.Open{TaskID: ref.TaskID})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -72,8 +69,7 @@ func TestAgentSplitsTaskItExecutes(t *testing.T) {
 }
 
 // Only the Agent holding the task's current execution may split it, and only
-// to a human owner. A plan change by anyone else
-// still fences the execution.
+// to a human owner.
 func TestAgentSplitGuards(t *testing.T) {
 	f := setup(t, nil)
 	f.human(t, "lead")
@@ -94,7 +90,7 @@ func TestAgentSplitGuards(t *testing.T) {
 	if e := split(f.agent, "unclaimed", taskcommand.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("Agent split a task before claiming it", e)
 	}
-	work, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: parent.Task.ID, BasisVersion: 1})
+	work, e := f.ex.Open(f.ctx, f.agent, "open", execution.Open{TaskID: parent.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -103,30 +99,26 @@ func TestAgentSplitGuards(t *testing.T) {
 			t.Fatal("subtask owner must be an active person", owner, e)
 		}
 	}
-	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "optional", taskcommand.Create{Title: "side", Goal: "g", Criteria: "c", ParentID: parent.Task.ID})
+	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "side", taskcommand.Create{Title: "side", Goal: "g", Criteria: "c", ParentID: parent.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}
 	child, e := f.query.Read(f.ctx, f.owner, ref.TaskID, taskview.TimelineFilter{})
-	if e != nil || child.Task.Owner != "owner" || f.basis(t, parent.Task.ID) != 1 {
-		t.Fatal("optional subtask: owner defaults to the parent's, basis unchanged", child.Task.Owner, f.basis(t, parent.Task.ID), e)
+	if e != nil || child.Task.Owner != "owner" {
+		t.Fatal("child owner defaults to parent owner", child.Task.Owner, e)
 	}
 
-	// The owner's own plan change fences the Agent, which re-claims on the new basis.
-	if e = split(f.owner, "owner-split", taskcommand.Create{ParentID: parent.Task.ID, Owner: "lead", Required: true}); e != nil {
+	if e = split(f.owner, "owner-split", taskcommand.Create{ParentID: parent.Task.ID, Owner: "lead"}); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = f.results.Submit(f.ctx, f.agent, "stale", delivery.Submit{TaskID: parent.Task.ID, ExecutionID: work.Execution.ID, Body: "x"}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("another person's plan change did not fence the execution", e)
+		t.Fatal("submitted with active children", e)
 	}
-	if e = split(f.agent, "fenced", taskcommand.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("fenced execution split the task", e)
+	if e = split(f.agent, "still-active", taskcommand.Create{ParentID: parent.Task.ID}); e != nil {
+		t.Fatal("current execution failed to split", e)
 	}
 
 	// Another instance of the same Agent that is not the current execution cannot split either.
-	if _, e = f.ex.Open(f.ctx, f.agent, "reopen", execution.Open{TaskID: parent.Task.ID, BasisVersion: 2}); e != nil {
-		t.Fatal(e)
-	}
 	other := f.credential(t, "agent", "second")
 	if e = split(other, "other-instance", taskcommand.Create{ParentID: parent.Task.ID}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("an instance without the execution split the task", e)

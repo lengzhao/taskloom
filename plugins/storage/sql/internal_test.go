@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	capsecurity "github.com/lengzhao/taskloom/cap/security"
 
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
@@ -216,5 +217,29 @@ func TestDisplayNameMigrationUpgradesExistingPrincipals(t *testing.T) {
 	p, err := upgraded.Resolve(ctx, "t", "old")
 	if err != nil || p.ID != "old" || p.Name != "" {
 		t.Fatalf("upgraded principal = %+v, %v", p, err)
+	}
+}
+
+func TestImmutableTreeRejectsLegacyTasks(t *testing.T) {
+	ctx := context.Background()
+	cfg := Config{DSN: filepath.Join(t.TempDir(), "db")}
+	s, _ := New(cfg)
+	if err := s.Open(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+	if err := s.db.Create(&taskRow{Key: "legacy", Tenant: "t", ID: "legacy"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Delete(&migrationRecord{}, "id = ?", "task/003").Error; err != nil {
+		t.Fatal(err)
+	}
+	probe, _ := New(cfg)
+	if err := probe.Open(ctx); !errors.Is(err, fault.ErrUnavailable) {
+		t.Fatalf("legacy database accepted: %v", err)
+	}
+	var count int64
+	if err := s.db.Model(&taskRow{}).Where("row_key = ?", "legacy").Count(&count).Error; err != nil || count != 1 {
+		t.Fatal("legacy task changed", err, count)
 	}
 }

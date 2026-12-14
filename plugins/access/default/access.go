@@ -108,7 +108,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
-	case "task.owner", "task.tag", "task.read", "task.edit", "commit.append", "file.upload", "participant.set", "execution.open", "execution.assign", "result.submit", "result.review", "task.cancel", "task.restart", "task.plan", "task.split":
+	case "task.owner", "task.tag", "task.read", "commit.append", "file.upload", "participant.set", "execution.open", "execution.assign", "result.submit", "result.review", "task.cancel", "task.plan", "task.split":
 		t, e := s.d.Tasks.GetTask(ctx, p.Tenant, resource)
 		if errors.Is(e, fault.ErrNotFound) {
 			return az.ErrForbidden
@@ -142,7 +142,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		}
 		// A handover decides who answers for the task: it stays with the owner
 		// and administrators.
-		if op == "task.edit" || op == "participant.set" || op == "execution.assign" || op == "task.cancel" || op == "task.restart" || op == "task.plan" || op == "task.owner" || op == "task.tag" {
+		if op == "participant.set" || op == "execution.assign" || op == "task.cancel" || op == "task.plan" || op == "task.owner" || op == "task.tag" {
 			return az.ErrForbidden
 		}
 		// Execution commands recheck explicit assignment and instance/generation in

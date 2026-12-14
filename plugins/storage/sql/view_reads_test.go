@@ -47,18 +47,18 @@ func pendingView(tb testing.TB) (*view.Query, *readCounter) {
 		tb.Fatal(err)
 	}
 	if err = s.Do(ctx, func(tx context.Context) error {
-		tk := task.Task{Tenant: "t", ID: "a", Owner: "owner", BasisVersion: 1}
+		tk := task.Task{Tenant: "t", ID: "a", Owner: "owner"}
 		if e := s.CreateTask(tx, tk); e != nil {
 			return e
 		}
-		pos, e := fl.Initialize(tx, tk, "manual")
+		_, e := fl.Initialize(tx, tk, "manual")
 		if e != nil {
 			return e
 		}
-		if e = s.Append(tx, commit.Commit{Tenant: "t", TaskID: "a", ID: "r", Kind: "result", Author: "worker", Body: "done", BasisVersion: 1}); e != nil {
+		if e = s.Append(tx, commit.Commit{Tenant: "t", TaskID: "a", ID: "r", Kind: "result", Author: "worker", Body: "done"}); e != nil {
 			return e
 		}
-		return s.RegisterResult(tx, delivery.Result{Tenant: "t", TaskID: "a", RoundID: pos.RoundID, CommitID: "r"})
+		return s.RegisterResult(tx, delivery.Result{Tenant: "t", TaskID: "a", CommitID: "r"})
 	}); err != nil {
 		tb.Fatal(err)
 	}

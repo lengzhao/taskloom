@@ -2,7 +2,6 @@ package lark
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -13,13 +12,11 @@ import (
 
 // wait is what a task waits on one person for: the role, and the object that
 // role acts on (see notify.Delivery), with the person's own view it was judged
-// from, for the card and the own-action check to reuse. updated says the
-// person's earlier handler card was on an older basis.
+// from, for the card and the own-action check to reuse.
 type wait struct {
-	role    taskview.Actor
-	object  string
-	view    taskview.View
-	updated bool
+	role   taskview.Actor
+	object string
+	view   taskview.View
 }
 
 // waiting says the task waits on the person: a role was found (an empty wait
@@ -27,13 +24,11 @@ type wait struct {
 func (w wait) waiting() bool { return w.role != "" }
 
 // same says the record already covers this waiting: same role, same object.
-// A handler record without an object predates keeping the basis there; it is
-// taken as the current basis, so an upgrade sends no 要求已更新 card.
 func (w wait) same(d notify.Delivery) bool {
 	if d.Role != string(w.role) {
 		return false
 	}
-	return d.Object == w.object || (d.Object == "" && w.role == taskview.ActorAssignee)
+	return d.Object == w.object
 }
 
 // waitingFor judges, from the person's own task view, whether and for what the
@@ -53,10 +48,6 @@ func waitOf(v taskview.View) wait {
 	}
 	w := wait{role: v.NextActor, view: v}
 	switch v.NextActor {
-	case taskview.ActorOwner:
-		if v.Position.WaitingOnSubtasks {
-			w.object = "plan"
-		}
 	case taskview.ActorAddressee:
 		if q := questionFor(v, v.Viewer); q != nil {
 			w.object = q.ID
@@ -64,8 +55,7 @@ func waitOf(v taskview.View) wait {
 	case taskview.ActorReviewer:
 		w.object = resultOf(v)
 	case taskview.ActorAssignee:
-		// A new basis is a new waiting: the handler must act on it again.
-		w.object = strconv.FormatInt(v.Task.BasisVersion, 10)
+		w.object = resultOf(v)
 	}
 	return w
 }

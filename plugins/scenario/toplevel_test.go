@@ -2,8 +2,9 @@ package scenario_test
 
 import (
 	"errors"
-	"github.com/lengzhao/taskloom/cap/taskview"
 	"testing"
+
+	"github.com/lengzhao/taskloom/cap/taskview"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
@@ -45,7 +46,7 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 		t.Fatal("the creating Agent cannot follow its task")
 	}
 	// It works the task like any other: claim and deliver.
-	s, e = f.ex.Open(f.ctx, f.agent, "open-mine", execution.Open{TaskID: id, BasisVersion: 1})
+	s, e = f.ex.Open(f.ctx, f.agent, "open-mine", execution.Open{TaskID: id})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -67,9 +68,6 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 		if _, e = create("owner-"+owner, taskcommand.Create{Owner: owner}); !errors.Is(e, fault.ErrInput) {
 			t.Fatal("owner must be an active person", owner, e)
 		}
-	}
-	if _, e = create("required", taskcommand.Create{Required: true}); !errors.Is(e, fault.ErrInput) {
-		t.Fatal("Required without a parent", e)
 	}
 
 	// Filing under a project still needs the Agent to belong to it.

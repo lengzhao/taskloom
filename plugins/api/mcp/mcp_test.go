@@ -168,7 +168,6 @@ func (f *fixture) ok(name string, args any) map[string]any {
 
 type snapshot struct {
 	Position struct {
-		RoundID string
 	}
 	NextActor string
 	Execution *struct {
@@ -339,7 +338,7 @@ func TestAgentAnswersAQuestionAskedOfIt(t *testing.T) {
 	f.ownerCall("GET", "/tasks/"+id, nil, &w)
 	f.ownerCall("POST", "/tasks/"+id+"/assign", map[string]any{"Subject": "agent"}, nil)
 	f.ownerCall("GET", "/tasks/"+id, nil, &w)
-	f.ownerCall("POST", "/tasks/"+id+"/questions", map[string]string{"RoundID": w.Position.RoundID, "Body": "预计什么时候完成？", "Addressee": "agent"}, nil)
+	f.ownerCall("POST", "/tasks/"+id+"/questions", map[string]string{"Body": "预计什么时候完成？", "Addressee": "agent"}, nil)
 
 	if text, _ := f.tool("inbox", nil); !strings.Contains(text, "addressee") {
 		t.Fatal("agent inbox misses the question", text)
@@ -426,9 +425,9 @@ func TestAgentSplitsATaskThroughMCP(t *testing.T) {
 	if text, isErr := f.tool("create_task", map[string]string{"parent_task_id": id, "title": "资料", "goal": "g", "required": "yes"}); !isErr || !strings.Contains(text, "required") {
 		t.Fatal("bad required accepted", text)
 	}
-	out := f.ok("create_task", map[string]any{"parent_task_id": id, "title": "资料", "goal": "收集资料", "required": true})
+	out := f.ok("create_task", map[string]any{"parent_task_id": id, "title": "资料", "goal": "收集资料"})
 	sub, _ := out["task_id"].(string)
-	if sub == "" || !strings.Contains(out["message"].(string), "必需") {
+	if sub == "" || !strings.Contains(out["message"].(string), "完成或取消") {
 		t.Fatal("create_task", out)
 	}
 	task := f.ok("read_task", map[string]string{"task_id": id})
@@ -509,7 +508,7 @@ func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 // Agent's owner, which the Agent can then claim.
 func TestAgentCreatesTopLevelTaskThroughMCP(t *testing.T) {
 	f := setup(t)
-	if text, isErr := f.tool("create_task", map[string]any{"title": "x", "goal": "g", "required": true}); !isErr || !strings.Contains(text, "ParentID") {
+	if text, isErr := f.tool("create_task", map[string]any{"title": "x", "goal": "g", "required": true}); !isErr || !strings.Contains(text, "required") {
 		t.Fatal("required without a parent accepted", text)
 	}
 	out := f.ok("create_task", map[string]string{"title": "整理周报", "goal": "汇总本周进展", "assignee": "agent"})

@@ -2,6 +2,9 @@ package scenario_test
 
 import (
 	"errors"
+	"slices"
+	"testing"
+
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/delivery"
@@ -10,8 +13,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	"slices"
-	"testing"
 )
 
 func TestOpenQuestionWaitsOnOwnerAndHoldsCompletion(t *testing.T) {
@@ -27,17 +28,13 @@ func TestOpenQuestionWaitsOnOwnerAndHoldsCompletion(t *testing.T) {
 		t.Fatal(e)
 	}
 	s := f.open(t, d)
-	round := s.Position.RoundID
-	if _, e = qs.Ask(f.ctx, f.owner, "self", question.Ask{TaskID: d.Task.ID, RoundID: round, Body: "?"}); !errors.Is(e, fault.ErrInput) {
+	if _, e = qs.Ask(f.ctx, f.owner, "self", question.Ask{TaskID: d.Task.ID, Body: "?"}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("owner asked itself", e)
 	}
-	if _, e = qs.Ask(f.ctx, f.agent, "blank", question.Ask{TaskID: d.Task.ID, RoundID: round, Body: "  "}); !errors.Is(e, fault.ErrInput) {
+	if _, e = qs.Ask(f.ctx, f.agent, "blank", question.Ask{TaskID: d.Task.ID, Body: "  "}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("blank question", e)
 	}
-	if _, e = qs.Ask(f.ctx, f.agent, "stale", question.Ask{TaskID: d.Task.ID, RoundID: "old", Body: "?"}); !errors.Is(e, fault.ErrConflict) {
-		t.Fatal("stale round question", e)
-	}
-	s, e = qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, RoundID: round, Body: "导出格式用 CSV 还是 Excel？"})
+	s, e = qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, Body: "导出格式用 CSV 还是 Excel？"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -92,12 +89,12 @@ func TestOpenQuestionWaitsOnOwnerAndHoldsCompletion(t *testing.T) {
 	}
 }
 
-func TestQuestionFromOldRoundIsObsolete(t *testing.T) {
+func TestCancelledTaskRejectsAnswers(t *testing.T) {
 	f := setup(t, nil)
 	qs := f.questions()
 	d := f.create(t)
 	s := f.open(t, d)
-	s, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, RoundID: s.Position.RoundID, Body: "?"})
+	s, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, Body: "?"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -112,14 +109,7 @@ func TestQuestionFromOldRoundIsObsolete(t *testing.T) {
 	if _, e = qs.Answer(f.ctx, f.owner, "late", question.Answer{TaskID: d.Task.ID, QuestionID: q.ID, Body: "late"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("answered question of inactive task", e)
 	}
-	s = f.read(t, d.Task.ID)
-	if s, e = f.controls.Restart(f.ctx, f.owner, "reopen", flow.Restart{TaskID: d.Task.ID, RoundID: s.Position.RoundID}); e != nil {
-		t.Fatal(e)
-	}
-	if len(s.Questions) != 0 || s.Position.RoundID == q.RoundID {
-		t.Fatal("old-round question carried into new round", s.Questions)
-	}
-	if _, e = qs.Answer(f.ctx, f.owner, "old-round", question.Answer{TaskID: d.Task.ID, QuestionID: q.ID, Body: "x"}); !errors.Is(e, fault.ErrConflict) {
+	if _, e = qs.Answer(f.ctx, f.owner, "cancelled-task", question.Answer{TaskID: d.Task.ID, QuestionID: q.ID, Body: "x"}); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("answered obsolete question", e)
 	}
 }
@@ -133,9 +123,8 @@ func TestQuestionToMemberWaitsOnThem(t *testing.T) {
 	outsider := f.human(t, "outsider")
 	d := f.create(t)
 	s := f.open(t, d)
-	round := s.Position.RoundID
 	ask := func(key, to string) (taskview.Snapshot, error) {
-		return qs.Ask(f.ctx, f.agent, key, question.Ask{TaskID: d.Task.ID, RoundID: round, Body: "这个接口的鉴权怎么配？", Addressee: to})
+		return qs.Ask(f.ctx, f.agent, key, question.Ask{TaskID: d.Task.ID, Body: "这个接口的鉴权怎么配？", Addressee: to})
 	}
 	if _, e := ask("not-member", "nobody"); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("asked a non-member", e)
@@ -202,8 +191,7 @@ func TestCloseQuestionReleasesCompletion(t *testing.T) {
 	helper := f.human(t, "helper")
 	d := f.create(t)
 	s := f.open(t, d)
-	round := s.Position.RoundID
-	asked, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, RoundID: round, Body: "哪个环境？", Addressee: "helper"})
+	asked, e := qs.Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: d.Task.ID, Body: "哪个环境？", Addressee: "helper"})
 	if e != nil {
 		t.Fatal(e)
 	}

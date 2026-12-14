@@ -7,7 +7,6 @@ import (
 	capcommand "github.com/lengzhao/taskloom/cap/command"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
-	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
@@ -21,10 +20,6 @@ func (s *Service) Create(ctx context.Context, token, key string, in api.Create) 
 	var out api.Ref
 	if in.Acceptance != "" && in.Acceptance != flow.AcceptanceManual && in.Acceptance != flow.AcceptanceNone {
 		return out, fault.Input(fault.CodeInvalid, "Acceptance")
-	}
-	if in.Required && in.ParentID == "" {
-		// Required describes a relation that would not exist.
-		return out, fault.Input("relation_needs_parent", "ParentID")
 	}
 	p, e := s.actor(ctx, token)
 	if e != nil {
@@ -55,19 +50,49 @@ func (s *Service) Create(ctx context.Context, token, key string, in api.Create) 
 		if e := validBasis(in.Goal, in.Criteria); e != nil {
 			return nil, e
 		}
-		owner, held, e := s.creation(tx, p, in)
+		var parent task.Task
+		if in.ParentID != "" {
+			var err error
+			parent, err = s.d.Tasks.GetTask(tx, p.Tenant, in.ParentID)
+			if err != nil {
+				return nil, err
+			}
+			if p.Kind == "agent" {
+				if _, err = s.d.Executor.Hold(tx, p, p.Tenant, parent.ID); err != nil {
+					return nil, err
+				}
+			}
+			if err = s.d.Flow.CheckSplit(tx, parent); err != nil {
+				return nil, err
+			}
+		}
+		owner, e := s.creationOwner(tx, p, in, parent)
 		if e != nil {
 			return nil, e
 		}
-		project, e := s.creationProject(tx, p, in)
-		if e != nil {
-			return nil, e
+		project := in.ProjectID
+		if project == "" {
+			project = parent.ProjectID
+		}
+		if project != parent.ProjectID {
+			if err := s.projectOpen(tx, p, project); err != nil {
+				return nil, err
+			}
 		}
 		tags, e := s.tags(tx, p.Tenant, nil, in.Tags, nil)
 		if e != nil {
 			return nil, e
 		}
-		t := task.Task{ProjectID: project, Tenant: p.Tenant, ID: id(), Title: in.Title, Goal: in.Goal, Criteria: in.Criteria, Owner: owner, BasisVersion: 1, Tags: tags}
+		childID := id()
+		if in.ParentID != "" {
+			if _, err := s.append(tx, p, parent, plan.KindChanged, "新增子任务 "+childID, ""); err != nil {
+				return nil, err
+			}
+			if err := s.event(tx, parent); err != nil {
+				return nil, err
+			}
+		}
+		t := task.Task{ParentID: in.ParentID, ProjectID: project, Tenant: p.Tenant, ID: childID, Title: in.Title, Goal: in.Goal, Criteria: in.Criteria, Owner: owner, Tags: tags}
 		if e := s.d.Tasks.CreateTask(tx, t); e != nil {
 			return nil, e
 		}
@@ -91,17 +116,12 @@ func (s *Service) Create(ctx context.Context, token, key string, in api.Create) 
 				return nil, e
 			}
 		}
-		if in.ParentID != "" {
-			// The placement announces the new task and its parent itself.
-			if e := s.d.Placer.Apply(tx, p, plan.Placement{ChildID: t.ID, ParentID: in.ParentID, Required: in.Required}); e != nil {
+		if in.ParentID != "" && p.Kind == "agent" {
+			if e := s.d.Executor.RecordProgress(tx, p, p.Tenant, in.ParentID); e != nil {
 				return nil, e
 			}
-			if held != nil {
-				if e := s.d.Executor.Follow(tx, *held); e != nil {
-					return nil, e
-				}
-			}
-		} else if e := s.event(tx, t); e != nil {
+		}
+		if e := s.event(tx, t); e != nil {
 			return nil, e
 		}
 		// A creator who does not own the task follows it as a participant.
@@ -135,54 +155,40 @@ func (s *Service) mayAssign(ctx context.Context, p identity.Principal, taskID, s
 	return az.ErrForbidden
 }
 
-// creation decides who owns a new task; a top-level task and a subtask
-// differ only in ParentID. Owner may name any active person. Otherwise a
-// person owns what they create; an Agent's subtask belongs to the parent's
-// owner and its top-level task to the Agent's own owner. An Agent creates
-// subtasks only under the task it holds the current execution of, returned
-// so that execution can follow the parent's basis.
-func (s *Service) creation(ctx context.Context, p identity.Principal, in api.Create) (string, *execution.Execution, error) {
-	var held *execution.Execution
+// creationOwner defaults an Agent's subtask to the parent owner.
+func (s *Service) creationOwner(ctx context.Context, p identity.Principal, in api.Create, parent task.Task) (string, error) {
 	owner := p.ID
 	switch p.Kind {
 	case "human":
 	case "agent":
 		owner = p.OwnerID
 		if in.ParentID != "" {
-			v, e := s.d.Executor.Hold(ctx, p, p.Tenant, in.ParentID)
-			if e != nil {
-				return "", nil, e
-			}
-			parent, e := s.d.Tasks.GetTask(ctx, p.Tenant, in.ParentID)
-			if e != nil {
-				return "", nil, e
-			}
-			held, owner = &v, parent.Owner
+			owner = parent.Owner
 		}
 	default:
-		return "", nil, az.ErrForbidden
+		return "", az.ErrForbidden
 	}
 	if in.Owner == "" {
 		if p.Kind == "agent" && in.ParentID == "" {
 			ok, e := s.person(ctx, p.Tenant, owner)
 			if e != nil {
-				return "", nil, e
+				return "", e
 			}
 			if !ok {
 				// The Agent's owner has left; someone must answer for the task.
-				return "", nil, fault.Input("owner_ambiguous", "Owner")
+				return "", fault.Input("owner_ambiguous", "Owner")
 			}
 		}
-		return owner, held, nil
+		return owner, nil
 	}
 	ok, e := s.person(ctx, p.Tenant, in.Owner)
 	if e != nil {
-		return "", nil, e
+		return "", e
 	}
 	if !ok {
-		return "", nil, fault.Input("owner_not_person", "Owner")
+		return "", fault.Input("owner_not_person", "Owner")
 	}
-	return in.Owner, held, nil
+	return in.Owner, nil
 }
 
 // person says whether subject is an active human member.
@@ -192,25 +198,6 @@ func (s *Service) person(ctx context.Context, tenant, subject string) (bool, err
 	}
 	people, e := s.d.Members.ListActiveMembers(ctx, tenant, az.MemberQuery{Subject: subject, Kind: "human"})
 	return len(people) == 1, e
-}
-
-// creationProject decides the project a new task is filed under; it never
-// changes afterwards. A requested project needs filing rights there, unless it
-// is the parent's own. A subtask that names none shares its parent's project:
-// the parent is already shared with that project's people, so it needs no
-// filing rights, even when that project is archived.
-func (s *Service) creationProject(ctx context.Context, p identity.Principal, in api.Create) (string, error) {
-	if in.ParentID == "" {
-		return in.ProjectID, s.projectOpen(ctx, p, in.ProjectID)
-	}
-	parent, e := s.d.Tasks.GetTask(ctx, p.Tenant, in.ParentID)
-	if e != nil {
-		return "", e
-	}
-	if in.ProjectID == "" || in.ProjectID == parent.ProjectID {
-		return parent.ProjectID, nil
-	}
-	return in.ProjectID, s.projectOpen(ctx, p, in.ProjectID)
 }
 
 // projectOpen checks that p may file a task under project id: the project is

@@ -32,7 +32,6 @@ import (
 // the payload inside the channel's size limits.
 type Value struct {
 	A string `json:"a"`
-	B int64  `json:"b,omitempty"` // task basis shown by a topic delegation button
 	T string `json:"t"`
 	Q string `json:"q,omitempty"`
 	C string `json:"c,omitempty"`

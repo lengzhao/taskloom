@@ -137,7 +137,7 @@ func (s *Store) LatestReview(ctx context.Context, tenant, taskID, resultCommitID
 	if c.Kind == acceptance.KindApproved {
 		outcome = acceptance.OutcomeApproved
 	}
-	return acceptance.Review{CommitID: c.RefID, Reviewer: c.Author, Outcome: outcome, Reason: c.Body, BasisVersion: c.BasisVersion}, nil
+	return acceptance.Review{CommitID: c.RefID, Reviewer: c.Author, Outcome: outcome, Reason: c.Body}, nil
 }
 
 // unmarshalCommit restores a stored commit; its tenant is the key's, never

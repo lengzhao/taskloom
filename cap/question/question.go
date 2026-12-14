@@ -1,4 +1,4 @@
-// Package question records requests for input raised inside a task round.
+// Package question records requests for input raised on a task.
 // The question and answer text live only in immutable commits; a Question
 // keeps the references commits cannot carry. Who asked and when are the
 // question commit's author and time; it is open until AnswerCommitID is set,
@@ -7,20 +7,18 @@ package question
 
 import "context"
 
-// Question is open until its addressee answers it. It never becomes current
-// again in another round: a question from an older round or an inactive task
-// is obsolete without any write, so Cancel and reopening need not touch it.
+// Cancelled tasks retain unanswered questions for history.
 type Question struct {
-	Tenant, TaskID, ID, RoundID string
-	CommitID, Addressee         string
-	AnswerCommitID              string
+	Tenant, TaskID, ID  string
+	CommitID, Addressee string
+	AnswerCommitID      string
 }
 
 // Reader is the read-only view used by queries and the completion gate.
 type Reader interface {
-	// OpenQuestions lists unanswered questions of exactly this round in the
+	// OpenQuestions lists unanswered questions in the
 	// order their commits were appended.
-	OpenQuestions(ctx context.Context, tenant, taskID, roundID string) ([]Question, error)
+	OpenQuestions(ctx context.Context, tenant, taskID string) ([]Question, error)
 	GetQuestion(ctx context.Context, tenant, taskID, id string) (Question, error)
 }
 

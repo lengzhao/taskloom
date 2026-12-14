@@ -19,11 +19,11 @@ type Commit struct {
 	Links []Link   `json:",omitempty"`
 	// Options and Recommended are set only on a question commit: the ready
 	// answers it offers and the one its asker recommends (see cap/question).
-	Options      []string `json:",omitempty"`
-	Recommended  string   `json:",omitempty"`
-	BasisVersion int64
-	CreatedAt    time.Time
-	Sequence     int64
+	Options     []string `json:",omitempty"`
+	Recommended string   `json:",omitempty"`
+
+	CreatedAt time.Time
+	Sequence  int64
 }
 
 // Link is an external reference. Its target may change or vanish; Taskloom

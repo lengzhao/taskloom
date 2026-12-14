@@ -41,11 +41,8 @@ func TestOwnerFollowsAndTakesOverOwnAgentsWork(t *testing.T) {
 		t.Fatal("owner cannot guide their Agent", e)
 	}
 	v, _ := f.query.Read(f.ctx, boss, id, taskview.TimelineFilter{})
-	if !v.CanAssign || v.CanManage || v.CanEdit {
-		t.Fatal("owner hands on the work but does not manage the task", v.CanAssign, v.CanManage, v.CanEdit)
-	}
-	if _, e = f.tasks.Edit(f.ctx, boss, "boss-edit", taskcommand.Edit{TaskID: id, Goal: "x", BasisVersion: v.Task.BasisVersion}); !errors.Is(e, az.ErrForbidden) {
-		t.Fatal("owner of the Agent edited the task", e)
+	if !v.CanAssign || v.CanManage {
+		t.Fatal("owner hands on the work but does not manage the task", v.CanAssign, v.CanManage)
 	}
 
 	// Taking over: the owner reassigns the work to themself and handles it.

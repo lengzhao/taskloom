@@ -54,6 +54,7 @@ var migrations = []migration{
 	{"notify/004", "notify-topic-root-index+delivery-message-index+chat-origins-v1", []any{&notifyTopicRootIndex{}, &notifyDeliveryMessageIndex{}, &notifyOriginRow{}}, nil},
 	{"notify/005", "notify-task-origin-index-v1", []any{&notifyOriginTaskIndex{}}, nil},
 	{"task/002", "inbox-owner-addressee-and-assignee-index-v1", []any{&taskRecord{}, &questionRecord{}, &assignmentIndex{}}, backfillInbox},
+	{"task/003", "immutable-task-tree-v1", []any{&treeTask{}}, nil},
 }
 
 func migrate(ctx context.Context, db *gorm.DB, driver string) error {
@@ -107,6 +108,16 @@ func migrate(ctx context.Context, db *gorm.DB, driver string) error {
 				}
 				if result.RowsAffected == 1 && row.Complete {
 					continue
+				}
+				// Old rounds and replacement bases cannot safely be collapsed.
+				if m.id == "task/003" {
+					var count int64
+					if err := tx.Model(&taskRow{}).Count(&count).Error; err != nil {
+						return err
+					}
+					if count != 0 {
+						return fmt.Errorf("incompatible schema: legacy tasks require offline conversion before task/003")
+					}
 				}
 				if result.RowsAffected == 0 {
 					if err := tx.Create(&migrationRecord{ID: m.id, Checksum: known[m.id]}).Error; err != nil {

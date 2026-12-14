@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"os"
+	"testing"
+
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/pluginkit/build"
 	"github.com/lengzhao/taskloom/cap/acceptance"
@@ -14,9 +18,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/config"
-	"net/http"
-	"os"
-	"testing"
 )
 
 type collisionAPI struct{}
@@ -126,7 +127,7 @@ func TestPostReviewFailureRollsBackEveryResultFact(t *testing.T) {
 	if _, e = f.commits.Get(f.ctx, "t", d.Task.ID, captured.Result.CommitID); !errors.Is(e, fault.ErrNotFound) {
 		t.Fatal("commit survived", e)
 	}
-	if cur, e := f.deliveries.CurrentResult(f.ctx, "t", d.Task.ID, captured.Position.RoundID); e == nil && cur.CommitID == captured.Result.CommitID {
+	if cur, e := f.deliveries.CurrentResult(f.ctx, "t", d.Task.ID); e == nil && cur.CommitID == captured.Result.CommitID {
 		t.Fatal("result registration survived")
 	}
 	if _, e = f.reviews.LatestReview(f.ctx, "t", d.Task.ID, captured.Result.CommitID); !errors.Is(e, fault.ErrNotFound) {

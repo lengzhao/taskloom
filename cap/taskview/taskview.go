@@ -24,7 +24,7 @@ const (
 	ActorOwner    Actor = "owner"
 	ActorAssignee Actor = "assignee"
 	ActorReviewer Actor = "reviewer"
-	// ActorAddressee means whoever an open question of this round was asked of.
+	// ActorAddressee means whoever an open question of the task was asked of.
 	ActorAddressee Actor = "addressee"
 )
 
@@ -50,16 +50,17 @@ type OpenQuestion struct {
 // Reason explains why an action is not available to the viewer now.
 type Reason struct{ Code, Message string }
 
-// PlanTask is a readable neighbour in the work breakdown. For a parent,
-// Required says whether this task is required by it.
+// PlanTask is a readable neighbour in the work breakdown.
 type PlanTask struct {
 	TaskID, Title string
-	Required      bool
-	Status        flow.Phase
-	State         flow.Step
+
+	Status flow.Phase
+	State  flow.Step
 }
 
 type Snapshot struct {
+	// CanSplit says the viewer may create a child under this task.
+	CanSplit bool
 	// Viewer is the caller's subject; the other per-viewer fields are judged for it.
 	Viewer       string
 	ResultCommit *commit.Commit
@@ -75,16 +76,16 @@ type Snapshot struct {
 	Execution                                           *execution.Execution
 	Result                                              *delivery.Result
 	Review                                              *acceptance.Review
-	// Questions are the open requests for input of the current active round,
+	// Questions are the open requests for input of the active task,
 	// with the asking commit's author, text and time so a reader need not
 	// find that commit in the timeline.
 	Questions []OpenQuestion `json:",omitempty"`
 	// Parent and Children are the direct relations the viewer may read; a
-	// relation grants no access. HiddenRequired says only that a required
+	// relation grants no access. HiddenChildren says only that a
 	// subtask exists that the viewer cannot read.
 	Parent         *PlanTask  `json:",omitempty"`
 	Children       []PlanTask `json:",omitempty"`
-	HiddenRequired bool       `json:",omitempty"`
+	HiddenChildren bool       `json:",omitempty"`
 	// Participants are the task's current participants, the subjects a
 	// question may name as Addressee besides the owner.
 	Participants []string `json:",omitempty"`
@@ -95,6 +96,7 @@ type Snapshot struct {
 // not a secret; its title shows only if readable), who must act next and when
 // its timeline last changed. ForMe says the caller is that next actor.
 type Summary struct {
+	CanSplit bool
 	// DelegatedBy is disclosed only to the assigned Agent when its own
 	// human owner made the current assignment.
 	DelegatedBy string `json:",omitempty"`
@@ -117,7 +119,7 @@ type Summary struct {
 // ListFilter narrows the task list. IDs, when given, limits it to those tasks
 // (at most task.MaxPick), so a client can refresh only what changed. Mine
 // keeps the caller's work: tasks waiting on the caller first, then tasks the
-// caller owns or handles that wait on their required subtasks.
+// caller owns or handles that wait on their subtasks.
 //
 // Limit, when set (1..MaxListLimit), returns one page of at most Limit rows
 // and a next cursor; Cursor continues after the previous page. Pages are in
@@ -147,10 +149,10 @@ const MaxQueryWords = 8
 type View struct {
 	Task task.Task
 	Snapshot
-	Commits             []commit.Commit
-	Earlier             bool `json:",omitempty"`
-	More                bool `json:",omitempty"`
-	CanEdit, CanComment bool
+	Commits    []commit.Commit
+	Earlier    bool `json:",omitempty"`
+	More       bool `json:",omitempty"`
+	CanComment bool
 }
 
 // TimelineFilter selects a page. After, when non-nil (including zero),

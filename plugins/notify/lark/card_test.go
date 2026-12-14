@@ -206,7 +206,7 @@ func TestAgentControl(t *testing.T) {
 	agents := []agentOption{{"a", "A"}, {"b", "B"}, {"c", "C"}, {"d", "D"}}
 	for _, n := range []int{0, 1, 2, 4} {
 		for _, body := range [][]byte{
-			renderTopicRoot(topicInput{TaskID: "task", Basis: 1, Agents: agents[:n]}),
+			renderTopicRoot(topicInput{TaskID: "task", Agents: agents[:n]}),
 			renderCard(cardInput{TaskID: "task", Role: "assignee", Agents: agents[:n]}),
 		} {
 			c := parse(t, body)

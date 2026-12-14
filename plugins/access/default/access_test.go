@@ -3,13 +3,14 @@ package access_test
 import (
 	"context"
 	"errors"
+	"testing"
+
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/task"
 	access "github.com/lengzhao/taskloom/plugins/access/default"
-	"testing"
 )
 
 // Neither provider exposes a write method: access decisions cannot mutate facts.
@@ -32,7 +33,7 @@ func TestReadOnlyProvidersAreSufficient(t *testing.T) {
 	}
 	ctx := context.Background()
 	p := identity.Principal{Tenant: "t", ID: "owner", Kind: "human"}
-	if e = s.Check(ctx, p, "task.edit", "task"); e != nil {
+	if e = s.Check(ctx, p, "task.plan", "task"); e != nil {
 		t.Fatal(e)
 	}
 	p.ID = "other"
@@ -91,7 +92,7 @@ func TestTaskWritesImplyRead(t *testing.T) {
 						for _, id := range []string{"owner", "other"} {
 							p := identity.Principal{Tenant: "t", ID: id, Kind: kind, CredentialID: "c"}
 							read := s.Check(ctx, p, "task.read", "task")
-							for _, op := range []string{"task.edit", "commit.append", "participant.set", "execution.assign", "execution.open", "result.submit", "result.review", "task.cancel", "task.restart", "task.owner"} {
+							for _, op := range []string{"task.plan", "commit.append", "participant.set", "execution.assign", "execution.open", "result.submit", "result.review", "task.cancel", "task.owner"} {
 								if s.Check(ctx, p, op, "task") == nil && read != nil {
 									t.Fatalf("%s allowed without task.read: role=%s participant=%v assigned=%v assigner=%s kind=%s id=%s", op, role, participant, assigned, assigner, kind, id)
 								}
@@ -134,7 +135,7 @@ func TestProjectMembersActAsParticipants(t *testing.T) {
 				t.Fatal(p.ID, op, e)
 			}
 		}
-		for _, op := range []string{"task.edit", "participant.set", "execution.assign", "task.cancel", "task.restart", "task.plan", "task.owner", "result.review"} {
+		for _, op := range []string{"task.plan", "participant.set", "execution.assign", "task.cancel", "task.owner", "result.review"} {
 			// The project's owner (a person) may change who handles a filed task.
 			if op == "execution.assign" && p.ID == "lead" {
 				if e := s.Check(ctx, p, op, "task"); e != nil {
@@ -310,7 +311,7 @@ func TestOwnerActsForOwnAgents(t *testing.T) {
 	ctx := context.Background()
 	boss := identity.Principal{Tenant: "t", ID: "boss", Kind: "human"}
 	participantOps := []string{"task.read", "commit.append", "file.upload"}
-	never := []string{"task.edit", "participant.set", "task.cancel", "task.restart", "task.plan", "task.split", "task.owner", "task.tag", "result.review", "result.submit", "execution.open"}
+	never := []string{"task.plan", "participant.set", "task.cancel", "task.plan", "task.split", "task.owner", "task.tag", "result.review", "result.submit", "execution.open"}
 	check := func(w agentWorld, tasks task.Reader, p identity.Principal, op string) error {
 		s, e := access.New(access.Deps{Store: w, Tasks: tasks, Projects: botProjects{}, Principals: people{}})
 		if e != nil {

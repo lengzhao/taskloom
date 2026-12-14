@@ -107,9 +107,8 @@ func TestReplyTextKinds(t *testing.T) {
 		"comment": "bot（留言）：hi", "question": "bot（提问）：hi", "answer": "bot（回答）：hi",
 		"result": "bot（提交结果）：hi", "review.approved": "bot（验收通过）：hi",
 		"review.rejected": "bot（验收退回）：hi", "question.closed": "bot（关闭问题）：hi",
-		"task.owner": "bot：更换负责人", "plan.changed": "bot：调整了子任务", "task.created": "bot：创建了任务",
-		"task.project": "bot：归入项目", "task.basis": "bot：修改了任务要求", "weird.kind": "bot：weird.kind",
-		"task.renamed": "bot：改名为「hi」",
+		"task.owner": "bot：更换负责人", "plan.changed": "bot：新增了子任务", "task.created": "bot：创建了任务",
+		"task.project": "bot：归入项目", "weird.kind": "bot：weird.kind",
 	}
 	for kind, want := range cases {
 		mt, p := replyParas(t, commit.Commit{Kind: kind, Body: "hi"}, "http://l")

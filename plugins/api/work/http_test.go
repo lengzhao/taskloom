@@ -30,16 +30,15 @@ type problem struct{ Code, Message, Field string }
 type view struct {
 	Task struct {
 		ID, Title, Owner string
-		BasisVersion     int64
 	}
 	Position struct {
-		Status, State, Waiting, RoundID string
-		WaitingOnSubtasks               bool
+		Status, State, Waiting string
+		WaitingOnSubtasks      bool
 	}
 	NextActor, Assignee string
 	Execution           *struct {
-		ID, RoundID string
-		Writable    bool
+		ID       string
+		Writable bool
 	}
 	Result    *struct{ CommitID string }
 	Review    *struct{ Outcome string }
@@ -198,25 +197,21 @@ func (f *fixture) create(title string, extra map[string]any) view {
 func (f *fixture) claim(v view) view {
 	f.t.Helper()
 	f.ok(f.owner, "POST", "/tasks/"+v.Task.ID+"/assign", map[string]any{"Subject": "agent"})
-	got := f.ok(f.agent, "POST", "/tasks/"+v.Task.ID+"/start", map[string]any{"BasisVersion": v.Task.BasisVersion})
+	got := f.ok(f.agent, "POST", "/tasks/"+v.Task.ID+"/start", map[string]any{})
 	if got.Execution == nil || !got.Execution.Writable {
 		f.t.Fatalf("claim %+v", got)
 	}
 	return got
 }
 
-// Cancelling fences the running execution; restart pins the round the caller
-// saw and opens a new one that can be claimed again.
-func TestCancelRestartAndNewRound(t *testing.T) {
+func TestCancelIsFinal(t *testing.T) {
 	f := setup(t)
 	v := f.claim(f.create("取消重开", nil))
-	id, old, round1 := v.Task.ID, v.Execution.ID, v.Position.RoundID
+	id, old := v.Task.ID, v.Execution.ID
 
 	// Only the owner or an administrator cancels.
 	f.fail(f.bob, "POST", "/tasks/"+id+"/cancel", map[string]any{}, 403, "forbidden")
 	f.fail(f.agent, "POST", "/tasks/"+id+"/cancel", map[string]any{}, 403, "forbidden")
-	// Restart is only for cancelled tasks.
-	f.fail(f.owner, "POST", "/tasks/"+id+"/restart", map[string]any{"RoundID": round1}, 409, "not_cancelled")
 
 	v = f.ok(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{})
 	if v.Position.Status != "cancelled" || v.Position.Waiting != "任务已取消" || v.NextActor != "" || v.Execution == nil || v.Execution.Writable {
@@ -225,42 +220,7 @@ func TestCancelRestartAndNewRound(t *testing.T) {
 	// The old execution can no longer deliver; a second cancel conflicts.
 	f.fail(f.agent, "POST", "/tasks/"+id+"/results", map[string]any{"ExecutionID": old, "Body": "late"}, 409, "task_not_active")
 	f.fail(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{}, 409, "task_not_active")
-	f.fail(f.agent, "POST", "/tasks/"+id+"/start", map[string]any{"BasisVersion": v.Task.BasisVersion}, 409, "task_not_active")
-	// Only the owner or an administrator restarts.
-	f.fail(f.bob, "POST", "/tasks/"+id+"/restart", map[string]any{"RoundID": round1}, 403, "forbidden")
-
-	v = f.ok(f.owner, "POST", "/tasks/"+id+"/restart", map[string]any{"RoundID": round1})
-	round2 := v.Position.RoundID
-	if v.Position.Status != "active" || round2 == "" || round2 == round1 {
-		t.Fatalf("restart %+v", v.Position)
-	}
-	// The execution of the old round stays fenced in the new round.
-	f.fail(f.agent, "POST", "/tasks/"+id+"/results", map[string]any{"ExecutionID": old, "Body": "late"}, 409, "execution_fenced")
-
-	// A restart that pins an earlier round conflicts and changes nothing.
-	f.ok(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{})
-	f.fail(f.owner, "POST", "/tasks/"+id+"/restart", map[string]any{"RoundID": round1}, 409, "round_changed")
-	if now := f.ok(f.owner, "GET", "/tasks/"+id, nil); now.Position.Status != "cancelled" || now.Position.RoundID != round2 {
-		t.Fatalf("stale restart changed the task %+v", now.Position)
-	}
-	v = f.ok(f.owner, "POST", "/tasks/"+id+"/restart", map[string]any{"RoundID": round2})
-	round3 := v.Position.RoundID
-	if v.Position.Status != "active" || round3 == round2 || round3 == round1 {
-		t.Fatalf("second restart %+v", v.Position)
-	}
-
-	// The assignment survives; the agent claims the new round and delivers.
-	if v.Assignee != "agent" {
-		t.Fatalf("assignee after restart %+v", v)
-	}
-	v = f.ok(f.agent, "POST", "/tasks/"+id+"/start", map[string]any{"BasisVersion": v.Task.BasisVersion})
-	if v.Execution == nil || v.Execution.ID == old || v.Execution.RoundID != round3 || !v.Execution.Writable {
-		t.Fatalf("claim in new round %+v", v.Execution)
-	}
-	v = f.ok(f.agent, "POST", "/tasks/"+id+"/results", map[string]any{"ExecutionID": v.Execution.ID, "Body": "done"})
-	if v.Position.State != "accepting" || v.Position.RoundID != round3 || v.NextActor != "reviewer" {
-		t.Fatalf("delivery in new round %+v", v)
-	}
+	f.fail(f.agent, "POST", "/tasks/"+id+"/start", map[string]any{}, 409, "task_not_active")
 }
 
 // Handing over ownership pins the owner the caller saw; only the owner or an
@@ -290,49 +250,32 @@ func TestOwnerHandover(t *testing.T) {
 }
 
 // Placing a task in the work breakdown pins the relation the caller saw; the
-// child must be newer than its parent and the caller must plan both. A
-// required subtask then holds the parent, and an open question still names
-// whom the parent waits on.
 func TestParentPlacement(t *testing.T) {
 	f := setup(t)
 	parent := f.create("父任务", nil)
-	child := f.create("子任务", nil)
-	path := "/tasks/" + child.Task.ID + "/parent"
-
-	f.fail(f.bob, "POST", path, map[string]any{"ParentID": parent.Task.ID, "Required": true}, 403, "forbidden")
-	f.fail(f.agent, "POST", path, map[string]any{"ParentID": parent.Task.ID, "Required": true}, 403, "forbidden")
-	// The parent cannot sit under its newer child.
-	f.fail(f.owner, "POST", "/tasks/"+parent.Task.ID+"/parent", map[string]any{"ParentID": child.Task.ID}, 409, "parent_newer")
-
-	v := f.ok(f.owner, "POST", path, map[string]any{"ParentID": parent.Task.ID, "Required": true})
-	if v.Parent == nil || v.Parent.TaskID != parent.Task.ID || !v.Parent.Required {
+	v := f.create("子任务", map[string]any{"ParentID": parent.Task.ID})
+	if v.Parent == nil || v.Parent.TaskID != parent.Task.ID {
 		t.Fatalf("placed child %+v", v.Parent)
 	}
-	// Placing again from a read that showed a root task conflicts.
-	f.fail(f.owner, "POST", path, map[string]any{"ParentID": parent.Task.ID, "Required": false}, 409, "parent_changed")
 
 	// The required subtask holds the parent; nobody on the parent is waited on.
 	p := f.ok(f.owner, "GET", "/tasks/"+parent.Task.ID, nil)
-	if !p.Position.WaitingOnSubtasks || p.Position.Waiting != "等待必需子任务完成" || p.NextActor != "" {
+	if !p.Position.WaitingOnSubtasks || p.Position.Waiting != "等待子任务结束" || p.NextActor != "" {
 		t.Fatalf("parent waits on subtask %+v %q", p.Position, p.NextActor)
 	}
 	// The agent works on the parent and asks the owner; Waiting still names the
 	// subtask while NextActor names the addressee (docs/api.md NextActor).
 	p = f.claim(p)
 	f.fail(f.agent, "POST", "/tasks/"+parent.Task.ID+"/results", map[string]any{"ExecutionID": p.Execution.ID, "Body": "early"}, 409, "required_children_pending")
-	p = f.ok(f.agent, "POST", "/tasks/"+parent.Task.ID+"/questions", map[string]any{"RoundID": p.Position.RoundID, "Body": "范围包括哪些？"})
-	if len(p.Questions) != 1 || p.Questions[0].Addressee != "owner" || p.NextActor != "addressee" || !p.Position.WaitingOnSubtasks || p.Position.Waiting != "等待必需子任务完成" {
+	p = f.ok(f.agent, "POST", "/tasks/"+parent.Task.ID+"/questions", map[string]any{"Body": "范围包括哪些？"})
+	if len(p.Questions) != 1 || p.Questions[0].Addressee != "owner" || p.NextActor != "addressee" || !p.Position.WaitingOnSubtasks || p.Position.Waiting != "等待子任务结束" {
 		t.Fatalf("subtask and question %+v %q %+v", p.Position, p.NextActor, p.Questions)
 	}
 	p = f.ok(f.owner, "POST", "/tasks/"+parent.Task.ID+"/questions/"+p.Questions[0].ID+"/answer", map[string]any{"Body": "只含本周"})
 	if len(p.Questions) != 0 || p.NextActor != "" || !p.Position.WaitingOnSubtasks {
 		t.Fatalf("after answer %+v %q", p.Position, p.NextActor)
 	}
-	// Making the subtask optional releases the parent to its own executor.
-	v = f.ok(f.owner, "POST", path, map[string]any{"ParentID": parent.Task.ID, "Required": false, "SeenParentID": parent.Task.ID, "SeenRequired": true})
-	if v.Parent == nil || v.Parent.Required {
-		t.Fatalf("optional child %+v", v.Parent)
-	}
+	f.ok(f.owner, "POST", "/tasks/"+v.Task.ID+"/cancel", map[string]any{})
 	if p = f.ok(f.owner, "GET", "/tasks/"+parent.Task.ID, nil); p.Position.WaitingOnSubtasks {
 		t.Fatalf("parent still waits %+v", p.Position)
 	}
@@ -349,7 +292,7 @@ func TestForeignTenantCannotReachTask(t *testing.T) {
 	if v.Result == nil {
 		t.Fatalf("result %+v", v)
 	}
-	commitID, round := v.Result.CommitID, v.Position.RoundID
+	commitID := v.Result.CommitID
 
 	denied := func(token, method, path string, body any) {
 		t.Helper()
@@ -358,7 +301,7 @@ func TestForeignTenantCannotReachTask(t *testing.T) {
 		if status != 403 && status != 404 {
 			t.Fatalf("%s %s: %d %s", method, path, status, raw)
 		}
-		for _, leak := range []string{"xyz", id, exec, commitID, round} {
+		for _, leak := range []string{"xyz", id, exec, commitID} {
 			if strings.Contains(string(raw), leak) {
 				t.Fatalf("%s %s leaks %q: %s", method, path, leak, raw)
 			}
@@ -367,10 +310,10 @@ func TestForeignTenantCannotReachTask(t *testing.T) {
 	for _, token := range []string{f.foreignOwner, f.foreignAgent} {
 		denied(token, "GET", "/tasks/"+id, nil)
 		denied(token, "POST", "/tasks/"+id+"/assign", map[string]any{"Subject": "agent"})
-		denied(token, "POST", "/tasks/"+id+"/start", map[string]any{"BasisVersion": v.Task.BasisVersion})
+		denied(token, "POST", "/tasks/"+id+"/start", map[string]any{})
 		denied(token, "POST", "/tasks/"+id+"/results", map[string]any{"ExecutionID": exec, "Body": "foreign"})
 		denied(token, "POST", "/tasks/"+id+"/review", map[string]any{"CommitID": commitID, "Outcome": "approved", "Reason": "ok"})
-		denied(token, "POST", "/tasks/"+id+"/questions", map[string]any{"RoundID": round, "Body": "?"})
+		denied(token, "POST", "/tasks/"+id+"/questions", map[string]any{"Body": "?"})
 		denied(token, "POST", "/tasks/"+id+"/cancel", map[string]any{})
 		denied(token, "POST", "/tasks/"+id+"/owner", map[string]any{"Owner": "owner", "SeenOwner": "owner"})
 		// A foreign task answers exactly like a missing one, so existence does not leak.
@@ -395,4 +338,19 @@ func TestForeignTenantCannotReachTask(t *testing.T) {
 		t.Fatalf("foreign calls changed the task %+v", now)
 	}
 	f.ok(f.owner, "POST", "/tasks/"+id+"/review", map[string]any{"CommitID": commitID, "Outcome": "approved", "Reason": "符合"})
+}
+
+func TestRemovedTaskMutations(t *testing.T) {
+	f := setup(t)
+	v := f.create("fixed", nil)
+	for _, suffix := range []string{"", "/rename", "/parent", "/restart"} {
+		method := "POST"
+		if suffix == "" {
+			method = "PATCH"
+		}
+		code, _ := f.call(f.owner, method, "/tasks/"+v.Task.ID+suffix, map[string]any{})
+		if code != 404 && code != 405 {
+			t.Errorf("%s: %d", suffix, code)
+		}
+	}
 }

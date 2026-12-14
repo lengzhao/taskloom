@@ -4,11 +4,8 @@
 // to are skipped on the next read of them, so nobody is told about their own move.
 let freshIDs = new Set(), ownWrites = new Set(), inboxSeen = false;
 const ARRIVAL_LABEL = { owner: '等你安排', assignee: '分配给你处理', reviewer: '等你验收', addressee: '有人向你提问' };
-function needsPlan(row) {
-  return row?.ForMe && row.NextActor === 'owner' && row.Position.WaitingOnSubtasks;
-}
 function arrivalLabel(id, actor) {
-  return needsPlan(overview.get(id)) ? '等你调整计划' : ARRIVAL_LABEL[actor];
+  return ARRIVAL_LABEL[actor];
 }
 function wrote(path, out) {
   const m = path.match(/^\/tasks\/([^/?]+)/);

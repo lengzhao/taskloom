@@ -3,6 +3,7 @@ package taskview
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -26,6 +27,22 @@ func TestAllowedOnlyHidesDenials(t *testing.T) {
 		ok, err := q.allowed(context.Background(), identity.Principal{}, "task.read", "task")
 		if ok != tc.ok || err != tc.want {
 			t.Fatal(tc, ok, err)
+		}
+	}
+}
+
+// Check the actual dependency type, so widening QueryDeps.Flow to the full
+// controller fails even when every configured implementation still builds.
+func TestQueryFlowReadOnly(t *testing.T) {
+	field, ok := reflect.TypeFor[QueryDeps]().FieldByName("Flow")
+	if !ok || field.Type.Kind() != reflect.Interface {
+		t.Fatal("expected a flow interface")
+	}
+	for method := range field.Type.NumMethod() {
+		switch name := field.Type.Method(method).Name; name {
+		case "Read", "ReadFacts", "CheckSubmit":
+		default:
+			t.Errorf("unexpected flow capability in query: %s", name)
 		}
 	}
 }

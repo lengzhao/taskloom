@@ -45,7 +45,7 @@ func Run[T any](ctx context.Context, h capcommand.Handler, token, key, operation
 }
 
 // Load reads the task and its position; commands pin their own targets.
-func Load(ctx context.Context, tasks task.Reader, fl flow.Controller, p identity.Principal, taskID string) (task.Task, flow.Position, error) {
+func Load(ctx context.Context, tasks task.Reader, fl flow.Reader, p identity.Principal, taskID string) (task.Task, flow.Position, error) {
 	t, e := tasks.GetTask(ctx, p.Tenant, taskID)
 	if e != nil {
 		return t, flow.Position{}, e
@@ -57,7 +57,7 @@ func Load(ctx context.Context, tasks task.Reader, fl flow.Controller, p identity
 // Finish lets the flow derive completion from the facts just written and
 // announces the change, also to the direct parent whose view of its subtasks
 // may change with it; the Ref carries the round the task is now in.
-func Finish(ctx context.Context, fl flow.Controller, events record.EventWriter, t task.Task) (flow.Ref, error) {
+func Finish(ctx context.Context, fl flow.Completion, events record.EventWriter, t task.Task) (flow.Ref, error) {
 	pos, e := fl.Refresh(ctx, t)
 	if e != nil {
 		return flow.Ref{}, e

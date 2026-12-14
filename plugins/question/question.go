@@ -28,7 +28,7 @@ import (
 type QuestionDeps struct {
 	Commands  command.Handler    `json:"commands"`
 	Tasks     task.Reader        `json:"tasks"`
-	Flow      flow.Controller    `json:"flow"`
+	Flow      TaskFlow           `json:"flow"`
 	Commits   commit.Log         `json:"commits"`
 	Questions question.Store     `json:"questions"`
 	Progress  execution.Progress `json:"progress"`
@@ -268,4 +268,10 @@ func (m *QuestionModule) Close(ctx context.Context, token, key string, in questi
 		}
 		return taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
 	})
+}
+
+// TaskFlow limits flow access to the operations used here.
+type TaskFlow interface {
+	flow.Reader
+	flow.Completion
 }

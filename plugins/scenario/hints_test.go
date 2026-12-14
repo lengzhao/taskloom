@@ -2,6 +2,8 @@ package scenario_test
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
@@ -9,7 +11,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
-	"testing"
 )
 
 func TestSnapshotExplainsBlockedActionsAndNextActor(t *testing.T) {
@@ -197,5 +198,31 @@ func TestAttentionTracksClaimAndDistinctRejectedResults(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(false, i+1)
+	}
+}
+
+func TestReviewedResultOnOldBasisCannotBeReviewedAgain(t *testing.T) {
+	f := setup(t, nil)
+	d := f.create(t)
+	id := d.Task.ID
+	s := f.open(t, d)
+	r, err := f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: id, ExecutionID: s.Execution.ID, Body: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := acceptance.Decision{TaskID: id, Verdict: acceptance.Verdict{CommitID: r.Result.CommitID, Outcome: acceptance.OutcomeRejected, Reason: "revise"}}
+	if _, err = f.results.Review(f.ctx, f.owner, "reject", decision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.tasks.Edit(f.ctx, f.owner, "edit", taskcommand.Edit{TaskID: id, Goal: "new goal", BasisVersion: d.Task.BasisVersion}); err != nil {
+		t.Fatal(err)
+	}
+	v := f.read(t, id)
+	if v.CanReview || v.Blocked[taskview.ActionReview].Code != fault.CodeBasisChanged {
+		t.Errorf("CanReview=%v blocked=%v", v.CanReview, v.Blocked)
+	}
+	var conflict *fault.Error
+	if _, err = f.results.Review(f.ctx, f.owner, "again", decision); !errors.Is(err, fault.ErrConflict) || !errors.As(err, &conflict) || conflict.Code != fault.CodeBasisChanged {
+		t.Fatal(err)
 	}
 }

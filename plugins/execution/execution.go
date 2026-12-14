@@ -28,7 +28,7 @@ type ExecutionDeps struct {
 	Members      az.MemberReader          `json:"members"`
 	Commands     command.Handler          `json:"commands"`
 	Tasks        task.Reader              `json:"tasks"`
-	Flow         flow.Controller          `json:"flow"`
+	Flow         TaskFlow                 `json:"flow"`
 	Executions   execution.Store          `json:"executions"`
 	Events       record.EventWriter       `json:"events"`
 }
@@ -52,7 +52,7 @@ func (m *ExecutionModule) Open(ctx context.Context, token, key string, in execut
 		if in.BasisVersion != t.BasisVersion {
 			return flow.Ref{}, fault.Conflict(fault.CodeBasisChanged)
 		}
-		if p.Kind != "human" && (p.Kind != "agent" || p.CredentialID == "") {
+		if !claim.HasCredential(p) {
 			return flow.Ref{}, fault.Coded(az.ErrForbidden, fault.CodeCredentialRequired)
 		}
 		assigned, e := m.d.Executions.Assignee(tx, t.Tenant, t.ID)
@@ -69,7 +69,7 @@ func (m *ExecutionModule) Open(ctx context.Context, token, key string, in execut
 		// caller's own live claim of this round and basis has nothing to replace.
 		old, e := m.d.Executions.Current(tx, t.Tenant, t.ID)
 		if e == nil {
-			if old.Writable && old.RoundID == pos.RoundID && old.BasisVersion == t.BasisVersion && claim.Owns(p, old) {
+			if claim.AlreadyOpen(p, t, pos, old) {
 				return flow.Ref{}, fault.Conflict(fault.CodeExecutionInProgress)
 			}
 			old.Writable = false
@@ -317,4 +317,11 @@ func (m *ExecutionModule) RecordProgress(ctx context.Context, p identity.Princip
 		return fault.Conflict(fault.CodeExecutionFenced)
 	}
 	return nil
+}
+
+// TaskFlow limits flow access to the operations used here.
+type TaskFlow interface {
+	flow.Reader
+	flow.Completion
+	flow.OpenChecker
 }

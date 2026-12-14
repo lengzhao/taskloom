@@ -43,3 +43,28 @@ func SubmitBlock(p identity.Principal, t task.Task, pos flow.Position, v executi
 	}
 	return ""
 }
+
+// HasCredential allows people and agents with their own credential.
+func HasCredential(p identity.Principal) bool {
+	return p.Kind == "human" || (p.Kind == "agent" && p.CredentialID != "")
+}
+
+// AlreadyOpen identifies the live claim that cannot be replaced by its holder.
+func AlreadyOpen(p identity.Principal, t task.Task, pos flow.Position, v execution.Execution) bool {
+	return v.Writable && v.RoundID == pos.RoundID && v.BasisVersion == t.BasisVersion && Owns(p, v)
+}
+
+// OpenBlock checks a claim against the assignment and any existing execution.
+func OpenBlock(p identity.Principal, t task.Task, pos flow.Position, assigned string, v *execution.Execution) string {
+	switch {
+	case pos.Status != flow.PhaseActive:
+		return fault.CodeTaskNotActive
+	case !HasCredential(p):
+		return fault.CodeCredentialRequired
+	case assigned != p.ID:
+		return fault.CodeNotAssigned
+	case v != nil && AlreadyOpen(p, t, pos, *v):
+		return fault.CodeExecutionInProgress
+	}
+	return ""
+}

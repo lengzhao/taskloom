@@ -56,6 +56,8 @@ type PrincipalReader interface {
 }
 type Principals interface {
 	PrincipalReader
+	// PrincipalNames includes disabled identities and excludes the given subject.
+	PrincipalNames(ctx context.Context, tenant, kind, owner, exclude string) ([]string, error)
 	CreatePrincipal(ctx context.Context, value Principal) error
 	// RenamePrincipal sets the display name; fault.ErrNotFound when absent.
 	RenamePrincipal(ctx context.Context, tenant, subject, name string) error

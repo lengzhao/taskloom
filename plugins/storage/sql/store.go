@@ -150,6 +150,9 @@ func (s *Store) Open(ctx context.Context) error {
 	if err = raw.PingContext(ctx); err == nil {
 		err = migrate(ctx, db, s.config.Driver)
 	}
+	if err == nil {
+		err = checkExistingNames(db.WithContext(ctx))
+	}
 	rdb := db
 	if err == nil && readDialect != nil {
 		// Opened after migration so readers never see a half-built schema.

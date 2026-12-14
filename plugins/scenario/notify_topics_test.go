@@ -34,7 +34,11 @@ func replyKind(t *testing.T, r larkReply) string {
 		t.Fatal("reply content", r.Content, e)
 	}
 	line := post.ZhCN.Content[0][0].Text
-	open, close := strings.Index(line, "（"), strings.Index(line, "）：")
+	close := strings.Index(line, "）：")
+	if close < 0 {
+		return "系统"
+	}
+	open := strings.LastIndex(line[:close], "（")
 	if open < 0 || close < open {
 		return "系统"
 	}
@@ -148,7 +152,11 @@ func TestTopicsEndToEnd(t *testing.T) {
 
 	var got []string
 	for _, r := range f.lark.threadReplies(roots["A"]) {
-		got = append(got, replyKind(t, r))
+		kind := replyKind(t, r)
+		if kind == "留言" && !strings.Contains(r.Content, "bot（lark:owner）") {
+			t.Fatal("missing agent owner", r.Content)
+		}
+		got = append(got, kind)
 	}
 	// Both progress comments are mirrored. The question has its own action card.
 	if want := "留言,留言,处理卡片,回答,提交结果"; strings.Join(got, ",") != want {

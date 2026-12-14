@@ -23,3 +23,14 @@ func ValidName(name string) (string, bool) {
 	}
 	return name, true
 }
+
+// NameKey uses the smallest rune of each SimpleFold cycle, matching strings.EqualFold.
+func NameKey(name string) string {
+	return strings.Map(func(r rune) rune {
+		first := r
+		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+			first = min(first, next)
+		}
+		return first
+	}, strings.TrimSpace(name))
+}

@@ -178,3 +178,15 @@ func (s *Store) RevokeSubjectIssued(ctx context.Context, tenant, subject string)
 		return db.Model(&credentialRecord{}).Where("principal_key = ? AND session = ?", key(tenant, subject), false).Update("revoked", true).Error
 	})
 }
+
+func (s *Store) PrincipalNames(ctx context.Context, tenant, kind, owner, exclude string) ([]string, error) {
+	var names []string
+	err := s.use(ctx, false, func(db *gorm.DB) error {
+		q := db.Model(&principalRecord{}).Where("tenant = ? AND kind = ? AND row_key <> ? AND name <> ''", tenant, kind, key(tenant, exclude))
+		if kind == "agent" {
+			q = q.Where("owner_id = ?", owner)
+		}
+		return q.Pluck("name", &names).Error
+	})
+	return names, err
+}

@@ -240,6 +240,15 @@ func (s *Service) SaveProject(ctx context.Context, token, key string, in api.Pro
 				included = append(included, m)
 			}
 		}
+		projects, e := s.d.Store.ListProjects(tx, p.Tenant)
+		if e != nil {
+			return nil, e
+		}
+		for _, other := range projects {
+			if other.ID != in.ID && strings.EqualFold(strings.TrimSpace(other.Name), strings.TrimSpace(in.Name)) {
+				return nil, fault.Conflict("project_name_taken")
+			}
+		}
 		id := in.ID
 		if id == "" {
 			var b [16]byte

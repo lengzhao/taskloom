@@ -67,7 +67,7 @@ func (s *Service) CreateUser(ctx context.Context, token, key string, in api.User
 		if in.Tenant != p.Tenant {
 			return nil, az.ErrForbidden
 		}
-		if e := s.d.Principals.CreatePrincipal(tx, identity.Principal{Tenant: p.Tenant, ID: in.Username, Kind: "human", Name: name}); e != nil {
+		if e := s.createPrincipal(tx, identity.Principal{Tenant: p.Tenant, ID: in.Username, Kind: "human", Name: name}); e != nil {
 			return nil, e
 		}
 		if e := s.d.Members.SetMember(tx, az.Member{Tenant: p.Tenant, Subject: in.Username, Role: "member", Active: true}); e != nil {

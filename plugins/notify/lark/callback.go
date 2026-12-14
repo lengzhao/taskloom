@@ -10,7 +10,6 @@ import (
 	"time"
 
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
-	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/httpapi"
@@ -214,15 +213,7 @@ func (n *Notifier) warnNoOperator() {
 // subject without its provider prefix. The callback runs beside Sync, so it
 // does not use Sync's name cache.
 func (n *Notifier) memberName(ctx context.Context, subject string) string {
-	ms, err := n.d.Members.ListActiveMembers(ctx, n.c.Tenant, az.MemberQuery{Subject: subject})
-	if err == nil {
-		for _, m := range ms {
-			if m.Subject == subject && m.Name != "" {
-				return m.Name
-			}
-		}
-	}
-	return strings.TrimPrefix(subject, n.c.Provider+":")
+	return n.lookupName(ctx, subject, strings.TrimPrefix(subject, n.c.Provider+":"), true)
 }
 
 func reply(w http.ResponseWriter, v any) {

@@ -54,6 +54,7 @@ notify-lark:
     pollSeconds: 3
   deps:
     events: sql
+    viewer: directory
     vouch: identity
     members: sql
     tasks: sql

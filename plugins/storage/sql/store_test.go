@@ -418,6 +418,13 @@ func TestNotifyProjectChatAndTaskTopic(t *testing.T) {
 	if err != nil || len(all) != 2 || all[0].ProjectID != "p1" || all[0].ChatID != "oc_2" || len(all[0].Members) != 1 || all[1].ProjectID != "p2" {
 		t.Fatalf("ProjectChats = %+v, %v", all, err)
 	}
+	disbanded := notify.ProjectChat{Tenant: "t", ProjectID: "p1"}
+	if err = s.SaveProjectChat(ctx, disbanded); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.ProjectChat(ctx, "t", "p1"); err != nil || !reflect.DeepEqual(got, disbanded) {
+		t.Fatalf("disbanded binding = %+v, %v", got, err)
+	}
 
 	at := time.Unix(1_700_000_000, 0)
 	topic := notify.TaskTopic{Tenant: "t", TaskID: "a", ProjectID: "p1", ChatID: "oc_2", RootMessageID: "om_1", Status: "已完成", Mirrored: 7, Skipped: 2, RefreshedAt: at, Dirty: true}

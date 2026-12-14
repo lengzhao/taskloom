@@ -89,7 +89,7 @@ func TestTopicsEndToEnd(t *testing.T) {
 	f.sync(t)
 
 	chats := f.lark.createdChats()
-	if len(chats) != 1 || chats[0].Name != "GoChainKit" || chats[0].Type != "thread" || strings.Join(chats[0].Users, ",") != "owner" {
+	if len(chats) != 1 || chats[0].Name != "[TL] GoChainKit" || chats[0].Type != "thread" || strings.Join(chats[0].Users, ",") != "owner" {
 		t.Fatal("want one topic group with the owner only", chats)
 	}
 	roots := map[string]string{} // task title -> root message ID

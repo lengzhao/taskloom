@@ -12,6 +12,7 @@ import (
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/commit"
+	"github.com/lengzhao/taskloom/cap/directory"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/file"
 	"github.com/lengzhao/taskloom/cap/identity"
@@ -30,7 +31,13 @@ const (
 	wsBackoff  = time.Second
 )
 
-// Deps are the capabilities the notifier reads and acts through. Thirteen
+// Viewer reuses the workspace administrator check for the group managed by
+// this notifier. It is optional for older notification-only configurations.
+type Viewer interface {
+	Viewer(context.Context, string) (directory.Viewer, error)
+}
+
+// Deps are the capabilities the notifier reads and acts through. Fourteen
 // fields: following events, reading as a person (vouch + queries), finding
 // Feishu members and their Agents, the task owner to start from, the dedup
 // store, the three commands a card button may run (used by the callback
@@ -42,8 +49,10 @@ const (
 // Comments writes replies like the card buttons' commands, and replies arrive
 // on the same Feishu connection, which spreads one app's events over its
 // connections, so a second plugin would see only some of them (chat replies
-// design section 9).
+// design section 9). Viewer authorizes disbanding through this same client
+// and store, serialized with group sync to avoid restoring stale bindings.
 type Deps struct {
+	Viewer     Viewer                `json:"viewer"`
 	Events     record.EventLog       `json:"events"`
 	Vouch      identity.Voucher      `json:"vouch"`
 	Members    Directory             `json:"members"`
@@ -122,6 +131,7 @@ type Notifier struct {
 	botMu sync.Mutex
 	bot   string
 
+	groupMu sync.Mutex // serialize disband with group creation and membership writes
 	mu      sync.Mutex
 	started bool
 	stopped bool

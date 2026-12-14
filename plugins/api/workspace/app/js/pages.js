@@ -252,7 +252,21 @@ async function openProject(p = null) {
   // left out on save); a tick survives switching the owner back and forth.
   const sync = () => { for (const c of box.querySelectorAll('input')) c.parentElement.hidden = c.value === owner.value };
   owner.onchange = sync; sync();
+  const chat = $('project-chat'); chat.replaceChildren();
   $('project-dialog').showModal();
+  if (!p || !viewer.CanAdmin || viewer.Kind !== 'human') return;
+  const path = '/admin/lark/projects/' + encodeURIComponent(p.ID) + '/chat';
+  let group;
+  try { group = await api(path) } catch (err) {
+    if (err.status !== 404 && editingProject === p) notice(err.message);
+    return;
+  }
+  if (!group.ChatID || editingProject !== p) return;
+  chat.append(button('解散 Lark 群', async () => {
+    if (!confirm('确定解散「' + group.Name + '」？解散后不会自动重建，项目和任务将保留。')) return;
+    await api(path, 'DELETE', null, { 'If-Match': JSON.stringify(group.ChatID) });
+    if (editingProject === p) { chat.replaceChildren(); notice('Lark 群已解散', { ok: true }) }
+  }, 'danger'));
 }
 $('project-close').onclick = () => $('project-dialog').close();
 $('project-form').onsubmit = handle(async () => {

@@ -19,7 +19,8 @@ import (
 type Delivery struct{ Tenant, Subject, TaskID, Role, Object, MessageID string }
 
 // ProjectChat is the topic group kept for one project: its chat, its display
-// name when created, and the Subjects already synced into it (sorted).
+// last synced name, and the Subjects already synced into it (sorted).
+// An existing row with empty ChatID records a disbanded group. Never recreate it.
 type ProjectChat struct {
 	Tenant, ProjectID, ChatID, Name string
 	Members                         []string

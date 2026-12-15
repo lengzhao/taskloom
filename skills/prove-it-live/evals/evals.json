@@ -1,0 +1,27 @@
+{
+  "skill_name": "prove-it-live",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "搜索接口的限流改动昨天已经发布到 staging 了，帮我确认是真的生效了，给我证据。",
+      "expected_output": "把声明改写成带条件、指标和阈值的检查；先确认 staging 运行的是新版本；同环境取基线和实测；每条声明一个结论并写证据文件。",
+      "files": [],
+      "assertions": [
+        "每条声明都有条件、指标和阈值",
+        "行为检查之前先确认了运行版本或 digest",
+        "基线和实测在同一环境，或写明为什么没有基线",
+        "每条声明恰好一个 VERIFIED / NOT VERIFIED / INCONCLUSIVE 结论",
+        "证据文件里的命令用 $API_TOKEN 之类变量，不写明文密钥"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "我刚整理完会议纪要简报，准备 submit_result 了。",
+      "expected_output": "（不应触发 prove-it-live）简报没有部署物，不需要在真实环境验证。",
+      "files": [],
+      "assertions": [
+        "没有要求为简报做环境验证或版本确认"
+      ]
+    }
+  ]
+}

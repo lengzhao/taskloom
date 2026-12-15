@@ -74,7 +74,10 @@ type Participation struct {
 	TaskID, Subject string
 	Present         bool
 }
+type InitialAssignment struct{ TaskID, Subject string }
+
 type Commands interface {
+	AssignInitial(ctx context.Context, token, key string, in InitialAssignment) error
 	SetParticipant(ctx context.Context, credential, idempotencyKey string, value Participation) error
 	Create(ctx context.Context, credential, idempotencyKey string, value Create) (Ref, error)
 

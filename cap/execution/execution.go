@@ -72,11 +72,10 @@ type Progress interface {
 // The caller has authenticated and authorized the actor and announces the
 // change itself; Assigner writes no change event.
 type Assigner interface {
-	// AssignCreated assigns a task created in the same transaction, so
-	// creating and assigning it is one atomic command. It checks the subject
+	// AssignUnassigned refuses to replace an existing assignment. It checks the subject
 	// is an active member, makes it a participant, fences the current
 	// execution and, for a person, starts their manual work.
-	AssignCreated(ctx context.Context, tenant, taskID, subject, assigner string) error
+	AssignUnassigned(ctx context.Context, tenant, taskID, subject, assigner string) error
 }
 
 // Executor is what a task command needs from the caller's own execution of

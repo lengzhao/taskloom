@@ -29,7 +29,7 @@ Taskloom 是人与 Agent 协作的任务系统，采用模块化单体：公共�
 | changes（query/changes） | 只读：变化补拉，按游标读事件并逐条重新鉴权 | 4 |
 | execution-commands、result-commands、question-commands、flow-commands | 分配与认领；提交与验收；提问与回答；取消 | 8、8、9、5 |
 | ownership-commands（commands/ownership） | 更换负责人：同事务改负责人、原负责人留为参与者、写 `task.owner` commit、按新验收人重推导完成并发事件 | 8 |
-| task-query（query/task） | 只读任务视图（任务、快照、可读父/子任务、可用操作原因、时间线分页）与任务列表（含"我的工作"过滤），均读取时推导 | 9 |
+| task-query（query/task） | 只读任务视图（任务、快照、可读父/子任务、可用操作原因、时间线分页）与任务列表（含"我的工作"过滤），均读取时推导 | 10 |
 | security（commands/security）、catalog（catalog/projects） | 身份/成员/凭证/密码管理；空间与项目 | 9、6 |
 | files（commands/file） | 文件上传、列出与读取，规则见[文件与链接](core-contracts.md#文件与链接) | 6 |
 | workspace-api、task-api、work-api、file-api、mcp-api、audit-api、health | HTTP 与 MCP 协议适配：workspace-api 管会话、空间、项目与标签表、成员目录、变化流和 `/admin`；task-api 管任务本身（列表、视图、创建、时间线、参与者、项目、标签、负责人）；work-api 管执行、交付、验收、提问与取消；任务写入一律回答任务视图；错误统一为 `{Code, Message, Field}`；Origin/CSRF 由 http 对所有路由统一检查 | 5、3、5、1、8、4、0 |
@@ -39,7 +39,7 @@ Taskloom 是人与 Agent 协作的任务系统，采用模块化单体：公共�
 
 notify-lark 的 13 项：events（读变化事件）、vouch（Voucher）、members（飞书成员，以及经 `AgentLister` 取其名下 Agent，与权限判断同一定义）、tasks（task.Reader 加 AssignedBy：事件只带任务 ID，须先知道负责人才能以其身份读取；分配不写 commit，判断是否本人分给自己要看分配人；再加 `Inviter`：参与者是谁显式加入的，只有这种加入才通知）、queries（以该成员身份读任务视图，按其 `ForMe` 判断是否在等，每人每任务一次；首次基线读其整个任务列表，把在等的和已参与的都记为已知；非任务的 access.changed 读其工作列表）、store（cap/notify 去重与游标）、executions、reviews、questions（分配、验收、回答三个命令）、projects、commits 与 files（仅 `topics` 用：读项目名称与成员以同步话题群，读时间线以回复进话题，读 commit 所附文件的名称列在回复里；都是读取已有事实，没有新增写入）、comments（仅 `replies` 用：把话题回复写成留言，与三个按钮命令同性质）。同一集成的推送和卡片回调共用飞书配置与收件人核对，拆开会把同一事实分到两处；话题群、话题与处理卡片共用同一游标、飞书客户端和回调，拆成两个插件会让两个游标跟随同一变化流、回调也要分流（见[话题群设计](superpowers/specs/2026-12-11-lark-project-topics-design.md#9-插件依赖)）；收到的消息与卡片回调来自同一飞书应用的同一条长连接，飞书把一个应用的事件分摊到它的多条连接，拆成两个插件各自只能收到一部分，镜像与回复还共用防回环锁（见[回复设计](superpowers/specs/2026-12-13-chat-replies-design.md#9-插件依赖)）；每项仍是独立窄接口，保留。
 
-超过 5 个 Deps 的模块按命令事务、只读聚合或集成生命周期分别审查。task-commands 的 12 项依赖用于身份、授权、成员、项目、执行资格验证，以及同事务内的任务、分配、参与关系、动态、流程、事件和命令回执。执行模块负责认领和分配，flow 检查拆分与提交资格，任务存储一次写入固定父任务 ID，无独立关系写命令。
+超过 5 个 Deps 的模块按命令事务、只读聚合或集成生命周期分别审查。task-query 保留 10 项只读依赖，其中 initial 只暴露创建者首次分配范围，保证视图与命令共用同一策略且不取得写能力。task-commands 的 12 项依赖用于身份、授权、成员、项目、执行资格验证，以及同事务内的任务、分配、参与关系、动态、流程、事件和命令回执。执行模块负责认领和分配，flow 检查拆分与提交资格，任务存储一次写入固定父任务 ID，无独立关系写命令。
 
 命令模块不依赖查询模块：各模块持有自己声明的 Deps，共享步骤是只接收窄接口的包级函数，不存在跨模块共用的依赖并集。执行、交付与验收、提问、取消四个命令模块共用的命令生命周期、读取任务与位置、推导完成并发事件在 `runtime/taskcmd`；谁持有执行、能否经它提交的规则在 `domain/claim`，提交命令与任务视图的 `Blocked` 共用，避免标志与冲突不一致。执行记录只由 execution-commands 写入，与 flow 是阶段唯一写入者同理：其他命令在自己的事务内经窄接口改动执行，取消经 `Fencer` 失效写资格，提交结果经 `Pinner` 固定所指的执行并记录进展，留言与提问经 `Progress`，创建时经 `Assigner` 分配，拆分时经 `Executor` 校验当前实例并记录进展。问题记录同理只由提问模块写入：验收通过或负责人本人提交结果经 `question.Closer` 在同一事务关闭问负责人本人的问题，因此 result-commands 有 8 项依赖：多出的 question.Closer 只为让完成与关闭负责人本人的问题同在一个事务，问题记录仍只由提问模块写入。
 

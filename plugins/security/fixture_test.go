@@ -29,7 +29,7 @@ func fixture(t *testing.T) (readers, *security.Service, string) {
 func fixtureWithStore(t *testing.T) (readers, *security.Service, string, *store.Store) {
 	t.Helper()
 	env := newEnv(t)
-	dir, e := directory.New(struct{}{}, directory.Deps{Transactions: env.Store, Identity: env.Identity, Authorization: env.Authorization, Members: env.Store})
+	dir, e := directory.New(directory.Config{}, directory.Deps{Transactions: env.Store, Identity: env.Identity, Authorization: env.Authorization, Members: env.Store})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
@@ -42,6 +43,7 @@ func (m *Module) Routes() []httpapi.Route {
 		h("POST", "/tasks", "tasks.create", m.create),
 		h("GET", "/tasks/{id}", "tasks.get", m.get),
 		h("GET", "/tasks/{id}/results/{result}", "results.get", m.result),
+		h("POST", "/tasks/{id}/assign-initial", "task.assign_initial", m.assignInitial),
 		h("POST", "/tasks/{id}/commits", "commits.append", m.comment),
 		h("POST", "/tasks/{id}/participants", "participants.set", m.participants),
 		h("POST", "/tasks/{id}/tags", "task.tag", m.tags),
@@ -54,6 +56,15 @@ func key(r *http.Request) string { return r.Header.Get("Idempotency-Key") }
 func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := taskview.ListFilter{IDs: q["id"], Query: q.Get("q"), ProjectID: q.Get("project_id")}
+	f.Owner, f.Assignee, f.ParentID, f.Status = q.Get("owner"), q.Get("assignee"), q.Get("parent_task_id"), flow.Phase(q.Get("status"))
+	if raw := q.Get("unassigned"); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			httpx.Fail(w, fault.Input(fault.CodeInvalid, "unassigned"))
+			return
+		}
+		f.Unassigned = &v
+	}
 	if raw := q.Get("mine"); raw != "" {
 		mine, err := strconv.ParseBool(raw)
 		if err != nil {
@@ -120,6 +131,17 @@ func (m *Module) create(w http.ResponseWriter, r *http.Request) {
 	token := httpx.Credential(r)
 	ref, err := m.d.Tasks.Create(r.Context(), token, key(r), in)
 	httpx.View(r.Context(), w, m.d.Views, token, ref.TaskID, err)
+}
+
+func (m *Module) assignInitial(w http.ResponseWriter, r *http.Request) {
+	var in api.InitialAssignment
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	in.TaskID = r.PathValue("id")
+	token := httpx.Credential(r)
+	err := m.d.Tasks.AssignInitial(r.Context(), token, key(r), in)
+	httpx.View(r.Context(), w, m.d.Views, token, in.TaskID, err)
 }
 
 func (m *Module) comment(w http.ResponseWriter, r *http.Request) {

@@ -35,12 +35,17 @@ type fixture struct {
 	seq          int
 }
 
-func setup(t *testing.T) *fixture {
+func setup(t *testing.T) *fixture { return setupPolicy(t, "any") }
+
+func setupPolicy(t *testing.T, policy string) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	overlay := filepath.Join(dir, "config.yaml")
-	raw, _ := json.Marshal(map[string]any{"sql": map[string]any{"config": map[string]any{"dsn": filepath.Join(dir, "db")}}, "blobs": map[string]any{"config": map[string]any{"dir": filepath.Join(dir, "files")}}})
+	raw, _ := json.Marshal(map[string]any{
+		"task-commands": map[string]any{"config": map[string]string{"agentAssign": policy}},
+		"directory":     map[string]any{"config": map[string]any{"agentDescriptions": map[string]any{"t": map[string]string{"agent": "测试与回归", "owner": "不能用于人"}, "other": map[string]string{"agent": "跨租户"}}}},
+		"sql":           map[string]any{"config": map[string]any{"dsn": filepath.Join(dir, "db")}}, "blobs": map[string]any{"config": map[string]any{"dir": filepath.Join(dir, "files")}}})
 	if e := os.WriteFile(overlay, raw, 0600); e != nil {
 		t.Fatal(e)
 	}
@@ -186,7 +191,7 @@ func TestAgentWorksATaskThroughMCP(t *testing.T) {
 	if init["protocolVersion"] != "2025-06-18" || !strings.Contains(init["instructions"].(string), "submit_result") || f.session == "" {
 		t.Fatal("initialize", init, f.session)
 	}
-	if n := len(f.rpc("tools/list", nil)["tools"].([]any)); n != 17 {
+	if n := len(f.rpc("tools/list", nil)["tools"].([]any)); n != 18 {
 		t.Fatal("tools", n)
 	}
 

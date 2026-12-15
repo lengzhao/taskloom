@@ -95,7 +95,7 @@ catalog:
 task-commands:
   use: commands/task
   config:
-    # Whom an Agent may assign a subtask it creates to: any, self or none.
+    # Initial assignment by the creating Agent, immediately or later: any, self or none.
     agentAssign: any
   deps:
     catalog: sql
@@ -138,6 +138,7 @@ workspace-api:
 task-query:
   use: query/task
   deps:
+    initial: task-commands
     participants: sql
     commits: sql
     plan: sql

@@ -40,7 +40,7 @@ func (noExecutor) Hold(context.Context, identity.Principal, string, string) (exe
 // noAssigner stands in for the execution module; these tests assign nothing.
 type noAssigner struct{}
 
-func (noAssigner) AssignCreated(context.Context, string, string, string, string) error {
+func (noAssigner) AssignUnassigned(context.Context, string, string, string, string) error {
 	return fault.ErrInput
 }
 
@@ -90,7 +90,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	if e != nil {
 		t.Fatal(e)
 	}
-	q, e := viewplugin.NewQuery(viewplugin.QueryDeps{Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Identity: id, Authorization: az, Plan: s, Participants: s})
+	q, e := viewplugin.NewQuery(viewplugin.QueryDeps{Initial: inner, Commits: s, Transactions: s, Tasks: s, Flow: f, Executions: s, Identity: id, Authorization: az, Plan: s, Participants: s})
 	if e != nil {
 		t.Fatal(e)
 	}

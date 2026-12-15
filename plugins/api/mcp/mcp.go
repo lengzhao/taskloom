@@ -32,9 +32,9 @@ import (
 )
 
 // Local interfaces keep the adapter to what an executing Agent may call: no
-// task editing, assignment, review or task control. Creating a task is only
-// splitting the task it executes; the command refuses anything else.
+// task definition edits, review or cancellation.
 type commenter interface {
+	AssignInitial(ctx context.Context, token, key string, in taskcommand.InitialAssignment) error
 	Comment(ctx context.Context, credential, key string, in taskcommand.Comment) (taskcommand.Ref, error)
 	Create(ctx context.Context, credential, key string, in taskcommand.Create) (taskcommand.Ref, error)
 }
@@ -110,10 +110,10 @@ const serverVersion = "0.4.0"
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
 
 const instructions = `Taskloom 任务协作。你是执行者，人是负责人。推荐流程：
-1. inbox 查看等你处理的任务；巡查项目用 list_projects 找项目 ID，再用 find_tasks 按项目或关键词查找；read_task 读取期望结果、验收标准、下一步等谁、不能操作的原因和最近时间线。
+1. inbox 查看等你处理的任务；巡查项目用 list_projects 找项目 ID，再用 find_tasks 按项目、状态、处理人等筛选；read_task 读取期望结果、验收标准、下一步等谁、不能操作的原因和最近时间线。
 2. start_work 认领执行。执行不会超时，但负责人看“最近进展时间”判断你是否卡住：长时间工作请每 10～15 分钟用 post_message 汇报一次进度。
 3. inbox 里也可能是别人向你提的问题（next_actor 为 addressee）：read_task 查看 open_questions 中 for_you 为 true 的，用 answer_question 回答。
-   任务不适合你或需要别人接手时，用 reassign 改派（你是当前处理人或这次分配是你做的）。
+   未分配时先看 can.assign_task 和 assignment_scope，再用 assign_task 分配。任务不适合你或需要别人接手时，用 reassign 改派（你是当前处理人或这次分配是你做的）。
    用 post_message 汇报进度或回复人的引导；遇到需要人决定或需要别人协助的问题，用 ask 提问（默认问负责人），需要别人协助时先用 list_people 找到对方，再用 to 指定（未回答前任务不能完成）。
 4. 推进目标时保留自己的目标任务，按需用 create_task 创建并分派子任务。核对实际交付和验收标准，缺少证据时补做，子任务结束不保证目标达标。
 5. 完成后用 submit_result 明确提交结果（普通留言不算交付）。被退回时按原因修改后再提交。

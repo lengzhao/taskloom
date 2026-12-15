@@ -7,7 +7,10 @@ import (
 )
 
 // Assignment names who handles a task.
-type Assignment struct{ TaskID, Subject string }
+type Assignment struct {
+	TaskID, Subject string
+	RequireAssigned bool `json:",omitempty"`
+}
 
 // Open claims the assigned task.
 type Open struct {

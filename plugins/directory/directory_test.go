@@ -18,7 +18,7 @@ import (
 func TestPeopleListsActiveMembersToActiveMembers(t *testing.T) {
 	env := newEnv(t)
 	sec, admin, db := env.Security, env.Admin, env.Store
-	s, e := directory.New(struct{}{}, directory.Deps{Transactions: db, Identity: env.Identity, Authorization: env.Authorization, Members: db})
+	s, e := directory.New(directory.Config{}, directory.Deps{Transactions: db, Identity: env.Identity, Authorization: env.Authorization, Members: db})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -134,7 +134,7 @@ func TestPeopleListsActiveMembersToActiveMembers(t *testing.T) {
 func TestOwnAgentsRequiresHuman(t *testing.T) {
 	env := newEnv(t)
 	sec, admin, db := env.Security, env.Admin, env.Store
-	s, e := directory.New(struct{}{}, directory.Deps{Transactions: db, Identity: env.Identity, Authorization: env.Authorization, Members: db})
+	s, e := directory.New(directory.Config{}, directory.Deps{Transactions: db, Identity: env.Identity, Authorization: env.Authorization, Members: db})
 	if e != nil {
 		t.Fatal(e)
 	}

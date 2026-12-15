@@ -21,15 +21,29 @@ type Deps struct {
 	Members       az.MemberDirectory     `json:"members"`
 }
 
-type Module struct{ d Deps }
+type Config struct {
+	// AgentDescriptions is indexed by tenant then subject, never by display name.
+	AgentDescriptions map[string]map[string]string `json:"agentDescriptions"`
+}
+type Module struct {
+	d Deps
+	c Config
+}
 
 func init() { pluginkit.Register("query/directory", New) }
 
-func New(_ struct{}, d Deps) (*Module, error) {
+func New(c Config, d Deps) (*Module, error) {
 	if d.Transactions == nil || d.Identity == nil || d.Authorization == nil || d.Members == nil {
 		return nil, errors.New("directory capabilities required")
 	}
-	return &Module{d}, nil
+	for tenant, agents := range c.AgentDescriptions {
+		for subject, description := range agents {
+			if tenant == "" || subject == "" || len([]rune(description)) > 500 {
+				return nil, errors.New("agentDescriptions requires tenant, subject and at most 500 characters")
+			}
+		}
+	}
+	return &Module{d, c}, nil
 }
 
 // actor is an authenticated, active member of their tenant.
@@ -73,6 +87,11 @@ func (m *Module) People(ctx context.Context, token string, q az.MemberQuery) (ap
 		if len(items) > size {
 			items = items[:size]
 			out.Next = items[size-1].Subject
+		}
+		for i := range items {
+			if items[i].Kind == "agent" {
+				items[i].Description = m.c.AgentDescriptions[p.Tenant][items[i].Subject]
+			}
 		}
 		out.Items = items
 		return nil

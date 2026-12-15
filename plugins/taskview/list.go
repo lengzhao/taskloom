@@ -17,6 +17,14 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 	if f.Limit < 0 || f.Limit > taskview.MaxListLimit || (f.Limit > 0 && len(f.IDs) > 0) || (f.Limit == 0 && f.Cursor != "") {
 		return nil, "", fault.Input(fault.CodeInvalid, "limit")
 	}
+	switch f.Status {
+	case "", flow.PhaseActive, flow.PhaseCompleted, flow.PhaseCancelled:
+	default:
+		return nil, "", fault.Input(fault.CodeInvalid, "status")
+	}
+	if f.Unassigned != nil && *f.Unassigned && f.Assignee != "" {
+		return nil, "", fault.Input(fault.CodeInvalid, "unassigned")
+	}
 	words, e := searchWords(f.Query)
 	if e != nil {
 		return nil, "", e
@@ -42,12 +50,18 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			if f.ProjectID != "" && t.ProjectID != f.ProjectID {
 				return nil
 			}
+			if (f.Owner != "" && t.Owner != f.Owner) || (f.ParentID != "" && t.ParentID != f.ParentID) {
+				return nil
+			}
 			if len(words) > 0 && !matches(t, words) {
 				return nil
 			}
 			v, e := s.readFacts(tx, t, false)
 			if e != nil {
 				return e
+			}
+			if (f.Status != "" && v.Position.Status != f.Status) || (f.Assignee != "" && v.Assignee != f.Assignee) || (f.Unassigned != nil && *f.Unassigned != (v.Assignee == "")) {
+				return nil
 			}
 			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
 			if f.Mine && !row.ForMe && !(v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || (p.Kind == "human" && p.ID == t.Owner))) {

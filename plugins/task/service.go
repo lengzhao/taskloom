@@ -20,6 +20,11 @@ import (
 	"github.com/lengzhao/taskloom/cap/task"
 )
 
+type ParticipantStore interface {
+	az.ParticipantWriter
+	HasParticipant(context.Context, az.Participant) (bool, error)
+}
+
 type Deps struct {
 	// Catalog says where a task may be filed and which tags it may carry.
 	Catalog       catalog.Reader         `json:"catalog"`
@@ -30,7 +35,7 @@ type Deps struct {
 	Authorization az.Authorizer          `json:"authorization"`
 	Commands      capcommand.Handler     `json:"commands"`
 	Members       az.MemberDirectory     `json:"members"`
-	Participants  az.ParticipantWriter   `json:"participants"`
+	Participants  ParticipantStore       `json:"participants"`
 	Events        record.EventWriter     `json:"events"`
 	// Comments and creation of subtasks count as execution progress.
 	Executor execution.Executor `json:"executor"`
@@ -47,8 +52,7 @@ const (
 )
 
 type Config struct {
-	// AgentAssign limits the Assignee an Agent may name when it creates a
-	// subtask: any (default), self or none. It constrains later creations only.
+	// AgentAssign limits initial assignment by the creating Agent, including deferred assignment.
 	AgentAssign string `json:"agentAssign"`
 }
 
@@ -130,5 +134,6 @@ func (s *Service) actor(ctx context.Context, token string) (identity.Principal, 
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
 	flow.Initializer
+	flow.Refresher
 	CheckSplit(ctx context.Context, t task.Task) error
 }

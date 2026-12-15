@@ -19,6 +19,10 @@ import (
 // Measure the query itself, excluding authentication and policy lookups.
 type viewCaller struct{}
 
+func (viewCaller) InitialScope(context.Context, identity.Principal, task.Task) (string, error) {
+	return "", nil
+}
+
 func (viewCaller) Authenticate(context.Context, string) (identity.Principal, error) {
 	return identity.Principal{Tenant: "t", ID: "owner", Kind: "human"}, nil
 }
@@ -62,7 +66,7 @@ func pendingView(tb testing.TB) (*view.Query, *readCounter) {
 	}); err != nil {
 		tb.Fatal(err)
 	}
-	q, err := view.NewQuery(view.QueryDeps{Transactions: s, Commits: s, Tasks: s, Flow: fl, Executions: s, Plan: s, Participants: s, Identity: viewCaller{}, Authorization: viewCaller{}})
+	q, err := view.NewQuery(view.QueryDeps{Initial: viewCaller{}, Transactions: s, Commits: s, Tasks: s, Flow: fl, Executions: s, Plan: s, Participants: s, Identity: viewCaller{}, Authorization: viewCaller{}})
 	if err != nil {
 		tb.Fatal(err)
 	}

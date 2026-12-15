@@ -112,7 +112,7 @@ func (s *Service) Create(ctx context.Context, token, key string, in api.Create) 
 			if e := s.mayAssign(tx, p, t.ID, in.Assignee); e != nil {
 				return nil, e
 			}
-			if e := s.d.Assigner.AssignCreated(tx, p.Tenant, t.ID, in.Assignee, p.ID); e != nil {
+			if e := s.d.Assigner.AssignUnassigned(tx, p.Tenant, t.ID, in.Assignee, p.ID); e != nil {
 				return nil, e
 			}
 		}

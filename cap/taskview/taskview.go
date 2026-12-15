@@ -60,7 +60,8 @@ type PlanTask struct {
 
 type Snapshot struct {
 	// CanSplit says the viewer may create a child under this task.
-	CanSplit bool
+	CanSplit          bool
+	InitialAssignment string `json:",omitempty"` // any, self or empty
 	// Viewer is the caller's subject; the other per-viewer fields are judged for it.
 	Viewer       string
 	ResultCommit *commit.Commit
@@ -130,6 +131,9 @@ type Summary struct {
 // one of its whitespace-separated words (at most MaxQueryWords), ignoring
 // case. It combines with every other field.
 type ListFilter struct {
+	Status                    flow.Phase
+	Owner, Assignee, ParentID string
+	Unassigned                *bool
 	// ProjectID restricts readable tasks to one project before pagination.
 	ProjectID string
 	IDs       []string
@@ -151,10 +155,11 @@ const MaxQueryWords = 8
 type View struct {
 	Task task.Task
 	Snapshot
-	Commits    []commit.Commit
-	Earlier    bool `json:",omitempty"`
-	More       bool `json:",omitempty"`
-	CanComment bool
+	Commits                   []commit.Commit
+	Earlier                   bool `json:",omitempty"`
+	More                      bool `json:",omitempty"`
+	CanComment                bool
+	CanUpload, ProgressFenced bool
 }
 
 // TimelineFilter selects a page. After, when non-nil (including zero),

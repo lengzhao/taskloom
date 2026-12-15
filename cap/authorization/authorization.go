@@ -90,7 +90,10 @@ func InTenant(a Authorizer, op string) func(context.Context, identity.Principal)
 }
 
 // MemberOption is public directory metadata, never credentials or runtime identity.
-type MemberOption struct{ Subject, Name, Kind, OwnerID string }
+type MemberOption struct {
+	Subject, Name, Kind, OwnerID string
+	Description                  string `json:",omitempty"`
+}
 
 // MemberQuery narrows and pages the active member directory, which is ordered
 // by subject. Search matches part of the subject or name; Kind is human, agent or empty

@@ -36,10 +36,17 @@ type TimelineSource interface {
 // the same read transaction, using the existing execution store.
 type AssignmentReader interface {
 	execution.Reader
+	CredentialBound(ctx context.Context, tenant, taskID, credentialID string) (bool, error)
 	AssignedBy(ctx context.Context, tenant, taskID string) (string, error)
 }
 
+// InitialPolicy shares the creator policy with the command without exposing writes.
+type InitialPolicy interface {
+	InitialScope(context.Context, identity.Principal, task.Task) (string, error)
+}
+
 type QueryDeps struct {
+	Initial       InitialPolicy          `json:"initial"`
 	Commits       TimelineSource         `json:"commits"`
 	Transactions  unitofwork.Viewer      `json:"transactions"`
 	Tasks         TaskSource             `json:"tasks"`
@@ -59,7 +66,7 @@ func init() {
 
 // NewQuery builds the read-only task view aggregation.
 func NewQuery(d QueryDeps) (*Query, error) {
-	if d.Commits == nil || d.Transactions == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Identity == nil || d.Authorization == nil || d.Plan == nil || d.Participants == nil {
+	if d.Initial == nil || d.Commits == nil || d.Transactions == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Identity == nil || d.Authorization == nil || d.Plan == nil || d.Participants == nil {
 		return nil, fault.ErrInput
 	}
 	return &Query{d}, nil
@@ -99,6 +106,16 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			if out.CanAssign, e = s.allowed(tx, p, "execution.assign", taskID); e != nil {
 				return e
 			}
+			if out.Assignee == "" && out.Position.Status == flow.PhaseActive {
+				if p.Kind == "agent" {
+					out.InitialAssignment, e = s.d.Initial.InitialScope(tx, p, t)
+					if e != nil {
+						return e
+					}
+				} else if out.CanAssign {
+					out.InitialAssignment = "any"
+				}
+			}
 			if out.CanManage, e = s.allowed(tx, p, "task.cancel", taskID); e != nil {
 				return e
 			}
@@ -131,6 +148,14 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			}
 			if view.CanComment, e = s.allowed(tx, p, "commit.append", taskID); e != nil {
 				return e
+			}
+			if view.CanUpload, e = s.allowed(tx, p, "file.upload", taskID); e != nil {
+				return e
+			}
+			if cred := claim.Credential(p); cred != "" && out.Execution != nil && (!out.Execution.Writable || !claim.Owns(p, *out.Execution)) {
+				if view.ProgressFenced, e = s.d.Executions.CredentialBound(tx, t.Tenant, t.ID, cred); e != nil {
+					return e
+				}
 			}
 			if filter.After != nil {
 				view.Commits, e = s.d.Commits.List(tx, t.Tenant, t.ID, *filter.After, limit+1)

@@ -93,6 +93,13 @@ func (m *ExecutionModule) Assign(ctx context.Context, token, key string, in exec
 		if e != nil {
 			return flow.Ref{}, e
 		}
+		if in.RequireAssigned {
+			if _, err := m.d.Executions.Assignee(tx, t.Tenant, t.ID); errors.Is(err, fault.ErrNotFound) {
+				return flow.Ref{}, fault.Conflict(fault.CodeVersionChanged)
+			} else if err != nil {
+				return flow.Ref{}, err
+			}
+		}
 		started, e := m.assign(tx, t, pos, in.Subject, p.ID)
 		if e != nil {
 			return flow.Ref{}, e
@@ -103,9 +110,8 @@ func (m *ExecutionModule) Assign(ctx context.Context, token, key string, in exec
 	})
 }
 
-// AssignCreated implements execution.Assigner for a command that creates the
-// task in the same transaction; that command announces the change itself.
-func (m *ExecutionModule) AssignCreated(ctx context.Context, tenant, taskID, subject, assigner string) error {
+// AssignUnassigned runs inside the caller’s write transaction, including the precondition.
+func (m *ExecutionModule) AssignUnassigned(ctx context.Context, tenant, taskID, subject, assigner string) error {
 	t, e := m.d.Tasks.GetTask(ctx, tenant, taskID)
 	if e != nil {
 		return e
@@ -113,6 +119,11 @@ func (m *ExecutionModule) AssignCreated(ctx context.Context, tenant, taskID, sub
 	pos, e := m.d.Flow.Read(ctx, t)
 	if e != nil {
 		return e
+	}
+	if _, err := m.d.Executions.Assignee(ctx, tenant, taskID); err == nil {
+		return fault.Conflict(fault.CodeVersionChanged)
+	} else if !errors.Is(err, fault.ErrNotFound) {
+		return err
 	}
 	_, e = m.assign(ctx, t, pos, subject, assigner)
 	return e

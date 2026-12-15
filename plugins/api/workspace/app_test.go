@@ -9,7 +9,7 @@ import (
 // task's properties; it is no longer a level derived from subtasks.
 func TestAppGoalsAreTagged(t *testing.T) {
 	s := string(page)
-	for _, want := range []string{"新建目标", "设为目标", "取消目标", "GOAL_TAG='goal'"} {
+	for _, want := range []string{"新建目标", "if (asGoal) acceptance.value = 'manual'", "创建并交给 Agent", "renderGoalAudit(main, d, commits", "此前退回意见", "设为目标", "取消目标", "GOAL_TAG='goal'"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -90,7 +90,7 @@ func TestAppConnectsLocalClient(t *testing.T) {
 // sidebar counts, and space settings are for administrators only.
 func TestAppListsAreFilterLinks(t *testing.T) {
 	s := string(page)
-	for _, want := range []string{`href="#/tasks?owner=me"`, `href="#/tasks?assignee=me"`, `href="#/tasks?assignee=agents"`, "data-query=", "function assigneeMatches", "'我的 Agent 处理的'", `id="nav-settings"`, "form[data-dirty]", "{ ok: true }", "'form-more'", "function navEntry", "projectID ? projectField : null", "你名下还没有 Agent。"} {
+	for _, want := range []string{`href="#/tasks?owner=me"`, `href="#/tasks?assignee=me"`, `href="#/tasks?assignee=agents"`, "data-query=", "function assigneeMatches", "'我的 Agent 处理的'", `id="nav-settings"`, "form[data-dirty]", "{ ok: true }", "'form-more'", "function navEntry", "projectID || asGoal ? projectField : null", "你名下还没有 Agent。"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -106,7 +106,7 @@ func TestAppListsAreFilterLinks(t *testing.T) {
 // owner) get a find box; the box has no name, so forms never submit it.
 func TestAppMemberPickersAreSearchable(t *testing.T) {
 	s := string(page)
-	for _, want := range []string{"function searchable(select", "查找昵称或 ID", "field('处理人（可选）', searchable(assignee))", "field('问谁', searchable(to))", "field('新的负责人', searchable(to))", "field('加入参与者', searchable(input))", "field(text, searchable(input))", "field('Agent 所属用户', searchable(owner))"} {
+	for _, want := range []string{"function searchable(select", "查找昵称或 ID", "field(asGoal ? '交给谁推进（可选）' : '处理人（可选）', searchable(assignee))", "field('问谁', searchable(to))", "field('新的负责人', searchable(to))", "field('加入参与者', searchable(input))", "field(text, searchable(input))", "field('Agent 所属用户', searchable(owner))"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("page lacks %q", want)
 		}

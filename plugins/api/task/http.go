@@ -53,7 +53,7 @@ func key(r *http.Request) string { return r.Header.Get("Idempotency-Key") }
 
 func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := taskview.ListFilter{IDs: q["id"], Query: q.Get("q")}
+	f := taskview.ListFilter{IDs: q["id"], Query: q.Get("q"), ProjectID: q.Get("project_id")}
 	if raw := q.Get("mine"); raw != "" {
 		mine, err := strconv.ParseBool(raw)
 		if err != nil {

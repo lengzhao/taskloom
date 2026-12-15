@@ -1,0 +1,29 @@
+{
+  "skill_name": "review-change",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我 review 一下 PR #43，看能不能合。",
+      "expected_output": "钉住头提交，在独立 worktree 里评审；评审者不是作者；每条问题都亲自重跑拿到证据，无证据的丢弃并计数；给出四选一结论。",
+      "files": [],
+      "assertions": [
+        "用 headRefOid 钉住头提交，在独立 worktree 里跑",
+        "评审者不是作者，或结论标“自评（降级）”",
+        "每条保留的问题都有命令输出或 file:line 调用链",
+        "记录了丢弃数",
+        "结论是 approve / approve with notes / changes needed / split first 之一",
+        "评审过程中没有修改被评审的代码"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "这个分支改了 2300 行，能合吗？",
+      "expected_output": "超过约 1000 行时警告并给出具体拆法，但照常评审。",
+      "files": [],
+      "assertions": [
+        "给出具体的拆分建议",
+        "仍然完成了评审并给出结论"
+      ]
+    }
+  ]
+}

@@ -245,6 +245,7 @@ mcp-api:
     people: directory
     files: files
     tags: catalog
+    projects: catalog
 audit-api:
   use: api/audit
   deps:

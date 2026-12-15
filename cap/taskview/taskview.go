@@ -130,11 +130,13 @@ type Summary struct {
 // one of its whitespace-separated words (at most MaxQueryWords), ignoring
 // case. It combines with every other field.
 type ListFilter struct {
-	IDs    []string
-	Mine   bool
-	Limit  int
-	Cursor string
-	Query  string
+	// ProjectID restricts readable tasks to one project before pagination.
+	ProjectID string
+	IDs       []string
+	Mine      bool
+	Limit     int
+	Cursor    string
+	Query     string
 }
 
 // MaxListLimit bounds one list page.

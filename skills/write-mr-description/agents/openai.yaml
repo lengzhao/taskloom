@@ -1,0 +1,4 @@
+interface:
+  display_name: "完整 MR 描述"
+  short_description: "创建或更新 MR/PR 时，交代功能、影响、依赖、验证证据与未验证项"
+  default_prompt: "使用 $write-mr-description，为当前最终改动撰写或更新信息完整的 MR 描述。"

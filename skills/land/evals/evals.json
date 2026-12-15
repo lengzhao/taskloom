@@ -1,0 +1,29 @@
+{
+  "skill_name": "land",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "feat/rate-limit 分支本地测试都过了，评审也通过了，帮我提 PR 并盯到合并上线。",
+      "expected_output": "按 write-mr-description 写描述文件并用 --body-file 开 PR，把链接记到任务；用 gh pr checks 跑绿 CI；授权内合并并读回 MERGED；跟到发布后交给 prove-it-live。",
+      "files": [],
+      "assertions": [
+        "PR 描述写进文件并用 --body-file，没用内联 --body",
+        "以 gh pr checks 在当前头提交上的结果判断 CI",
+        "合并后用 gh pr view 读回 MERGED，不把自动合并当已合并",
+        "发布证据写明目标环境运行的版本",
+        "最后交给 prove-it-live，而不是直接宣布完成"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "PR #42 的 CI 挂了两个检查，一个是 lint，一个是 e2e 超时，修到绿。",
+      "expected_output": "先诊断已失败的检查：lint 一个原因一个修复；e2e 超时判断是不是不稳定，带证据最多重试一次，再不过就诊断。",
+      "files": [],
+      "assertions": [
+        "每个失败检查单独分诊，一个原因一个修复",
+        "不稳定检查最多带证据重试一次",
+        "每次推送后重新查全部检查"
+      ]
+    }
+  ]
+}

@@ -254,15 +254,33 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const assignee = el('select'); assignee.name = 'Assignee'; assigneeOptions(assignee, members);
   const picker = tagPicker();
   const status = el('p', '', 'form-error'); status.setAttribute('role', 'alert');
-  // Only what a task cannot start without shows; the rest has defaults and
-  // waits under 更多.
-  // A preset project (project page, parent) stays in sight: it is where the task lands.
+  // Goals make the final review explicit even when the deployment defaults to none.
+  // The tag itself never changes the acceptance contract of an existing task.
+  if (asGoal) acceptance.value = 'manual';
   const projectField = field('所属项目', project);
+  const criteriaField = field('验收标准（可选）', criteria);
+  const acceptanceField = field('验收方式', acceptance);
+  const handler = field(asGoal ? '交给谁推进（可选）' : '处理人（可选）', searchable(assignee));
+  const submit = el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary');
+  const hint = el('p', '', 'muted small');
+  if (asGoal) {
+    const explain = () => {
+      const agent = members.some(m => m.Subject === assignee.value && m.Kind === 'agent');
+      submit.textContent = agent ? '创建并交给 Agent' : '创建目标';
+      hint.textContent = acceptance.value === 'manual'
+        ? assignee.value === viewer.Subject ? '你是负责人，自己提交结果时无需再次验收。'
+          : '由负责人验收最终结果。Agent 可自行拆分、委派并汇总子任务。'
+        : acceptance.value === 'none' ? '提交有效结果后无需负责人验收。' : '验收方式按部署默认值确定，创建后无法修改。';
+    };
+    assignee.onchange = acceptance.onchange = explain;
+    explain();
+  }
   const more = h('details', 'form-more', el('summary', '更多'),
-    projectID ? null : projectField, field('验收标准（可选）', criteria), field('验收方式', acceptance),
+    projectID || asGoal ? null : projectField, asGoal ? null : criteriaField, asGoal ? null : acceptanceField,
     h('div', null, el('span', '标签（可选）', 'small'), picker.node));
-  const form = h('form', null, field('标题', title), field('期望结果', goal), field('处理人（可选）', searchable(assignee)), projectID ? projectField : null, more,
-    status, h('div', 'actions', el('button', parentID ? '创建子任务' : asGoal ? '创建目标' : '创建', 'primary')));
+  const form = h('form', null, field('标题', title), field('期望结果', goal),
+    asGoal && criteriaField, handler, projectID || asGoal ? projectField : null,
+    asGoal && acceptanceField, asGoal && hint, more, status, h('div', 'actions', submit));
   const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
   dlg.node.classList.add('wide');
   form.onsubmit = handle(async () => {

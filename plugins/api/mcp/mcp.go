@@ -60,14 +60,19 @@ type tagReader interface {
 	Tags(ctx context.Context, credential string) ([]catalog.Tag, error)
 }
 
+type projectReader interface {
+	Projects(context.Context, string) ([]catalog.Project, error)
+}
+
 type files interface {
 	capfile.Commands
 	capfile.Queries
 }
 
-// Deps has nine fields, one per Agent-facing capability. Like api/work it
+// Deps has ten fields, one per Agent-facing capability. Like api/work it
 // only translates a protocol; splitting it would scatter one tool table across
-// adapters without separating any rule. Skills is optional: the skill module
+// adapters without separating any rule. Project discovery only needs a reader,
+// separate from tag lookup even when both use the same catalog. Skills is optional: the skill module
 // group is an overlay, and without it the skill tools are not offered.
 type Deps struct {
 	Comments   commenter        `json:"comments"`
@@ -80,7 +85,8 @@ type Deps struct {
 	// Files uploads and reads task files an Agent attaches or receives.
 	Files files `json:"files"`
 	// Tags is the vocabulary read to name tags and resolve them to IDs.
-	Tags tagReader `json:"tags"`
+	Tags     tagReader     `json:"tags"`
+	Projects projectReader `json:"projects"`
 	// Skills finds approved skills, reads their files and signs download links.
 	Skills skillShelf `json:"skills,omitempty"`
 }
@@ -88,7 +94,7 @@ type Module struct{ d Deps }
 
 func init() {
 	pluginkit.Register("api/mcp", func(_ struct{}, d Deps) (*Module, error) {
-		if d.Comments == nil || d.Views == nil || d.Executions == nil || d.Results == nil || d.Questions == nil || d.People == nil || d.Files == nil || d.Tags == nil {
+		if d.Comments == nil || d.Views == nil || d.Executions == nil || d.Results == nil || d.Questions == nil || d.People == nil || d.Files == nil || d.Tags == nil || d.Projects == nil {
 			return nil, fault.ErrInput
 		}
 		return &Module{d}, nil
@@ -104,12 +110,13 @@ const serverVersion = "0.4.0"
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
 
 const instructions = `Taskloom 任务协作。你是执行者，人是负责人。推荐流程：
-1. inbox 查看等你处理的任务；不知道任务 ID 时用 find_tasks 按标题或期望结果中的关键词查找；read_task 读取期望结果、验收标准、下一步等谁、不能操作的原因和最近时间线。
+1. inbox 查看等你处理的任务；巡查项目用 list_projects 找项目 ID，再用 find_tasks 按项目或关键词查找；read_task 读取期望结果、验收标准、下一步等谁、不能操作的原因和最近时间线。
 2. start_work 认领执行。执行不会超时，但负责人看“最近进展时间”判断你是否卡住：长时间工作请每 10～15 分钟用 post_message 汇报一次进度。
 3. inbox 里也可能是别人向你提的问题（next_actor 为 addressee）：read_task 查看 open_questions 中 for_you 为 true 的，用 answer_question 回答。
    任务不适合你或需要别人接手时，用 reassign 改派（你是当前处理人或这次分配是你做的）。
    用 post_message 汇报进度或回复人的引导；遇到需要人决定或需要别人协助的问题，用 ask 提问（默认问负责人），需要别人协助时先用 list_people 找到对方，再用 to 指定（未回答前任务不能完成）。
-4. 完成后用 submit_result 明确提交结果（普通留言不算交付）。被退回时按原因修改后再提交。
+4. 推进目标时保留自己的目标任务，按需用 create_task 创建并分派子任务。核对实际交付和验收标准，缺少证据时补做，子任务结束不保证目标达标。
+5. 完成后用 submit_result 明确提交结果（普通留言不算交付）。被退回时按原因修改后再提交。
    交付文件时先 upload_file 得到 file_id，再在 submit_result 或 post_message 的 files 中引用；链接放 links。时间线和结果里的文件用 read_file 读取。
 被退回时执行仍然有效；任务被转交或取消后，你的执行会立即失效（写入被拒绝），此时停止在该任务上的工作。
 写操作需要 read_task 返回的 basis；失败时错误以 [code] 开头，遇到冲突先重新 read_task 再决定。`

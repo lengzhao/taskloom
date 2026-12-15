@@ -39,6 +39,9 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			if ok, err := s.allowed(tx, p, "task.read", t.ID); !ok {
 				return err
 			}
+			if f.ProjectID != "" && t.ProjectID != f.ProjectID {
+				return nil
+			}
 			if len(words) > 0 && !matches(t, words) {
 				return nil
 			}

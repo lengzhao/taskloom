@@ -87,3 +87,10 @@
 .rs-actions { margin: 0; gap: 10px; align-items: center; flex: 1 1 320px }
 .rs-body { padding: 16px 20px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); font-size: 14px; line-height: 1.65 }
 .rs-url { width: min(100%, 520px); font-size: 12px }
+
+/* Goal review keeps the requirements beside the current delivery on wide screens. */
+.goal-audit { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 20px; overflow-wrap: anywhere }
+.goal-audit > div { min-width: 0 }
+.goal-audit .dt-basis { white-space: pre-wrap; margin-bottom: 10px }
+.goal-reviews { margin-top: 14px; overflow-wrap: anywhere }
+.goal-reviews p { margin-top: 8px; white-space: pre-wrap }

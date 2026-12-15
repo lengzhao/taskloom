@@ -132,11 +132,17 @@ function paintDetail(d) {
   const composer = keptComposer(ctx);
   ctx.correct = composer?.correct;
   const main = h('div', 'dt-main', renderCrumb(ctx), renderTitle(ctx));
-  renderNextBar(main, d, { onDone: view => afterWrite(view, id) });
-  main.append(sec('任务要求'));
-  renderBasisView(main,d);
-  main.append(sec('当前结果'));
-  renderResultCard(main, d);
+  const audit = isGoal(d) && d.Result;
+  const actions = () => renderNextBar(main, d, { onDone: view => afterWrite(view, id) });
+  if (!audit || !d.CanReview) actions();
+  if (audit) renderGoalAudit(main, d, commits, ctx.more);
+  else {
+    main.append(sec('任务要求'));
+    renderBasisView(main,d);
+    main.append(sec('当前结果'));
+    renderResultCard(main, d);
+  }
+  if (audit && d.CanReview) actions();
   main.append(...[renderPlan(ctx), renderQuestions(ctx), renderTimeline(ctx, commits), composer?.node].filter(Boolean));
   const page = h('div', 'dt', main, renderProps(ctx));
   page.id = 'task-page';
@@ -144,6 +150,26 @@ function paintDetail(d) {
   if (old) old.replaceWith(page); else $('content').replaceChildren(page);
 }
 const sec = (text, extra) => h('h3', 'dt-sec', text, extra ? el('span', ' · ' + extra, 'muted') : null);
+
+function renderGoalAudit(main, d, commits, more) {
+  const kids = d.Children || [];
+  const summary = ['completed', 'active', 'cancelled'].map((status, i) =>
+    ['完成', '进行中', '取消'][i] + ' ' + kids.filter(k => k.Status === status).length);
+  const criteria = h('div', null, sec('目标与验收标准'));
+  renderBasisView(criteria, d);
+  if (kids.length) criteria.append(el('p', '可见直接子任务 · ' + summary.join(' · '), 'muted small'));
+  if (d.HiddenChildren) criteria.append(el('p', '部分子任务不可见，请核实交付证据。', 'muted small'));
+  const result = h('div', null, sec('当前交付', ACCEPTANCE_LABEL[d.Position.Acceptance]));
+  renderResultCard(result, d);
+  main.append(h('section', 'goal-audit', criteria, result));
+  const previous = commits.filter(c => c.Kind === 'review.rejected' && c.RefID !== d.Result.CommitID);
+  if (previous.length) {
+    const history = h('details', 'goal-reviews', el('summary', '此前退回意见（已加载 ' + previous.length + ' 条）'));
+    for (const c of previous) history.append(h('p', null, who(c.Author) + ' · ' + time(c.CreatedAt) + ' · ' + c.Body + ' ', resultLink(d.Task.ID, c.RefID)));
+    main.append(history);
+  }
+  if (more) main.append(el('p', '更早的记录可在时间线中加载。', 'muted small'));
+}
 
 // The breadcrumb names the parent task (or nothing for a top-level task), the
 // project and a short task number; the full number is in the title.

@@ -57,6 +57,11 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
+	case "member.describe":
+		if p.Kind == "human" && resource == p.ID {
+			return nil
+		}
+		return s.ownsAgent(ctx, p, false, resource)
 	case "identity.rename":
 		// Resource is the target subject. The command resolves it within the
 		// caller's tenant, so an administrator reaches only their own tenant.

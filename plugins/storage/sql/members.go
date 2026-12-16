@@ -14,6 +14,29 @@ type memberRow struct {
 	Tenant, Subject, Role string
 	Active                bool
 }
+
+// Keep memberRow frozen for membership/001 and role/activation upserts.
+type memberRecord struct {
+	Key                   string `gorm:"primaryKey;size:64;column:row_key"`
+	Tenant, Subject, Role string
+	Active                bool
+	Description           string `gorm:"size:500;not null;default:''"`
+	DescriptionVersion    int64  `gorm:"not null;default:0"`
+}
+
+func (memberRecord) TableName() string { return "member_rows" }
+
+func (s *Store) UpdateDescription(ctx context.Context, tenant, subject, description string, version int64) (bool, error) {
+	var updated bool
+	err := s.use(ctx, true, func(db *gorm.DB) error {
+		result := db.Model(&memberRecord{}).Where("row_key = ? AND active = ? AND role IN ? AND description_version = ?", key(tenant, subject), true, []string{"member", "admin"}, version).
+			Updates(map[string]any{"description": description, "description_version": gorm.Expr("description_version + 1")})
+		updated = result.RowsAffected == 1
+		return result.Error
+	})
+	return updated, err
+}
+
 type participantRow struct {
 	Key                     string `gorm:"primaryKey;size:64;column:row_key"`
 	Tenant, TaskID, Subject string
@@ -114,7 +137,7 @@ func (s *Store) ListActiveMembers(ctx context.Context, tenant string, q az.Membe
 		kinds = []string{q.Kind}
 	}
 	e := s.use(ctx, false, func(db *gorm.DB) error {
-		db = db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id").
+		db = db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.description, m.description_version").
 			Joins("JOIN principal_rows AS p ON p.tenant = m.tenant AND p.subject = m.subject").
 			Where("m.tenant = ? AND m.active = ? AND m.role IN ? AND p.kind IN ?", tenant, true, []string{"member", "admin"}, kinds)
 		if q.Subject != "" {

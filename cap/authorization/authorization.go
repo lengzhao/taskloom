@@ -24,6 +24,7 @@ type MemberReader interface {
 }
 type MemberStore interface {
 	MemberReader
+	UpdateDescription(ctx context.Context, tenant, subject, description string, version int64) (bool, error)
 	SetMember(ctx context.Context, value Member) error
 }
 
@@ -92,6 +93,7 @@ func InTenant(a Authorizer, op string) func(context.Context, identity.Principal)
 // MemberOption is public directory metadata, never credentials or runtime identity.
 type MemberOption struct {
 	Subject, Name, Kind, OwnerID string
+	DescriptionVersion           int64
 	Description                  string `json:",omitempty"`
 }
 

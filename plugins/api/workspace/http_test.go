@@ -355,6 +355,13 @@ func TestProfileAndAdminRenameRoutes(t *testing.T) {
 		t.Fatal(e)
 	}
 	must(request(user.Secret, "POST", "/account/profile", "self", map[string]any{"Name": "小明"}), 200)
+	desc := map[string]any{"Subject": "user", "Description": "开发", "DescriptionVersion": 0}
+	must(request(user.Secret, "POST", "/account/description", "describe", desc), 200)
+	must(request(user.Secret, "POST", "/account/description", "stale", desc), 409)
+	must(request(admin.Secret, "POST", "/account/description", "other", desc), 403)
+	if data := request(user.Secret, "GET", "/people", "", nil).Body.String(); !bytes.Contains([]byte(data), []byte(`"Description":"开发"`)) || !bytes.Contains([]byte(data), []byte(`"DescriptionVersion":1`)) {
+		t.Fatal(data)
+	}
 	me := request(user.Secret, "GET", "/me", "", nil)
 	must(me, 200)
 	if !bytes.Contains(me.Body.Bytes(), []byte(`"Name":"小明"`)) {

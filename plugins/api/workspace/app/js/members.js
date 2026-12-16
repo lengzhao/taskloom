@@ -123,3 +123,50 @@ $('change-password').onsubmit = handle(async () => {
   if (!target || target === subject) { await api('/session', 'DELETE'); showLogin(); $('username').value = subject; notice('密码已设置，请用用户名和新密码登录。') }
   else notice('用户密码已更新，旧会话已失效，已签发的凭证不受影响。', { ok: true });
 });
+
+// Active directory for everyone, independent of the administrator credential page.
+$('account-directory').onclick = handle(async () => {
+  const list = h('div', null);
+  const more = button('加载更多', load);
+  let after = '';
+  async function load() {
+    const page = await api('/people?limit=50&after=' + encodeURIComponent(after));
+    for (const m of page.Items) {
+      const text = el('p', m.Description || '暂无描述', 'muted small');
+      text.style.whiteSpace = 'pre-wrap';
+      text.style.overflowWrap = 'anywhere';
+      const row = h('section', 'panel', el('strong', memberLabel(m)), el('span', m.Kind === 'agent' ? ' · Agent' : ' · 用户', 'muted small'), text);
+      if (viewer.Kind === 'human' && (m.Subject === viewer.Subject || (m.Kind === 'agent' && m.OwnerID === viewer.Subject))) {
+        row.append(button('编辑描述', () => editDescription(m, text)));
+      }
+      list.append(row);
+    }
+    after = page.Next;
+    more.hidden = !after;
+  }
+  await load();
+  openDialog('成员能力', h('div', null, list, more));
+});
+
+function editDescription(m, text) {
+  const input = el('textarea');
+  input.rows = 5;
+  input.value = m.Description || '';
+  input.placeholder = '擅长哪些工作、负责什么、有哪些限制';
+  const error = el('p', '', 'muted small');
+  const form = h('form', null, field('能力描述（空间成员可见，最多 500 字，留空清除）', input), error,
+    h('div', 'actions', el('button', '保存', 'primary')));
+  const dialog = openDialog('编辑描述 · ' + memberLabel(m), form);
+  form.onsubmit = handle(async () => {
+    const description = input.value.trim();
+    if ([...description].length > 500) { error.textContent = '描述不能超过 500 字'; return }
+    try {
+      await api('/account/description', 'POST', { Subject: m.Subject, Description: description, DescriptionVersion: m.DescriptionVersion });
+      m.Description = description;
+      m.DescriptionVersion++;
+      text.textContent = description || '暂无描述';
+      dialog.close();
+    } catch (e) { error.textContent = e.message }
+  });
+  input.focus();
+}

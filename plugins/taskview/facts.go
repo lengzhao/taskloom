@@ -8,6 +8,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	reviewrule "github.com/lengzhao/taskloom/domain/acceptance"
@@ -67,6 +68,13 @@ func (s *Query) readFacts(ctx context.Context, t task.Task, detail bool) (taskvi
 	if pos.Status == flow.PhaseActive && pos.State == flow.StepExecuting && out.Assignee == "" && out.Result == nil && !pos.WaitingOnSubtasks {
 		out.Position.Waiting = WaitingAssignee
 	}
+	out.State, e = s.d.Tasks.WaitState(ctx, t.Tenant, t.ID)
+	if e != nil {
+		return out, e
+	}
+	if out.Wait != nil {
+		out.Position.Waiting = "等待：" + out.Wait.Reason
+	}
 	out.NextActor = nextActor(out)
 	return out, nil
 }
@@ -110,6 +118,8 @@ func nextActor(out taskview.Snapshot) taskview.Actor {
 	case len(out.Questions) > 0:
 		// Whoever was asked must answer before the task can complete.
 		return taskview.ActorAddressee
+	case out.Wait != nil:
+		return ""
 	case pos.WaitingOnSubtasks:
 		// The next move is on the subtasks, which reach their own
 		// actors; nobody on this task is waited on until they complete.
@@ -122,4 +132,59 @@ func nextActor(out taskview.Snapshot) taskview.Actor {
 		return taskview.ActorOwner
 	}
 	return taskview.ActorAssignee
+}
+
+func (s *Query) filterWait(ctx context.Context, p identity.Principal, v *taskview.Snapshot) error {
+	if v.Wait == nil {
+		return nil
+	}
+	ids := []string{}
+	for _, id := range v.Wait.Tasks {
+		ok, e := s.allowed(ctx, p, "task.read", id)
+		if e != nil {
+			return e
+		}
+		if ok {
+			ids = append(ids, id)
+		} else {
+			v.Wait.Hidden++
+		}
+	}
+	v.Wait.Tasks = ids
+	return nil
+}
+
+// ChangeAction re-evaluates current eligibility even for replayed events.
+// Self-authored progress never starts another turn.
+func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event record.Event) (string, error) {
+	t, e := s.d.Tasks.GetTask(ctx, p.Tenant, event.Resource)
+	if e != nil {
+		return "", e
+	}
+	v, e := s.readFacts(ctx, t, false)
+	if e != nil {
+		return "", e
+	}
+	if v.Position.Status != flow.PhaseActive {
+		return "stop", nil
+	}
+	if v.Wait != nil && v.Assignee == p.ID && v.NextActor == "" {
+		if event.Subject == p.ID {
+			return "", nil
+		}
+		return "update", nil
+	}
+	if event.Subject == p.ID && event.Operation != "task.wait" && event.Operation != "task.create" {
+		return "", nil
+	}
+	if waitsOn(p, t, v) {
+		return "ready", nil
+	}
+	if event.Operation == "execution.assign" && v.Assignee != p.ID {
+		return "stop", nil
+	}
+	if event.Subject != p.ID && v.Assignee == p.ID {
+		return "update", nil
+	}
+	return "", nil
 }

@@ -89,7 +89,7 @@ func (r *Runner) Do(ctx context.Context, req capcommand.Request, digest string, 
 		if !errors.Is(err, fault.ErrNotFound) {
 			return err
 		}
-		result, err = apply(tx, actor)
+		result, err = apply(record.WithOrigin(tx, record.Origin{Subject: actor.ID, Operation: req.Operation}), actor)
 		if err != nil {
 			return err
 		}

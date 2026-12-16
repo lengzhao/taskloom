@@ -20,6 +20,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/chat"
 )
@@ -51,7 +52,12 @@ type Viewer interface {
 // connections, so a second plugin would see only some of them (chat replies
 // design section 9). Viewer authorizes disbanding through this same client
 // and store, serialized with group sync to avoid restoring stale bindings.
+type WaitEditor interface {
+	Wait(context.Context, string, string, taskcommand.WaitEdit) error
+}
 type Deps struct {
+	// Optional like chat replies. Card controls share the normal command path.
+	Waits      WaitEditor            `json:"waits"`
 	Viewer     Viewer                `json:"viewer"`
 	Events     record.EventLog       `json:"events"`
 	Vouch      identity.Voucher      `json:"vouch"`

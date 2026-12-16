@@ -169,13 +169,21 @@
 | POST /admin/releases/{ref}/reviews | `{Verdict: approved\|rejected, Reason}`，人类管理员，可审任何版本（含自己发布的）；重放返回该键写入的那条审核 |
 | POST /admin/reindex | 人类管理员，补齐当前版本缺失的检索向量，返回 `{Indexed}` |
 
+## 显式等待
+
+任务列表与详情返回 WaitVersion 和可选 Wait（Reason、CreatedBy、CreatedAt、Tasks，隐藏依赖只返回 Hidden 数量）。详情 CanWait 表示可操作。等待不改变阶段、处理人或执行资格。等待期间仍可留言，提问和验收使用原规则。
+
+`PUT /v1/tasks/{id}/wait` 使用普通写入凭证和幂等键。当前处理人、任务负责人或人类管理员可设置或整体替换执行中任务的等待，Agent 还需持有当前执行。传 ExpectedVersion（从读视图取得）、Reason 和可选 Tasks。依赖须可读，禁止自环、重复及与子任务阻塞形成的循环。无 Tasks 表示等待通知。已全部完成或已有取消的条件拒绝新建。等待期间全部完成或任一取消时解除并提示重新判断。改派、交付、终态清除等待。解除传 ExpectedVersion 和 Clear=true，可另传 Message 原子追加普通留言。请勿在共享原因中包含未授权的依赖内容。
+
 ## 变化补拉
+
+标准配置的每条任务变化还可以包含当前调用者的 Action 和 Reason，按读取时的权限和事实重新计算。ready 提示读取并处理，update 仅传递给运行中的会话，stop 请求停止；缺失时不主动启动。事件不授予执行权，收到停止请求不能证明外部操作已经停止。旧客户端可忽略新字段。新服务端应先于新适配器升级。
 
 1. `GET /v1/changes`（不带 cursor）返回当前游标，不回放历史。
 2. 读取任务列表和快照。
 3. 之后用 `GET /v1/changes?cursor=<游标>` 补拉，每次返回新游标。
 
-游标就是事件序号。每条事件读取时重新鉴权，因此游标本身不授予任何访问，无需签名。事件按 `sql.config.eventRetention`（默认 720h，至少 24h）清理：游标早于已清理范围时返回 409 `resync_required`，客户端须重读列表并用不带 cursor 的请求取新游标；新游标不会落在已清理范围内。Change 只含变更类型与任务 ID：`task.changed`（调用者可读的任务有变化，重读快照）或 `access.changed`（成员、参与者、空间或项目变化，可能有人失去访问，重读列表）。不推送正文或未授权摘要。工作台收到 `resync_required` 时自动重取游标并整表重读。工作台每 4 秒补拉一次：只有 `task.changed` 时用 `GET /tasks?id=` 重读这些任务（超过 100 个时整表重读），回答里缺席的任务从各列表移除，正在查看的任务在其中时才重读它；出现 `access.changed` 时整表重读并重读成员目录。没有变化时不发其他请求。重复变化按 ID 重读即可。
+游标就是事件序号。每条事件读取时重新鉴权，因此游标本身不授予任何访问，无需签名。事件按 `sql.config.eventRetention`（默认 720h，至少 24h）清理：游标早于已清理范围时返回 409 `resync_required`，客户端须重读列表并用不带 cursor 的请求取新游标；新游标不会落在已清理范围内。Change 提供 Sequence、变更类型与任务 ID：`task.changed`（调用者可读的任务有变化，重读快照）或 `access.changed`（成员、参与者、空间或项目变化，可能有人失去访问，重读列表）。不推送正文或未授权摘要。工作台收到 `resync_required` 时自动重取游标并整表重读。工作台每 4 秒补拉一次：只有 `task.changed` 时用 `GET /tasks?id=` 重读这些任务（超过 100 个时整表重读），回答里缺席的任务从各列表移除，正在查看的任务在其中时才重读它；出现 `access.changed` 时整表重读并重读成员目录。没有变化时不发其他请求。重复变化按 ID 重读即可。
 
 `GET /v1/changes/ws?cursor=<游标>` 使用 WebSocket 升级，沿用 HTTP 凭据和来源检查。代理需转发 Upgrade 和 Authorization。首帧立即返回与 HTTP 相同的 JSON 页（Changes、Cursor），不带游标时从当前位置开始。后续按页推送，空页也要保存游标。处理成功后再推进游标，断开后可用 HTTP 补拉或携游标重连。握手前错误沿用 HTTP 状态码，连接中查询失败会关闭连接，重新请求时按 HTTP 错误处理。只接受客户端控制帧。服务端每 25 秒发送 Ping 并复查变化，客户端须回应 Pong。同进程提交直接唤醒，其他进程的提交在复查时发现。工作台仍使用 HTTP。
 

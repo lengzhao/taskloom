@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/lengzhao/taskloom/plugins/internal/testproject"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +20,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/lifecycle"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	_ "github.com/lengzhao/taskloom/plugins"
+	"github.com/lengzhao/taskloom/plugins/internal/testproject"
 	"github.com/lengzhao/taskloom/plugins/security"
 	"github.com/lengzhao/taskloom/runtime/config"
 )
@@ -194,7 +194,7 @@ func TestAgentWorksATaskThroughMCP(t *testing.T) {
 	if init["protocolVersion"] != "2025-06-18" || !strings.Contains(init["instructions"].(string), "submit_result") || f.session == "" {
 		t.Fatal("initialize", init, f.session)
 	}
-	if n := len(f.rpc("tools/list", nil)["tools"].([]any)); n != 19 {
+	if n := len(f.rpc("tools/list", nil)["tools"].([]any)); n != 20 {
 		t.Fatal("tools", n)
 	}
 

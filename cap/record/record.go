@@ -31,7 +31,17 @@ type AuditReader interface {
 }
 
 // Event says that a resource changed; readers re-read current facts.
+type originKey struct{}
+type Origin struct{ Subject, Operation string }
+
+// WithOrigin stamps command provenance, never the caller's credential.
+func WithOrigin(ctx context.Context, o Origin) context.Context {
+	return context.WithValue(ctx, originKey{}, o)
+}
+func EventOrigin(ctx context.Context) Origin { o, _ := ctx.Value(originKey{}).(Origin); return o }
+
 type Event struct {
+	Subject, Operation     string
 	Sequence               int64
 	Tenant, Resource, Kind string
 }

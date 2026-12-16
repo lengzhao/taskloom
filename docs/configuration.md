@@ -116,3 +116,8 @@ directory:
       example-tenant:
         test-agent: "负责接口回归与测试报告，适合独立验收前的质量检查。"
 ```
+
+
+### 等待与 Lark
+
+在 notify/lark 的 deps 中配置 `waits: task-commands` 后，话题首卡片可解除等待。未配置时只显示等待原因和网页链接。旧部署需要同步升级 base.yaml 和数据库，建议升级前备份。等待写入与依赖解除见[显式等待](api.md#显式等待)。

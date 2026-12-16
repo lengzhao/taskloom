@@ -16,7 +16,11 @@ import (
 	"github.com/lengzhao/taskloom/cap/unitofwork"
 )
 
+type Actions interface {
+	ChangeAction(context.Context, identity.Principal, record.Event) (string, error)
+}
 type Deps struct {
+	Actions       Actions                `json:"actions"`
 	Transactions  unitofwork.Viewer      `json:"transactions"`
 	Identity      identity.Authenticator `json:"identity"`
 	Authorization az.Authorizer          `json:"authorization"`
@@ -90,10 +94,21 @@ func (m *Module) Changes(ctx context.Context, token, raw string) (api.Page, erro
 			switch event.Kind {
 			case record.EventTaskChanged:
 				if m.d.Authorization.Check(tx, p, "task.read", event.Resource) == nil {
-					out.Changes = append(out.Changes, api.Change{TaskID: event.Resource, Kind: event.Kind})
+					change := api.Change{TaskID: event.Resource, Kind: event.Kind, Sequence: event.Sequence}
+					if m.d.Actions != nil {
+						action, err := m.d.Actions.ChangeAction(tx, p, event)
+						if err != nil {
+							return err
+						}
+						change.Action = action
+						if action != "" {
+							change.Reason = event.Operation
+						}
+					}
+					out.Changes = append(out.Changes, change)
 				}
 			case record.EventAccessChanged:
-				out.Changes = append(out.Changes, api.Change{Kind: event.Kind})
+				out.Changes = append(out.Changes, api.Change{Kind: event.Kind, Sequence: event.Sequence})
 			}
 		}
 		out.Cursor = strconv.FormatInt(after, 10)

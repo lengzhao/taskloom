@@ -7,17 +7,18 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/lengzhao/taskloom/cap/catalog"
-	capcommand "github.com/lengzhao/taskloom/cap/command"
-
 	"github.com/lengzhao/pluginkit"
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/catalog"
+	capcommand "github.com/lengzhao/taskloom/cap/command"
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskwait"
 )
 
 type ParticipantStore interface {
@@ -25,7 +26,15 @@ type ParticipantStore interface {
 	HasParticipant(context.Context, az.Participant) (bool, error)
 }
 
+// WaitStore checks the graph and the current handler in the same serialized command.
+type WaitStore interface {
+	taskwait.Store
+	Assignee(context.Context, string, string) (string, error)
+	Children(context.Context, string, string) ([]plan.Link, error)
+	GetPosition(context.Context, string, string) (flow.Position, error)
+}
 type Deps struct {
+	Waits WaitStore `json:"waits"`
 	// Catalog says where a task may be filed and which tags it may carry.
 	Catalog       catalog.Reader         `json:"catalog"`
 	Tasks         task.Store             `json:"tasks"`
@@ -85,7 +94,7 @@ func NewWithConfig(c Config, d Deps) (*Service, error) {
 	if e := c.Validate(); e != nil {
 		return nil, e
 	}
-	if d.Catalog == nil || d.Tasks == nil || d.Commits == nil || d.Flow == nil || d.Members == nil || d.Participants == nil || d.Identity == nil || d.Authorization == nil || d.Events == nil || d.Executor == nil || d.Assigner == nil {
+	if d.Waits == nil || d.Catalog == nil || d.Tasks == nil || d.Commits == nil || d.Flow == nil || d.Members == nil || d.Participants == nil || d.Identity == nil || d.Authorization == nil || d.Events == nil || d.Executor == nil || d.Assigner == nil {
 		return nil, errors.New("task capabilities required")
 	}
 	if d.Commands == nil {
@@ -133,6 +142,7 @@ func (s *Service) actor(ctx context.Context, token string) (identity.Principal, 
 
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
+	Read(context.Context, task.Task) (flow.Position, error)
 	flow.Initializer
 	flow.Refresher
 	CheckSplit(ctx context.Context, t task.Task) error

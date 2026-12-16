@@ -180,3 +180,28 @@ func TestProjectScopeThroughMCP(t *testing.T) {
 		t.Fatal("only independent participation should remain", s)
 	}
 }
+
+func TestWaitThroughMCP(t *testing.T) {
+	f := setup(t)
+	id := f.ok("create_task", map[string]string{"project_id": "shared", "title": "wait", "goal": "check", "assignee": "agent"})["task_id"].(string)
+	f.claim(id)
+	read := func() map[string]any { return f.ok("read_task", map[string]string{"task_id": id}) }
+	v := read()
+	args := map[string]any{"task_id": id, "wait_version": v["wait_version"], "reason": "pending review"}
+	if s, bad := f.tool("wait", args); bad {
+		t.Fatal(s)
+	}
+	v = read()
+	if v["wait"] == nil {
+		t.Fatal("missing wait")
+	}
+	if _, bad := f.tool("wait", args); !bad {
+		t.Fatal("stale edit")
+	}
+	if s, bad := f.tool("wait", map[string]any{"task_id": id, "wait_version": v["wait_version"], "clear": true}); bad {
+		t.Fatal(s)
+	}
+	if read()["wait"] != nil {
+		t.Fatal("not cleared")
+	}
+}

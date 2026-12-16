@@ -43,6 +43,7 @@ func (m *Module) Routes() []httpapi.Route {
 		h("POST", "/tasks", "tasks.create", m.create),
 		h("GET", "/tasks/{id}", "tasks.get", m.get),
 		h("GET", "/tasks/{id}/results/{result}", "results.get", m.result),
+		h("PUT", "/tasks/{id}/wait", "task.wait", m.wait),
 		h("POST", "/tasks/{id}/assign-initial", "task.assign_initial", m.assignInitial),
 		h("POST", "/tasks/{id}/commits", "commits.append", m.comment),
 		h("POST", "/tasks/{id}/participants", "participants.set", m.participants),
@@ -195,4 +196,15 @@ func (m *Module) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.Write(w, out)
+}
+
+func (m *Module) wait(w http.ResponseWriter, r *http.Request) {
+	var in api.WaitEdit
+	if !httpx.Decode(w, r, &in) {
+		return
+	}
+	in.TaskID = r.PathValue("id")
+	token := httpx.Credential(r)
+	err := m.d.Tasks.Wait(r.Context(), token, key(r), in)
+	httpx.View(r.Context(), w, m.d.Views, token, in.TaskID, err)
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskwait"
 	"github.com/lengzhao/taskloom/domain/claim"
 	"github.com/lengzhao/taskloom/runtime/taskcmd"
 )
@@ -23,6 +24,7 @@ import (
 // participant (participants), besides the command lifecycle, the task, its
 // flow position, the execution records and the change event.
 type ExecutionDeps struct {
+	Waits        taskwait.Clearer         `json:"waits"`
 	Principals   identity.PrincipalReader `json:"principals"`
 	Participants az.ParticipantWriter     `json:"participants"`
 	Members      az.MemberReader          `json:"members"`
@@ -37,7 +39,7 @@ type ExecutionModule struct{ d ExecutionDeps }
 func init() { pluginkit.Register("commands/execution", NewExecution) }
 
 func NewExecution(_ struct{}, d ExecutionDeps) (*ExecutionModule, error) {
-	if d.Commands == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Principals == nil || d.Members == nil || d.Participants == nil || d.Events == nil {
+	if d.Waits == nil || d.Commands == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Principals == nil || d.Members == nil || d.Participants == nil || d.Events == nil {
 		return nil, fault.ErrInput
 	}
 	return &ExecutionModule{d}, nil
@@ -159,6 +161,9 @@ func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Posit
 		if e = m.d.Participants.SetParticipant(tx, az.Participant{Tenant: t.Tenant, TaskID: t.ID, Subject: subject}, true); e != nil {
 			return execution.Execution{}, e
 		}
+	}
+	if e = m.d.Waits.ClearWait(tx, t.Tenant, t.ID); e != nil {
+		return execution.Execution{}, e
 	}
 	if e = m.d.Executions.AssignSubject(tx, t.Tenant, t.ID, subject, assigner); e != nil {
 		return execution.Execution{}, e

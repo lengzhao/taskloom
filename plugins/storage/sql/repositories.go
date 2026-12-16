@@ -134,7 +134,11 @@ func (s *Store) AppendEvent(ctx context.Context, e record.Event) error {
 		if err != nil {
 			return err
 		}
-		return db.Create(&eventRow{Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}).Error
+		if e.Operation == "" {
+			o := record.EventOrigin(ctx)
+			e.Subject, e.Operation = o.Subject, o.Operation
+		}
+		return db.Create(&eventRow{Subject: e.Subject, Operation: e.Operation, Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}).Error
 	})
 }
 func (s *Store) LastEventSequence(ctx context.Context, tenant string) (int64, error) {
@@ -154,7 +158,7 @@ func (s *Store) ReadEvents(ctx context.Context, tenant string, after int64, limi
 	})
 	out := make([]record.Event, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, record.Event{Sequence: r.Sequence, Tenant: r.Tenant, Resource: r.Resource, Kind: r.Kind})
+		out = append(out, record.Event{Subject: r.Subject, Operation: r.Operation, Sequence: r.Sequence, Tenant: r.Tenant, Resource: r.Resource, Kind: r.Kind})
 	}
 	return out, err
 }

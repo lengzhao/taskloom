@@ -113,7 +113,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
-	case "task.owner", "task.tag", "task.read", "commit.append", "file.upload", "participant.set", "execution.open", "execution.assign", "result.submit", "result.review", "task.cancel", "task.plan", "task.split":
+	case "task.wait", "task.owner", "task.tag", "task.read", "commit.append", "file.upload", "participant.set", "execution.open", "execution.assign", "result.submit", "result.review", "task.cancel", "task.plan", "task.split":
 		t, e := s.d.Tasks.GetTask(ctx, p.Tenant, resource)
 		if errors.Is(e, fault.ErrNotFound) {
 			return az.ErrForbidden
@@ -132,6 +132,15 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		}
 		if p.Kind == "human" && (m.Role == "admin" || t.Owner == p.ID) {
 			return nil
+		}
+		if op == "task.wait" {
+			assigned, err := s.d.Store.IsAssigned(ctx, p.Tenant, t.ID, p.ID)
+			if err != nil {
+				return err
+			}
+			if !assigned {
+				return az.ErrForbidden
+			}
 		}
 		if op == "execution.assign" {
 			// Besides owner and administrators, a handover may come from the

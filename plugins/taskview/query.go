@@ -15,6 +15,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
+	"github.com/lengzhao/taskloom/cap/taskwait"
 	"github.com/lengzhao/taskloom/cap/unitofwork"
 	reviewrule "github.com/lengzhao/taskloom/domain/acceptance"
 	"github.com/lengzhao/taskloom/domain/claim"
@@ -22,6 +23,7 @@ import (
 
 // TaskSource narrows inbox reads to possible actors; it grants no access.
 type TaskSource interface {
+	taskwait.Reader
 	task.Lister
 	InboxCandidates(ctx context.Context, tenant, subject, after string, limit int) ([]task.Task, error)
 }
@@ -102,6 +104,15 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 		}
 		view.Task = t
 		*out, e = s.ReadFacts(tx, t)
+		if e == nil {
+			e = s.filterWait(tx, p, out)
+		}
+		if e == nil && out.Assignee != "" && out.Position.Status == flow.PhaseActive && out.Position.State == flow.StepExecuting {
+			out.CanWait, e = s.allowed(tx, p, "task.wait", t.ID)
+			if p.Kind == "agent" && (out.Execution == nil || claim.SubmitBlock(p, out.Position, *out.Execution) != "") {
+				out.CanWait = false
+			}
+		}
 		if e == nil {
 			if out.CanAssign, e = s.allowed(tx, p, "execution.assign", taskID); e != nil {
 				return e

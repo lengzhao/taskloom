@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/httpapi"
 	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/chat"
 )
@@ -174,6 +176,26 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 		if a.Value.A == "assign" && !n.ownsAgent(ctx, n.c.Provider+":"+a.OperatorID, a.Option) {
 			return chat.ToastWarning, chat.ToastChanged
 		}
+	}
+	if a.Value.A == "clear_wait" {
+		v := a.Value
+		revision, err := strconv.ParseInt(v.C, 10, 64)
+		if err != nil || revision < 1 || a.EventID == "" || a.OpenMessageID == "" || !n.c.Topics || n.d.Waits == nil {
+			return chat.ToastError, toastStale
+		}
+		topic, err := n.d.Store.TaskTopicByRoot(ctx, n.c.Tenant, a.OpenMessageID)
+		if err != nil || topic.TaskID != v.T || topic.Frozen {
+			return chat.ToastError, toastStale
+		}
+		token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, n.c.Provider+":"+a.OperatorID, via)
+		if err != nil {
+			return chat.ToastError, chat.ToastForbidden
+		}
+		defer release()
+		if err := n.d.Waits.Wait(ctx, token, via+":"+a.EventID, taskcommand.WaitEdit{TaskID: v.T, ExpectedVersion: &revision, Clear: true}); err != nil {
+			return chat.ToastWarning, chat.ToastChanged
+		}
+		return chat.ToastSuccess, chat.ToastDone
 	}
 	if a.Value.A == "delegate" {
 		return n.delegate(ctx, a)

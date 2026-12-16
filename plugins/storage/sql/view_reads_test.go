@@ -46,7 +46,7 @@ func pendingView(tb testing.TB) (*view.Query, *readCounter) {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { s.Close(ctx) })
-	fl, err := flow.New(flow.Config{}, flow.Deps{Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
+	fl, err := flow.New(flow.Config{}, flow.Deps{Waits: s, Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
 	if err != nil {
 		tb.Fatal(err)
 	}

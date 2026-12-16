@@ -14,6 +14,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskwait"
 )
 
 // Actor names who must act next for the task to move. Empty means nothing is
@@ -59,6 +60,8 @@ type PlanTask struct {
 }
 
 type Snapshot struct {
+	taskwait.State
+	CanWait bool `json:",omitempty"`
 	// CanSplit says the viewer may create a child under this task.
 	CanSplit          bool
 	InitialAssignment string `json:",omitempty"` // any, self or empty
@@ -97,6 +100,7 @@ type Snapshot struct {
 // not a secret; its title shows only if readable), who must act next and when
 // its timeline last changed. ForMe says the caller is that next actor.
 type Summary struct {
+	taskwait.State
 	CanSplit bool
 	// DelegatedBy is disclosed only to the assigned Agent when its own
 	// human owner made the current assignment.

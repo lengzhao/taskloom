@@ -243,7 +243,9 @@ function renderProjects(root) {
 }
 route('projects', async r => { plainPage(renderProjects); await list() });
 
-async function openProject(p = null) {
+let onProjectCreated;
+async function openProject(p = null, onCreated = null) {
+  onProjectCreated = onCreated;
   editingProject = p; const members = await directory(); $('project-form').reset(); $('project-notice').textContent = ''; $('project-title').textContent = p ? '编辑项目' : '新建项目'; $('project-name').value = p?.Name || ''; $('project-description').value = p?.Description || '';
   const owner = $('project-owner'); owner.replaceChildren(); for (const m of members.filter(m => m.Kind === 'human')) { const o = el('option', memberLabel(m)); o.value = m.Subject; owner.append(o) } owner.value = p?.Owner || viewer.Subject;
   const box = $('project-members'); box.replaceChildren(); const current = new Set(p?.Members || []);
@@ -272,7 +274,12 @@ $('project-close').onclick = () => $('project-dialog').close();
 $('project-form').onsubmit = handle(async () => {
   const p = editingProject;
   const result = await api(p ? '/projects/' + p.ID : '/projects', p ? 'PATCH' : 'POST', { Name: $('project-name').value, Description: $('project-description').value, Owner: $('project-owner').value, Members: [...$('project-members').querySelectorAll('input:checked')].map(c => c.value).filter(v => v !== $('project-owner').value), Archived: p?.Archived || false, ExpectedVersion: p?.Version || 0 });
-  $('project-dialog').close(); await list(); await navigate(formatRoute('project', result.ID)); notice('项目已保存', { ok: true });
+  const done = onProjectCreated;
+  onProjectCreated = null;
+  $('project-dialog').close(); await list();
+  if (done) done(result.ID);
+  else await navigate(formatRoute('project', result.ID));
+  notice('项目已保存', { ok: true });
 });
 
 // ---------- Space settings ----------

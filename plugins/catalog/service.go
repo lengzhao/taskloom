@@ -166,7 +166,15 @@ func (s *Service) SaveProject(ctx context.Context, token, key string, in api.Pro
 		op = "project.create"
 	}
 	req := cmd.Request{Token: token, Key: key, Operation: op, Resource: p.Tenant + "/" + in.ID, Authorize: func(tx context.Context, p identity.Principal) error {
-		if p.Kind != "human" {
+		if p.Kind == "agent" {
+			if in.ID != "" || in.Owner != "" || len(in.Members) != 0 || in.Archived || p.OwnerID == "" {
+				return az.ErrForbidden
+			}
+			owner, err := s.d.Members.GetMember(tx, p.Tenant, p.OwnerID)
+			if err != nil || !owner.Active {
+				return az.ErrForbidden
+			}
+		} else if p.Kind != "human" {
 			return az.ErrForbidden
 		}
 		m, e := s.d.Members.GetMember(tx, p.Tenant, p.ID)
@@ -201,6 +209,11 @@ func (s *Service) SaveProject(ctx context.Context, token, key string, in api.Pro
 			return nil, fault.Conflict(fault.CodeVersionChanged)
 		}
 		owner := in.Owner
+		requested := in.Members
+		if p.Kind == "agent" {
+			owner = p.OwnerID
+			requested = []string{p.ID}
+		}
 		if owner == "" {
 			owner = p.ID
 		}
@@ -216,7 +229,7 @@ func (s *Service) SaveProject(ctx context.Context, token, key string, in api.Pro
 			return nil, fault.Input("owner_not_person", "Owner")
 		}
 		// Members may be people or Agents; the owner is already included.
-		if len(in.Members) > api.MaxMembers {
+		if len(requested) > api.MaxMembers {
 			return nil, fault.Input("too_many_members", "Members")
 		}
 		// A member who has since left the tenant drops out on the next save,
@@ -228,7 +241,7 @@ func (s *Service) SaveProject(ctx context.Context, token, key string, in api.Pro
 		}
 		included := []string{}
 		seen := map[string]bool{owner: true}
-		for _, m := range in.Members {
+		for _, m := range requested {
 			if kinds[m] == "" {
 				if listed[m] {
 					continue

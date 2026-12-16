@@ -23,7 +23,7 @@ func TestOpenQuestionWaitsOnOwnerAndHoldsCompletion(t *testing.T) {
 	}
 	// Without acceptance nothing else closes the owner's question: approving
 	// would (see TestOwnerAcceptClosesOwnQuestions).
-	d, e := f.tasks.Create(f.ctx, f.owner, "create", taskcommand.Create{Title: "task", Goal: "goal", Criteria: "criteria", Acceptance: flow.AcceptanceNone})
+	d, e := f.tasks.Create(f.ctx, f.owner, "create", taskcommand.Create{ProjectID: "private", Title: "task", Goal: "goal", Criteria: "criteria", Acceptance: flow.AcceptanceNone})
 	if e != nil {
 		t.Fatal(e)
 	}

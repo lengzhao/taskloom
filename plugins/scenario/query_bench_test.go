@@ -20,7 +20,7 @@ func BenchmarkTaskInbox(b *testing.B) {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			f := newFixture(b, nil)
 			for i := 0; i < n; i++ {
-				if _, err := f.tasks.Commands.Create(f.ctx, f.owner, fmt.Sprint(i), taskcommand.Create{Title: "example", Goal: "goal"}); err != nil {
+				if _, err := f.tasks.Commands.Create(f.ctx, f.owner, fmt.Sprint(i), taskcommand.Create{ProjectID: "private", Title: "example", Goal: "goal"}); err != nil {
 					b.Fatal(err)
 				}
 			}

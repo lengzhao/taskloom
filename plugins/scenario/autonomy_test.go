@@ -132,7 +132,8 @@ func TestAgentAssignPolicy(t *testing.T) {
 func TestPersonCreatesAndAssigns(t *testing.T) {
 	f := setup(t, nil)
 	lead := f.human(t, "lead")
-	d, e := f.tasks.Create(f.ctx, lead, "mine", taskcommand.Create{Title: "t", Goal: "g", Criteria: "c", Acceptance: flow.AcceptanceNone, Assignee: "agent"})
+	leadProject := f.testProject(t, f.owner, "leadProject", "lead")
+	d, e := f.tasks.Create(f.ctx, lead, "mine", taskcommand.Create{ProjectID: leadProject, Title: "t", Goal: "g", Criteria: "c", Acceptance: flow.AcceptanceNone, Assignee: "agent"})
 	if e != nil {
 		t.Fatal(e)
 	}

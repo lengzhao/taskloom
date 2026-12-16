@@ -255,7 +255,8 @@ func (f *notifyFixture) cursor(t *testing.T) (int64, bool) {
 
 func (f *notifyFixture) newTask(t *testing.T, token, key string) string {
 	t.Helper()
-	v, e := f.tasks.Create(f.ctx, token, key, taskcommand.Create{Title: "task " + key, Goal: "goal", Criteria: "criteria"})
+	project := f.testProject(t, token, "project-"+key)
+	v, e := f.tasks.Create(f.ctx, token, key, taskcommand.Create{ProjectID: project, Title: "task " + key, Goal: "goal", Criteria: "criteria"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -873,7 +874,7 @@ func TestCallbackConflictAfterTaskChanged(t *testing.T) {
 	}
 
 	// The owner's card: the task was cancelled in the workbench.
-	v, e := f.tasks.Create(f.ctx, f.owner, "owned", taskcommand.Create{Title: "owned", Goal: "goal", Criteria: "criteria", Owner: "lark:u1"})
+	v, e := f.tasks.Create(f.ctx, f.owner, "owned", taskcommand.Create{ProjectID: "private", Title: "owned", Goal: "goal", Criteria: "criteria", Owner: "lark:u1"})
 	if e != nil {
 		t.Fatal(e)
 	}

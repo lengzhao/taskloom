@@ -2,6 +2,7 @@ package task_test
 
 import (
 	"encoding/json"
+	"github.com/lengzhao/taskloom/cap/catalog"
 
 	"context"
 	"errors"
@@ -82,6 +83,11 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	t.Helper()
 	env := newEnv(t)
 	s, id, az := env.Store, env.Identity, env.Authorization
+	if err := s.Do(context.Background(), func(ctx context.Context) error {
+		return s.SaveProject(ctx, catalog.Project{Tenant: "t", ID: "private", Name: "private", Owner: "u", Members: []string{"owner"}, Version: 1})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	f, e := flow.New(flow.Config{}, flow.Deps{Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
 	if e != nil {
 		t.Fatal(e)
@@ -109,14 +115,14 @@ func TestCreateReadCommitAndRevoke(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	d, e := s.Create(ctx, token, "create", api.Create{Title: "目标", Goal: "初稿"})
+	d, e := s.Create(ctx, token, "create", api.Create{ProjectID: "private", Title: "目标", Goal: "初稿"})
 	if e != nil {
 		t.Fatal(e)
 	}
 	if d.Position.State != "executing" || d.Position.Waiting != "等待负责人分配处理人" {
 		t.Fatalf("position %+v", d.Position)
 	}
-	again, e := s.Create(ctx, token, "create", api.Create{Title: "目标", Goal: "初稿"})
+	again, e := s.Create(ctx, token, "create", api.Create{ProjectID: "private", Title: "目标", Goal: "初稿"})
 	if e != nil || again.Task.ID != d.Task.ID {
 		t.Fatal("idempotency", e)
 	}
@@ -172,7 +178,7 @@ func TestConcurrentCreateAndSharedCursorIsReauthorized(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d, e := s.Create(ctx, token, "same", api.Create{Title: "one", Goal: "g"})
+			d, e := s.Create(ctx, token, "same", api.Create{ProjectID: "private", Title: "one", Goal: "g"})
 			ids <- d.Task.ID
 			errs <- e
 		}()
@@ -230,11 +236,11 @@ func TestCommitPaginationAndForeignReference(t *testing.T) {
 	s, _, token := fixture(t)
 	ctx := context.Background()
 
-	a, e := s.Create(ctx, token, "a", api.Create{Title: "a", Goal: "g"})
+	a, e := s.Create(ctx, token, "a", api.Create{ProjectID: "private", Title: "a", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	b, e := s.Create(ctx, token, "b", api.Create{Title: "b", Goal: "g"})
+	b, e := s.Create(ctx, token, "b", api.Create{ProjectID: "private", Title: "b", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -278,7 +284,7 @@ func TestMembershipOwnerParticipantsAndImmediateRemoval(t *testing.T) {
 	owner := createUser("owner")
 	participant := createUser("participant")
 	outsider := createUser("outsider")
-	d, e := s.Create(ctx, owner, "create", api.Create{Title: "owner task", Goal: "g"})
+	d, e := s.Create(ctx, owner, "create", api.Create{ProjectID: "private", Title: "owner task", Goal: "g"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -351,7 +357,7 @@ func TestMembershipOwnerParticipantsAndImmediateRemoval(t *testing.T) {
 func TestReplayReturnsSameRefAndReceiptStoresNoFacts(t *testing.T) {
 	s, _, token, db := fixtureWithStore(t)
 	ctx := context.Background()
-	in := api.Create{Title: "旧标题", Goal: "goal", Criteria: "criteria"}
+	in := api.Create{ProjectID: "private", Title: "旧标题", Goal: "goal", Criteria: "criteria"}
 	first, e := s.Service.Create(ctx, token, "create", in)
 	if e != nil {
 		t.Fatal(e)

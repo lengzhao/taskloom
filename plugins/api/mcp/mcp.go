@@ -60,7 +60,8 @@ type tagReader interface {
 	Tags(ctx context.Context, credential string) ([]catalog.Tag, error)
 }
 
-type projectReader interface {
+type projectCatalog interface {
+	SaveProject(context.Context, string, string, catalog.ProjectEdit) (string, error)
 	Projects(context.Context, string) ([]catalog.Project, error)
 }
 
@@ -71,7 +72,7 @@ type files interface {
 
 // Deps has ten fields, one per Agent-facing capability. Like api/work it
 // only translates a protocol; splitting it would scatter one tool table across
-// adapters without separating any rule. Project discovery only needs a reader,
+// adapters without separating any rule. Project discovery and creation share a catalog,
 // separate from tag lookup even when both use the same catalog. Skills is optional: the skill module
 // group is an overlay, and without it the skill tools are not offered.
 type Deps struct {
@@ -85,8 +86,8 @@ type Deps struct {
 	// Files uploads and reads task files an Agent attaches or receives.
 	Files files `json:"files"`
 	// Tags is the vocabulary read to name tags and resolve them to IDs.
-	Tags     tagReader     `json:"tags"`
-	Projects projectReader `json:"projects"`
+	Tags     tagReader      `json:"tags"`
+	Projects projectCatalog `json:"projects"`
 	// Skills finds approved skills, reads their files and signs download links.
 	Skills skillShelf `json:"skills,omitempty"`
 }
@@ -119,7 +120,7 @@ const instructions = `Taskloom 任务协作。你是执行者，人是负责人�
 5. 完成后用 submit_result 明确提交结果（普通留言不算交付）。被退回时按原因修改后再提交。
    交付文件时先 upload_file 得到 file_id，再在 submit_result 或 post_message 的 files 中引用；链接放 links。时间线和结果里的文件用 read_file 读取。
 被退回时执行仍然有效；任务被转交或取消后，你的执行会立即失效（写入被拒绝），此时停止在该任务上的工作。
-写操作需要 read_task 返回的 basis；失败时错误以 [code] 开头，遇到冲突先重新 read_task 再决定。`
+创建顶层任务前用 list_projects 匹配可归入的项目，无合适项目时用 create_project 新建，再传 project_id。修改已有任务时按工具要求使用 read_task 返回的 basis；失败时错误以 [code] 开头，遇到冲突先重新 read_task 再决定。`
 
 type rpcMessage struct {
 	JSONRPC string          `json:"jsonrpc"`

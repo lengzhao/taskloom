@@ -246,7 +246,7 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const members = await directory();
   const title = el('input'); title.name = 'Title'; title.required = true; title.maxLength = 200;
   // A subtask starts in its parent's project, kept selectable even when archived.
-  const project = el('select'); project.name = 'ProjectID'; projectOptions(project, false, parentID ? projectID : '');
+  const project = el('select'); project.name = 'ProjectID'; project.required = true; projectOptions(project, false, parentID ? projectID : '');
   project.value = projectID; if (project.value !== projectID) project.value = '';
   const goal = textarea('Goal', true, '要达成什么');
   const criteria = textarea('Criteria', false, '怎样算完成；不填则由负责人验收时判断');
@@ -257,7 +257,11 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   // Goals make the final review explicit even when the deployment defaults to none.
   // The tag itself never changes the acceptance contract of an existing task.
   if (asGoal) acceptance.value = 'manual';
-  const projectField = field('所属项目', project);
+  const projectField = h('div', null, field('所属项目（必选）', project),
+    button('+ 新建项目', () => openProject(null, id => {
+      projectOptions(project, false, parentID ? projectID : '');
+      project.value = id;
+    }), 'link'));
   const criteriaField = field('验收标准（可选）', criteria);
   const acceptanceField = field('验收方式', acceptance);
   const handler = field(asGoal ? '交给谁推进（可选）' : '处理人（可选）', searchable(assignee));
@@ -276,10 +280,10 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
     explain();
   }
   const more = h('details', 'form-more', el('summary', '更多'),
-    projectID || asGoal ? null : projectField, asGoal ? null : criteriaField, asGoal ? null : acceptanceField,
+    asGoal ? null : criteriaField, asGoal ? null : acceptanceField,
     h('div', null, el('span', '标签（可选）', 'small'), picker.node));
   const form = h('form', null, field('标题', title), field('期望结果', goal),
-    asGoal && criteriaField, handler, projectID || asGoal ? projectField : null,
+    asGoal && criteriaField, handler, projectField,
     asGoal && acceptanceField, asGoal && hint, more, status, h('div', 'actions', submit));
   const dlg = openDialog(parentID ? '新建子任务' : asGoal ? '新建目标' : '新建任务', form);
   dlg.node.classList.add('wide');
@@ -348,7 +352,7 @@ function projectHead(id) {
 function projectOptions(select,filter=false,current=''){
  select.replaceChildren();
  if(filter){const o=el('option','全部项目');o.value='';select.append(o)}
- const none=el('option','未归属项目');none.value=filter?'none':'';select.append(none);
+ const none=el('option',filter?'未归属项目':'请选择项目');none.value=filter?'none':'';select.append(none);
  for(const p of projects.filter(p=>filter||!p.Archived||p.ID===current)){const o=el('option',p.Name+(p.Archived?'（已归档）':''));o.value=p.ID;select.append(o)}
 }
 // ---------- Hierarchy and tags ----------

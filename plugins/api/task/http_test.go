@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/lengzhao/taskloom/plugins/internal/testproject"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -47,6 +48,7 @@ func serve(t *testing.T) func(method, path, key string, body any) (int, []byte) 
 		}
 		t.Cleanup(func() { r.Close(ctx) })
 	}
+	testproject.Seed(t, graph, "private", "owner")
 	mux, _ := build.GetByID[http.Handler](graph, "http")
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -89,8 +91,9 @@ func TestErrorsExplainTheFix(t *testing.T) {
 		want                    problem
 	}{
 		{"missing key", "POST", "/tasks", "", map[string]any{"Title": "x", "Goal": "g"}, 400, problem{Code: "idempotency_key_required", Field: "Idempotency-Key"}},
-		{"unknown field", "POST", "/tasks", "k1", map[string]any{"Title": "x", "Goal": "g", "Foo": 1}, 400, problem{Code: "unknown_field", Field: "Foo"}},
+		{"unknown field", "POST", "/tasks", "k1", map[string]any{"ProjectID": "private", "Title": "x", "Goal": "g", "Foo": 1}, 400, problem{Code: "unknown_field", Field: "Foo"}},
 		{"wrong type", "POST", "/tasks", "k2", map[string]any{"Title": 1}, 400, problem{Code: "field_invalid", Field: "Title"}},
+		{"missing project", "POST", "/tasks", "no-project", map[string]any{"Title": "x", "Goal": "g"}, 400, problem{Code: "field_required", Field: "ProjectID"}},
 		{"missing title", "POST", "/tasks", "k3", map[string]any{"Goal": "g"}, 400, problem{Code: "field_required", Field: "Title"}},
 	} {
 		status, raw := call(c.method, c.path, c.key, c.body)
@@ -101,7 +104,7 @@ func TestErrorsExplainTheFix(t *testing.T) {
 	}
 
 	// A task with a goal and no criteria is ready to work on; the write answers with the view.
-	status, raw := call("POST", "/tasks", "create", map[string]any{"Title": "写周报", "Goal": "汇总本周进展"})
+	status, raw := call("POST", "/tasks", "create", map[string]any{"ProjectID": "private", "Title": "写周报", "Goal": "汇总本周进展"})
 	var v struct {
 		Task struct {
 			ID     string
@@ -126,7 +129,7 @@ func TestErrorsExplainTheFix(t *testing.T) {
 	}
 	// An edit on a stale basis says the requirements changed.
 	// Reusing a key for a different request is not a state conflict to refresh away.
-	if status, raw = call("POST", "/tasks", "create", map[string]any{"Title": "另一个", "Goal": "g"}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "idempotency_key_reused" {
+	if status, raw = call("POST", "/tasks", "create", map[string]any{"ProjectID": "private", "Title": "另一个", "Goal": "g"}); status != 409 || json.Unmarshal(raw, &p) != nil || p.Code != "idempotency_key_reused" {
 		t.Fatalf("reused key %d %s", status, raw)
 	}
 
@@ -193,7 +196,7 @@ func TestTagRoutes(t *testing.T) {
 	if status != 200 || json.Unmarshal(body, &tags) != nil || len(tags) != 2 {
 		t.Fatal("list tags", status, string(body))
 	}
-	status, body = call("POST", "/tasks", "create", map[string]any{"Title": "t", "Goal": "g", "Tags": []string{tag.ID}})
+	status, body = call("POST", "/tasks", "create", map[string]any{"ProjectID": "private", "Title": "t", "Goal": "g", "Tags": []string{tag.ID}})
 	var view struct {
 		Task struct {
 			ID   string
@@ -204,7 +207,7 @@ func TestTagRoutes(t *testing.T) {
 		t.Fatal("create tagged task", status, string(body))
 	}
 	var p problem
-	status, body = call("POST", "/tasks", "bad", map[string]any{"Title": "t", "Goal": "g", "Tags": []string{"nope"}})
+	status, body = call("POST", "/tasks", "bad", map[string]any{"ProjectID": "private", "Title": "t", "Goal": "g", "Tags": []string{"nope"}})
 	if status != 400 || json.Unmarshal(body, &p) != nil || p.Code != "tag_unknown" || p.Field != "Tags" {
 		t.Fatal("unknown tag", status, string(body))
 	}

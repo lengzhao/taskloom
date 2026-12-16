@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/lengzhao/taskloom/plugins/internal/testproject"
 	"os"
 	"path/filepath"
 	"sync"
@@ -115,11 +116,13 @@ func newFixture(t testing.TB, override map[string]any) *fixture {
 		}
 		f.agent = issued.Secret
 	}
+	testproject.Seed(t, graph, "private", "owner")
+	testproject.Seed(t, graph, "shared", "owner", "agent")
 	return f
 }
 func (f *fixture) create(t *testing.T) taskview.View {
 	t.Helper()
-	d, e := f.tasks.Create(f.ctx, f.owner, "create", taskcommand.Create{Title: "task", Goal: "goal", Criteria: "criteria"})
+	d, e := f.tasks.Create(f.ctx, f.owner, "create", taskcommand.Create{ProjectID: "private", Title: "task", Goal: "goal", Criteria: "criteria"})
 	if e != nil {
 		t.Fatal(e)
 	}

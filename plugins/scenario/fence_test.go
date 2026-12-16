@@ -165,7 +165,7 @@ func TestSubmitPinsTheNamedExecution(t *testing.T) {
 		t.Fatal("another Agent submitted", e)
 	}
 	// An execution of another task cannot deliver this one, even to its assignee.
-	d2, e := f.tasks.Create(f.ctx, f.owner, "create-second", taskcommand.Create{Title: "second", Goal: "goal", Criteria: "criteria", Assignee: "agent"})
+	d2, e := f.tasks.Create(f.ctx, f.owner, "create-second", taskcommand.Create{ProjectID: "private", Title: "second", Goal: "goal", Criteria: "criteria", Assignee: "agent"})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -91,7 +91,7 @@ func TestModernMCP(t *testing.T) {
 	// Modern writes use the same commands and idempotency receipts as legacy tools.
 	create := modernParams()
 	create["name"] = "create_task"
-	create["arguments"] = map[string]any{"title": "modern write", "goal": "g"}
+	create["arguments"] = map[string]any{"project_id": "shared", "title": "modern write", "goal": "g"}
 	createHeaders := modernHeaders("tools/call")
 	createHeaders["Mcp-Name"] = "create_task"
 	createHeaders["Idempotency-Key"] = "modern-create"

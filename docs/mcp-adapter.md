@@ -4,7 +4,7 @@
 
 ## 接入
 
-使用默认图时项目目录已接入。自行替换 MCP 节点的部署需将 `mcp-api.deps.projects` 连接至 `catalog` 的只读项目查询能力。宿主可装载[目标协作](../skills/taskloom-collaborate/SKILL.md)和[项目巡查](../skills/taskloom-patrol/SKILL.md)，定时执行由宿主安排。
+使用默认图时项目目录已接入。自行替换 MCP 节点的部署需将 `mcp-api.deps.projects` 连接至 `catalog` 的项目查询与保存能力（Projects、SaveProject）。宿主可装载[目标协作](../skills/taskloom-collaborate/SKILL.md)和[项目巡查](../skills/taskloom-patrol/SKILL.md)，定时执行由宿主安排。
 
 Agent 的业务凭证由所属人在工作台「凭证与 Agent」自助签发，或由管理员签发（含 `taskloom-admin -mode enroll-agent`）；人也可以签发自己的个人凭证接入，以本人身份工作（人工执行不绑定凭证）。
 
@@ -57,7 +57,8 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | 工具 | 对应命令 | 说明 |
 | --- | --- | --- |
 | inbox | taskview.List（mine，每页 50） | 等你处理的任务，每行带 step 与 waiting（如“验收未通过，等待重新提交”）；还有下一页时返回 `{tasks, next_cursor}`，用 cursor 续读；不含阻塞任务（Agent 只看到现在能做的事，阻塞任务用 read_task 查看，其中 `waiting_on_subtasks` 为 true） |
-| list_projects | catalog.Projects | 当前空间的项目目录，返回 projects，含 project_id、name、owner、members 和 archived。目录可见不代表可读取所有任务 |
+| list_projects | catalog.Projects | 当前空间的项目目录，返回 projects，含 project_id、name、description、owner、members 和 archived。目录可见不代表可读取所有任务 |
+| create_project | catalog.SaveProject | 先匹配可归入的未归档项目，无合适项目时传 name 和可选 description 新建，返回 project_id。归属与权限见 [API](api.md#权限) |
 | find_tasks | taskview.List（每页 50） | query、project_id、status、owner、assignee、parent_task_id、unassigned 至少传一项，组合时取交集，见 [GET /tasks](api.md)。翻页保留条件。摘要另含 project_id、owner、parent_task_id、assignee、status、needs_claim、waiting_on_subtasks。按关键词在可读任务中查找：每个词都须出现在标题或期望结果中（不区分大小写），含已完成和已取消的任务；每行 task_id、title、step、waiting、next_actor、updated_at；分页同 inbox |
 | read_result | taskview.ReadResult | 传 task_id、result_id，按需完整读取正文；每页最多 2000 个 Unicode 字符（单页输出低于 8KB，宿主不必截断），返回 next_cursor 时原样作为 cursor 续读。旧结果同样可读，每页重新校验任务读权限；文件与 read_task 一样带文件名，另含链接 |
 | read_task | taskview.Read（默认最新页，可按游标翻页）+ file.Queries.List | 你是谁（you）、期望结果（goal）、标准、验收方式（acceptance）、所属项目（project_id）、能否拆分（can.split）、标签名称（tags）、状态、等谁、can/blocked 原因、待答问题（for_you 标出问你的）、已在任务中的其他参与者（participants）、当前结果的稳定 `result_id`、最多 512 字符正文预览（`truncated` 标示未读完）、最近进展时间、可读的父任务与子任务、最近 20 条时间线（每条带 id、文件名与链接；result 只列 result_id，不重复正文）及 basis；每条带字符串 `sequence`。更早的记录存在时返回 `earlier_before`，作为 `before` 传入向前翻页；用 `after=<已读 sequence>` 读取其后最早的 20 条，`after="0"` 从头开始。返回 `next_after` 时继续作为 after 读取，直到不再返回；无新记录时 timeline 为空，当前快照及 basis 仍返回。before/after 互斥且游标必须是整数形式的字符串 |
@@ -68,7 +69,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | answer_question | question.Commands.Answer | 回答别人向自己提的问题（open_questions 中 for_you 为 true） |
 | close_question | question.Commands.Close | 关闭自己提的、已不需要回答的问题（须写理由），关闭后不再阻止完成 |
 | submit_result | delivery.Commands.Submit | 明确提交结果；result、files、links 至少一项。返回本次实际提交的 `result_id`（幂等重放固定；本功能上线前写入的回执重放时不含此字段）、当前 `status`、`step`、`waiting`、`waiting_on_subtasks`、`next_actor` 与 basis；免验收完成、待验收和仍有待处理事项分别说明 |
-| create_task | taskcommand.Create | 新建任务：title、goal 必填；可传 project_id 指定项目，省略时子任务沿用父任务项目，归入项目会向项目成员共享任务；不带 parent_task_id 为顶层任务（负责人默认为你的所属人），带上则把你正在执行的该任务拆出子任务（须已 start_work，负责人默认为该任务负责人）；可带 criteria、owner（有效用户）、acceptance（manual/none，默认 none）、assignee（同事务分配的处理人，可分配范围由部署配置决定；分配给 Agent 后仍须认领）、tags（标签名称数组，不区分大小写解析为标签 ID；未知名称提示用 list_tags，已归档或超过上限由创建命令拒绝）；自己不是负责人时成为参与者，子任务不使自己的执行失效，见[任务拆分](core-contracts.md#任务拆分) |
+| create_task | taskcommand.Create | 新建任务：title、goal 必填；顶层任务必须传 project_id，省略时子任务沿用父任务项目，归入项目会向项目成员共享任务；不带 parent_task_id 为顶层任务（负责人默认为你的所属人），带上则把你正在执行的该任务拆出子任务（须已 start_work，负责人默认为该任务负责人）；可带 criteria、owner（有效用户）、acceptance（manual/none，默认 none）、assignee（同事务分配的处理人，可分配范围由部署配置决定；分配给 Agent 后仍须认领）、tags（标签名称数组，不区分大小写解析为标签 ID；未知名称提示用 list_tags，已归档或超过上限由创建命令拒绝）；自己不是负责人时成为参与者，子任务不使自己的执行失效，见[任务拆分](core-contracts.md#任务拆分) |
 | list_tags | catalog.Tags | 空间中未归档的标签（name、description），总含内置的「目标」（带上它表示该任务是目标）；没有其他标签时提示可用 ask 请管理员导入推荐标签；供 create_task 的 tags 选择；标签只能在创建时选，创建后由负责人或管理员修改，规则见[层级与标签](core-contracts.md#层级与标签) |
 | assign_task | taskcommand.AssignInitial | task_id 和 to 必填，仅首次分配，遵循[分配规则](task-flow.md#分配认领与转交) |
 | reassign | execution.Commands.Assign | 改派给他人（to）：调用者须是当前处理人或当前这次分配的派送人，规则见[分配、认领与转交](task-flow.md#分配认领与转交)；原执行立即失效 |

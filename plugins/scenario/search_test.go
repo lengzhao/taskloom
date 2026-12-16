@@ -32,7 +32,7 @@ func TestListFindsTasksByTitleAndGoal(t *testing.T) {
 	f := setup(t, nil)
 	outsider := f.human(t, "outsider")
 	create := func(key, title, goal string) string {
-		d, e := f.tasks.Create(f.ctx, f.owner, key, taskcommand.Create{Title: title, Goal: goal})
+		d, e := f.tasks.Create(f.ctx, f.owner, key, taskcommand.Create{ProjectID: "private", Title: title, Goal: goal})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -79,7 +79,7 @@ func TestListQueryPagesAndMine(t *testing.T) {
 		if i%2 == 0 {
 			title = fmt.Sprint("报告 ", i)
 		}
-		d, e := f.tasks.Create(f.ctx, f.owner, fmt.Sprint("create-", i), taskcommand.Create{Title: title, Goal: "goal"})
+		d, e := f.tasks.Create(f.ctx, f.owner, fmt.Sprint("create-", i), taskcommand.Create{ProjectID: "private", Title: title, Goal: "goal"})
 		if e != nil {
 			t.Fatal(e)
 		}

@@ -100,7 +100,7 @@ func TestWorkspaceProjectsLifecycle(t *testing.T) {
 	call(alice.Secret, "PATCH", "/projects/"+other.ID, "denied", catalog.ProjectEdit{Name: "Steal", Owner: "alice", ExpectedVersion: 1}, 403)
 	var task taskview.View
 	json.Unmarshal(call(alice.Secret, "POST", "/tasks", "t1", api.Create{Title: "Visible", Goal: "g", ProjectID: project.ID}, 200), &task)
-	call(admin.Secret, "POST", "/tasks", "hidden", api.Create{Title: "Admin private", Goal: "g"}, 200)
+	call(admin.Secret, "POST", "/tasks", "hidden", api.Create{ProjectID: other.ID, Title: "Admin private", Goal: "g"}, 200)
 	// A project shares its tasks with its owner: the admin's filed task is visible to alice.
 	call(admin.Secret, "POST", "/tasks", "filed", api.Create{Title: "Admin filed", Goal: "g", ProjectID: project.ID}, 200)
 	var visible []taskview.Summary

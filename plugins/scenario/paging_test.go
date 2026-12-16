@@ -15,7 +15,7 @@ import (
 func TestListPagesCoverEveryTaskOnce(t *testing.T) {
 	f := setup(t, nil)
 	for i := 0; i < 5; i++ {
-		if _, e := f.tasks.Create(f.ctx, f.owner, fmt.Sprint("create-", i), taskcommand.Create{Title: fmt.Sprint("task ", i), Goal: "goal"}); e != nil {
+		if _, e := f.tasks.Create(f.ctx, f.owner, fmt.Sprint("create-", i), taskcommand.Create{ProjectID: "private", Title: fmt.Sprint("task ", i), Goal: "goal"}); e != nil {
 			t.Fatal(e)
 		}
 	}

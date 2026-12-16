@@ -12,7 +12,7 @@ import (
 func TestIncrementalTimeline(t *testing.T) {
 	f := setup(t)
 	var created taskview.View
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "incremental", "Goal": "g"}, &created)
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "incremental", "Goal": "g"}, &created)
 	id := created.Task.ID
 	f.ownerCall("POST", "/tasks/"+id+"/assign", map[string]string{"Subject": "agent"}, nil)
 	initial := f.ok("read_task", map[string]string{"task_id": id})
@@ -101,7 +101,7 @@ func TestIncrementalTimeline(t *testing.T) {
 	}
 	// An unassigned Agent must not gain access through a cursor.
 	var private taskview.View
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "private", "Goal": "g"}, &private)
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "private", "Goal": "g"}, &private)
 	if text, bad := f.tool("read_task", map[string]string{"task_id": private.Task.ID, "after": cursor}); !bad {
 		t.Fatal("cursor granted access", text)
 	}

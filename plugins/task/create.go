@@ -74,6 +74,9 @@ func (s *Service) Create(ctx context.Context, token, key string, in api.Create) 
 		if project == "" {
 			project = parent.ProjectID
 		}
+		if project == "" {
+			return nil, fault.Input(fault.CodeRequired, "ProjectID")
+		}
 		if project != parent.ProjectID {
 			if err := s.projectOpen(tx, p, project); err != nil {
 				return nil, err
@@ -204,9 +207,6 @@ func (s *Service) person(ctx context.Context, tenant, subject string) (bool, err
 // not archived, and access allows project.file (filing shares the task with
 // the project's people).
 func (s *Service) projectOpen(ctx context.Context, p identity.Principal, id string) error {
-	if id == "" {
-		return nil
-	}
 	project, e := s.d.Catalog.GetProject(ctx, p.Tenant, id)
 	if e != nil {
 		return e

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/lengzhao/taskloom/plugins/internal/testproject"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -64,6 +65,8 @@ func setupPolicy(t *testing.T, policy string) *fixture {
 	}
 	t.Cleanup(func() { blobs.Close(ctx) })
 	// The real transport: routes, prefix and the shared request envelope.
+	testproject.Seed(t, graph, "private", "owner")
+	testproject.Seed(t, graph, "shared", "owner", "agent")
 	mux, _ := build.GetByID[http.Handler](graph, "http")
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -191,12 +194,12 @@ func TestAgentWorksATaskThroughMCP(t *testing.T) {
 	if init["protocolVersion"] != "2025-06-18" || !strings.Contains(init["instructions"].(string), "submit_result") || f.session == "" {
 		t.Fatal("initialize", init, f.session)
 	}
-	if n := len(f.rpc("tools/list", nil)["tools"].([]any)); n != 18 {
+	if n := len(f.rpc("tools/list", nil)["tools"].([]any)); n != 19 {
 		t.Fatal("tools", n)
 	}
 
 	var created struct{ Task struct{ ID string } }
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "导出报表", "Goal": "导出订单", "Criteria": "包含全部订单"}, &created)
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "导出报表", "Goal": "导出订单", "Criteria": "包含全部订单"}, &created)
 	id := created.Task.ID
 	var w snapshot
 	f.ownerCall("GET", "/tasks/"+id, nil, &w)
@@ -337,7 +340,7 @@ func TestTransportEdges(t *testing.T) {
 func TestAgentAnswersAQuestionAskedOfIt(t *testing.T) {
 	f := setup(t)
 	var created struct{ Task struct{ ID string } }
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "t", "Goal": "g", "Criteria": "c"}, &created)
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "t", "Goal": "g", "Criteria": "c"}, &created)
 	id := created.Task.ID
 	var w snapshot
 	f.ownerCall("GET", "/tasks/"+id, nil, &w)
@@ -366,7 +369,7 @@ func TestAgentDeliversFilesThroughMCP(t *testing.T) {
 	f := setup(t)
 	f.rpc("initialize", map[string]any{"protocolVersion": "2025-06-18"})
 	var created struct{ Task struct{ ID string } }
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "写报告", "Goal": "报告", "Criteria": "有文件"}, &created)
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "写报告", "Goal": "报告", "Criteria": "有文件"}, &created)
 	id := created.Task.ID
 	f.ownerCall("POST", "/tasks/"+id+"/assign", map[string]any{"Subject": "agent"}, nil)
 	basis := f.ok("read_task", map[string]string{"task_id": id})["basis"].(string)
@@ -419,7 +422,7 @@ func TestAgentDeliversFilesThroughMCP(t *testing.T) {
 func TestAgentSplitsATaskThroughMCP(t *testing.T) {
 	f := setup(t)
 	var created struct{ Task struct{ ID string } }
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "报告", "Goal": "写报告", "Criteria": "完整"}, &created)
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "报告", "Goal": "写报告", "Criteria": "完整"}, &created)
 	id := created.Task.ID
 	if text, isErr := f.tool("create_task", map[string]string{"parent_task_id": id, "title": "资料", "goal": "g"}); !isErr || !strings.Contains(text, "无权") {
 		t.Fatal("split before taking part", text)
@@ -460,7 +463,7 @@ func TestAgentSplitsATaskThroughMCP(t *testing.T) {
 // An Agent states a goal by creating a task with the built-in tag.
 func TestAgentCreatesGoalThroughMCP(t *testing.T) {
 	f := setup(t)
-	out := f.ok("create_task", map[string]any{"title": "季度目标", "goal": "达成季度指标", "tags": []string{"目标"}})
+	out := f.ok("create_task", map[string]any{"project_id": "shared", "title": "季度目标", "goal": "达成季度指标", "tags": []string{"目标"}})
 	id, _ := out["task_id"].(string)
 	if got := fmt.Sprint(f.ok("read_task", map[string]string{"task_id": id})["tags"]); got != "[目标]" {
 		t.Fatal("the goal tag was not carried", got)
@@ -485,7 +488,7 @@ func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 		t.Fatal("list_tags lists active tags only", text)
 	}
 	var created struct{ Task struct{ ID string } }
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "上线", "Goal": "上线新版"}, &created)
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "上线", "Goal": "上线新版"}, &created)
 	id := created.Task.ID
 	f.ownerCall("POST", "/tasks/"+id+"/assign", map[string]any{"Subject": "agent"}, nil)
 	f.ok("start_work", map[string]string{"task_id": id, "basis": f.ok("read_task", map[string]string{"task_id": id})["basis"].(string)})
@@ -513,10 +516,10 @@ func TestAgentTagsSubtasksThroughMCP(t *testing.T) {
 // Agent's owner, which the Agent can then claim.
 func TestAgentCreatesTopLevelTaskThroughMCP(t *testing.T) {
 	f := setup(t)
-	if text, isErr := f.tool("create_task", map[string]any{"title": "x", "goal": "g", "required": true}); !isErr || !strings.Contains(text, "required") {
+	if text, isErr := f.tool("create_task", map[string]any{"project_id": "shared", "title": "x", "goal": "g", "required": true}); !isErr || !strings.Contains(text, "required") {
 		t.Fatal("required without a parent accepted", text)
 	}
-	out := f.ok("create_task", map[string]string{"title": "整理周报", "goal": "汇总本周进展", "assignee": "agent"})
+	out := f.ok("create_task", map[string]string{"project_id": "shared", "title": "整理周报", "goal": "汇总本周进展", "assignee": "agent"})
 	id, _ := out["task_id"].(string)
 	if id == "" || !strings.Contains(out["message"].(string), "已创建任务") {
 		t.Fatal("create_task", out)
@@ -545,7 +548,7 @@ func TestPersonWorksATaskThroughMCP(t *testing.T) {
 	f.rpc("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "test"}})
 
 	var created struct{ Task struct{ ID string } }
-	f.ownerCall("POST", "/tasks", map[string]string{"Title": "整理周报", "Goal": "汇总本周进展", "Criteria": "覆盖全部项目"}, &created)
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "整理周报", "Goal": "汇总本周进展", "Criteria": "覆盖全部项目"}, &created)
 	id := created.Task.ID
 	f.ownerCall("POST", "/tasks/"+id+"/assign", map[string]any{"Subject": "alice"}, nil)
 
@@ -562,7 +565,7 @@ func TestPersonWorksATaskThroughMCP(t *testing.T) {
 // A result remains a stable reference and can be consumed without timeline archaeology.
 func TestResultReferenceAndPagedRead(t *testing.T) {
 	f := setup(t)
-	created := f.ok("create_task", map[string]any{"title": "长报告", "goal": "完整审阅", "assignee": "agent", "acceptance": "none"})
+	created := f.ok("create_task", map[string]any{"project_id": "shared", "title": "长报告", "goal": "完整审阅", "assignee": "agent", "acceptance": "none"})
 	id := created["task_id"].(string)
 	task := f.ok("read_task", map[string]string{"task_id": id})
 	started := f.ok("start_work", map[string]string{"task_id": id, "basis": task["basis"].(string)})
@@ -628,7 +631,7 @@ func TestResultReferenceAndPagedRead(t *testing.T) {
 
 func TestResultHistoryAndReadBoundaries(t *testing.T) {
 	f := setup(t)
-	created := f.ok("create_task", map[string]any{"title": "验收报告", "goal": "报告", "assignee": "agent", "acceptance": "manual"})
+	created := f.ok("create_task", map[string]any{"project_id": "shared", "title": "验收报告", "goal": "报告", "assignee": "agent", "acceptance": "manual"})
 	id := created["task_id"].(string)
 	basis := f.ok("read_task", map[string]string{"task_id": id})["basis"].(string)
 	basis = f.ok("start_work", map[string]string{"task_id": id, "basis": basis})["basis"].(string)
@@ -657,7 +660,7 @@ func TestResultHistoryAndReadBoundaries(t *testing.T) {
 	if blocked["status"] != "active" || blocked["next_actor"] != "addressee" || !strings.Contains(blocked["message"].(string), "待处理") {
 		t.Fatal("false review-only receipt", blocked)
 	}
-	other := f.ok("create_task", map[string]any{"title": "另一任务", "goal": "报告", "assignee": "agent"})["task_id"].(string)
+	other := f.ok("create_task", map[string]any{"project_id": "shared", "title": "另一任务", "goal": "报告", "assignee": "agent"})["task_id"].(string)
 	if text, bad := f.tool("read_result", map[string]string{"task_id": other, "result_id": oldID}); !bad {
 		t.Fatal("cross task result", text)
 	}
@@ -718,8 +721,8 @@ func TestAgentFindsTasksThroughMCP(t *testing.T) {
 	if text, isErr := f.tool("find_tasks", map[string]any{}); !isErr || !strings.Contains(text, "query") {
 		t.Fatal("missing query", text)
 	}
-	id := f.ok("create_task", map[string]string{"title": "整理周报", "goal": "汇总本周进展", "assignee": "agent"})["task_id"].(string)
-	f.ownerCall("POST", "/tasks", map[string]any{"Title": "周报 私有", "Goal": "g"}, nil)
+	id := f.ok("create_task", map[string]string{"project_id": "shared", "title": "整理周报", "goal": "汇总本周进展", "assignee": "agent"})["task_id"].(string)
+	f.ownerCall("POST", "/tasks", map[string]any{"ProjectID": "private", "Title": "周报 私有", "Goal": "g"}, nil)
 	text, isErr := f.tool("find_tasks", map[string]any{"query": "周报 本周"})
 	if isErr || !strings.Contains(text, id) || !strings.Contains(text, `"step"`) || strings.Contains(text, "私有") {
 		t.Fatal("find", text)
@@ -739,7 +742,7 @@ func TestCreateRequiresGoal(t *testing.T) {
 		if resp.StatusCode != 400 || !strings.Contains(string(b), "Goal") {
 			t.Fatalf("HTTP goal %q: %d %s", goal, resp.StatusCode, b)
 		}
-		if text, isErr := f.tool("create_task", map[string]string{"title": "t", "goal": goal}); !isErr || !strings.Contains(text, "goal") {
+		if text, isErr := f.tool("create_task", map[string]string{"project_id": "shared", "title": "t", "goal": goal}); !isErr || !strings.Contains(text, "goal") {
 			t.Fatalf("MCP goal %q: %s", goal, text)
 		}
 	}

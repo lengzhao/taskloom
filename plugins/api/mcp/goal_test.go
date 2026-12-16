@@ -37,7 +37,7 @@ func TestGoalDelegationThroughFinalAudit(t *testing.T) {
 	a := setup(t)
 	b := a.colleague("tester")
 	var goal struct{ Task struct{ ID string } }
-	a.ownerCall("POST", "/tasks", map[string]any{"Tags": []string{"goal"}, "Title": "性能验证", "Goal": "达到 1000 TPS", "Assignee": "agent", "Acceptance": "manual"}, &goal)
+	a.ownerCall("POST", "/tasks", map[string]any{"ProjectID": "private", "Tags": []string{"goal"}, "Title": "性能验证", "Goal": "达到 1000 TPS", "Assignee": "agent", "Acceptance": "manual"}, &goal)
 	id := goal.Task.ID
 	basis := a.claim(id)
 	read := func() map[string]any { return a.ok("read_task", map[string]string{"task_id": id}) }
@@ -118,6 +118,10 @@ func TestProjectScopeThroughMCP(t *testing.T) {
 		t.Fatal(v)
 	}
 	delete(create, "project_id")
+	if _, bad := f.tool("create_task", create); !bad {
+		t.Fatal("missing project accepted")
+	}
+	create["project_id"] = f.ok("create_project", map[string]string{"name": "新项目"})["project_id"].(string)
 	outside := f.ok("create_task", create)["task_id"].(string)
 	for _, q := range []string{"", "同名"} {
 		s, bad := f.tool("find_tasks", map[string]string{"project_id": project.ID, "query": q})

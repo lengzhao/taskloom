@@ -12,7 +12,7 @@ func TestInitialAssignmentAndDiscovery(t *testing.T) {
 	if bad || !strings.Contains(people, "测试与回归") || strings.Contains(people, "跨租户") || strings.Contains(people, "不能用于人") {
 		t.Fatal(people)
 	}
-	parent := f.ok("create_task", map[string]string{"title": "主任务", "goal": "集成", "assignee": "agent"})["task_id"].(string)
+	parent := f.ok("create_task", map[string]string{"project_id": "shared", "title": "主任务", "goal": "集成", "assignee": "agent"})["task_id"].(string)
 	f.claim(parent)
 	id := f.ok("create_task", map[string]string{"title": "子任务", "goal": "回归", "parent_task_id": parent})["task_id"].(string)
 	read := func(actor *fixture) map[string]any {
@@ -76,7 +76,7 @@ func TestDeferredAssignmentPolicy(t *testing.T) {
 	for _, policy := range []string{"self", "none"} {
 		t.Run(policy, func(t *testing.T) {
 			f := setupPolicy(t, policy)
-			id := f.ok("create_task", map[string]string{"title": "计划", "goal": "安排"})["task_id"].(string)
+			id := f.ok("create_task", map[string]string{"project_id": "shared", "title": "计划", "goal": "安排"})["task_id"].(string)
 			view := f.ok("read_task", map[string]string{"task_id": id})
 			if (view["assignment_scope"] == "self") != (policy == "self") || view["can"].(map[string]any)["assign_task"] != (policy == "self") {
 				t.Fatal(view)
@@ -93,7 +93,7 @@ func TestDeferredAssignmentPolicy(t *testing.T) {
 
 func TestInitialAssignmentRaceAndRevocation(t *testing.T) {
 	f := setup(t)
-	id := f.ok("create_task", map[string]string{"title": "分工", "goal": "单次分配"})["task_id"].(string)
+	id := f.ok("create_task", map[string]string{"project_id": "shared", "title": "分工", "goal": "单次分配"})["task_id"].(string)
 	endpoint := "/tasks/" + id + "/assign-initial"
 	codes := make(chan int, 2)
 	for _, subject := range []string{"owner", "agent"} {
@@ -114,7 +114,7 @@ func TestInitialAssignmentRaceAndRevocation(t *testing.T) {
 	if v.Assignee != "owner" && v.Assignee != "agent" {
 		t.Fatal(v)
 	}
-	id = f.ok("create_task", map[string]string{"title": "权限", "goal": "撤销"})["task_id"].(string)
+	id = f.ok("create_task", map[string]string{"project_id": "shared", "title": "权限", "goal": "撤销"})["task_id"].(string)
 	req := map[string]any{"name": "assign_task", "arguments": map[string]string{"task_id": id, "to": "owner"}}
 	if r := f.rpcID(801, "tools/call", req); r["isError"] == true {
 		t.Fatal(r)

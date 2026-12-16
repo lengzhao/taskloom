@@ -82,13 +82,13 @@ func TestTaskTags(t *testing.T) {
 	}
 
 	// Chosen at creation; unknown or archived tags roll the creation back.
-	d, e := f.tasks.Create(f.ctx, f.owner, "tagged", taskcommand.Create{Title: "t", Goal: "g", Tags: []string{a.ID, a.ID}})
+	d, e := f.tasks.Create(f.ctx, f.owner, "tagged", taskcommand.Create{ProjectID: "private", Title: "t", Goal: "g", Tags: []string{a.ID, a.ID}})
 	if e != nil || !slices.Equal(d.Task.Tags, []string{a.ID}) {
 		t.Fatal("tags at creation", d.Task.Tags, e)
 	}
 	before := len(f.taskList(t))
 	for key, tags := range map[string][]string{"unknown": {"nope"}, "archived": {old.ID}} {
-		if _, e := f.tasks.Create(f.ctx, f.owner, key, taskcommand.Create{Title: "t", Goal: "g", Tags: tags}); !errors.Is(e, fault.ErrInput) {
+		if _, e := f.tasks.Create(f.ctx, f.owner, key, taskcommand.Create{ProjectID: "private", Title: "t", Goal: "g", Tags: tags}); !errors.Is(e, fault.ErrInput) {
 			t.Fatal(key, "tag accepted", e)
 		}
 	}
@@ -124,7 +124,7 @@ func TestTaskTags(t *testing.T) {
 	}
 
 	// An archived tag already on a task stays and can be removed.
-	d2, e := f.tasks.Create(f.ctx, f.owner, "keep", taskcommand.Create{Title: "t", Goal: "g", Tags: []string{b.ID}})
+	d2, e := f.tasks.Create(f.ctx, f.owner, "keep", taskcommand.Create{ProjectID: "private", Title: "t", Goal: "g", Tags: []string{b.ID}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -144,7 +144,7 @@ func TestTaskTags(t *testing.T) {
 	for i := 0; i <= catalog.MaxTaskTags; i++ {
 		many = append(many, f.tag(t, fmt.Sprintf("t%d", i)).ID)
 	}
-	if _, e = f.tasks.Create(f.ctx, f.owner, "many", taskcommand.Create{Title: "t", Goal: "g", Tags: many}); !errors.Is(e, fault.ErrInput) {
+	if _, e = f.tasks.Create(f.ctx, f.owner, "many", taskcommand.Create{ProjectID: "private", Title: "t", Goal: "g", Tags: many}); !errors.Is(e, fault.ErrInput) {
 		t.Fatal("too many tags accepted", e)
 	}
 }
@@ -153,7 +153,7 @@ func TestTaskTags(t *testing.T) {
 func TestAgentTagsItsSubtask(t *testing.T) {
 	f := setup(t, nil)
 	a, b := f.tag(t, "a"), f.tag(t, "b")
-	parent, e := f.tasks.Create(f.ctx, f.owner, "parent", taskcommand.Create{Title: "p", Goal: "g", Tags: []string{a.ID}})
+	parent, e := f.tasks.Create(f.ctx, f.owner, "parent", taskcommand.Create{ProjectID: "private", Title: "p", Goal: "g", Tags: []string{a.ID}})
 	if e != nil {
 		t.Fatal(e)
 	}

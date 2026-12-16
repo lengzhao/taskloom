@@ -231,7 +231,12 @@ func TestHTTPAuthenticatedWorkspaceLoop(t *testing.T) {
 	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Value == issued.Secret {
 		t.Fatal("session cookie protection")
 	}
-	w = request("POST", "/v1/tasks", map[string]any{"Title": "可用闭环", "Goal": "跑通"}, "create", false)
+	w = request("POST", "/v1/projects", map[string]any{"Name": "闭环"}, "project", false)
+	var project struct{ ID string }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &project) != nil || project.ID == "" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	w = request("POST", "/v1/tasks", map[string]any{"ProjectID": project.ID, "Title": "可用闭环", "Goal": "跑通"}, "create", false)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}

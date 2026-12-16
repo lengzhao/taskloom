@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/lengzhao/taskloom/plugins/internal/testproject"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -54,6 +55,7 @@ func setup(t *testing.T) *fixture {
 		}
 		t.Cleanup(func() { r.Close(ctx) })
 	}
+	testproject.Seed(t, graph, "private", "owner")
 	mux, _ := build.GetByID[http.Handler](graph, "http")
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -147,7 +149,7 @@ func (f *fixture) objects() int {
 
 func (f *fixture) task(title string) string {
 	var created struct{ Task struct{ ID string } }
-	if code := f.json("POST", "/tasks", f.owner, "task-"+title, map[string]string{"Title": title, "Goal": "g", "Criteria": "c"}, &created); code != 200 {
+	if code := f.json("POST", "/tasks", f.owner, "task-"+title, map[string]string{"ProjectID": "private", "Title": title, "Goal": "g", "Criteria": "c"}, &created); code != 200 {
 		f.t.Fatal("create task", code)
 	}
 	return created.Task.ID

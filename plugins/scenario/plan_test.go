@@ -20,7 +20,7 @@ import (
 
 func (f *fixture) named(t *testing.T, title string) taskview.View {
 	t.Helper()
-	d, e := f.tasks.Create(f.ctx, f.owner, "create-"+title, taskcommand.Create{Title: title, Goal: "goal", Criteria: "criteria"})
+	d, e := f.tasks.Create(f.ctx, f.owner, "create-"+title, taskcommand.Create{ProjectID: "private", Title: title, Goal: "goal", Criteria: "criteria"})
 	if e != nil {
 		t.Fatal(e)
 	}

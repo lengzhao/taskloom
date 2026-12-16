@@ -22,7 +22,8 @@ func TestOwnerFollowsAndTakesOverOwnAgentsWork(t *testing.T) {
 		t.Fatal(e)
 	}
 	create := func(key string) string {
-		v, e := f.tasks.Create(f.ctx, lead, key, taskcommand.Create{Title: key, Goal: "g", Assignee: "bot"})
+		leadProject := f.testProject(t, lead, "leadProject")
+		v, e := f.tasks.Create(f.ctx, lead, key, taskcommand.Create{ProjectID: leadProject, Title: key, Goal: "g", Assignee: "bot"})
 		if e != nil {
 			t.Fatal(e)
 		}

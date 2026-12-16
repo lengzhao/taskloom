@@ -140,7 +140,8 @@ func TestHandoverMovesResponsibility(t *testing.T) {
 	f := setup(t, nil)
 	lead, next, outsider := f.human(t, "lead"), f.human(t, "next"), f.human(t, "outsider")
 	o := f.ownership(t)
-	d, e := f.tasks.Create(f.ctx, lead, "task", taskcommand.Create{Title: "t", Goal: "g", Criteria: "c"})
+	leadProject := f.testProject(t, lead, "leadProject")
+	d, e := f.tasks.Create(f.ctx, lead, "task", taskcommand.Create{ProjectID: leadProject, Title: "t", Goal: "g", Criteria: "c"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -208,4 +209,13 @@ func TestHandoverMovesResponsibility(t *testing.T) {
 	if c := f.commitCount(t, d.Task.ID); c == 0 {
 		t.Fatal("no timeline")
 	}
+}
+
+func (f *fixture) testProject(t *testing.T, token, name string, members ...string) string {
+	t.Helper()
+	id, e := f.catalog(t).SaveProject(f.ctx, token, "fixture-"+name, catalog.ProjectEdit{Name: name, Members: members})
+	if e != nil {
+		t.Fatal(e)
+	}
+	return id
 }

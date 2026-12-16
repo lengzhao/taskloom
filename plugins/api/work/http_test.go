@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/lengzhao/taskloom/plugins/internal/testproject"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -85,6 +86,7 @@ func setup(t *testing.T) *fixture {
 		}
 		t.Cleanup(func() { r.Close(ctx) })
 	}
+	testproject.Seed(t, graph, "private", "owner")
 	mux, _ := build.GetByID[http.Handler](graph, "http")
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -186,7 +188,7 @@ func (f *fixture) fail(token, method, path string, body any, status int, code st
 
 func (f *fixture) create(title string, extra map[string]any) view {
 	f.t.Helper()
-	body := map[string]any{"Title": title, "Goal": "goal of " + title}
+	body := map[string]any{"ProjectID": "private", "Title": title, "Goal": "goal of " + title}
 	for k, v := range extra {
 		body[k] = v
 	}

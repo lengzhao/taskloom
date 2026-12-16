@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -361,6 +362,9 @@ func (n *Notifier) flushDirty(ctx context.Context) error {
 func (n *Notifier) rootInput(ctx context.Context, v taskview.View) topicInput {
 	in := topicInput{TaskID: v.Task.ID, Title: v.Task.Title, Link: n.link(v.Task.ID),
 		Status: topicStatus(v, n.name), Owner: n.name(v.Task.Owner), Goal: v.Task.Goal, Hint: replyHint(n.c.Replies)}
+	if v.Wait != nil && n.d.Waits != nil {
+		in.WaitRevision = strconv.FormatInt(v.WaitVersion, 10)
+	}
 	if v.Assignee != "" {
 		in.Assignee = n.name(v.Assignee)
 	}

@@ -91,8 +91,9 @@ type auditRow struct {
 	CreatedAt                                             time.Time
 }
 type eventRow struct {
-	Sequence       int64  `gorm:"primaryKey;autoIncrement:false;index:idx_event_tenant_sequence,priority:2"`
-	Tenant         string `gorm:"size:128;index:idx_event_tenant_sequence,priority:1"`
-	Resource, Kind string
-	CreatedAt      time.Time
+	Subject, Operation string
+	Sequence           int64  `gorm:"primaryKey;autoIncrement:false;index:idx_event_tenant_sequence,priority:2"`
+	Tenant             string `gorm:"size:128;index:idx_event_tenant_sequence,priority:1"`
+	Resource, Kind     string
+	CreatedAt          time.Time
 }

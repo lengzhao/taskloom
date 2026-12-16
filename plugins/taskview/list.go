@@ -63,7 +63,10 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			if (f.Status != "" && v.Position.Status != f.Status) || (f.Assignee != "" && v.Assignee != f.Assignee) || (f.Unassigned != nil && *f.Unassigned != (v.Assignee == "")) {
 				return nil
 			}
-			row := taskview.Summary{Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
+			if e := s.filterWait(tx, p, &v); e != nil {
+				return e
+			}
+			row := taskview.Summary{State: v.State, Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
 			if f.Mine && !row.ForMe && !(v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || (p.Kind == "human" && p.ID == t.Owner))) {
 				return nil
 			}

@@ -1,22 +1,20 @@
 package task_test
 
 import (
-	"encoding/json"
-	"github.com/lengzhao/taskloom/cap/catalog"
-
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
 	"testing"
 
-	"github.com/lengzhao/taskloom/cap/record"
-	capsecurity "github.com/lengzhao/taskloom/cap/security"
-
 	az "github.com/lengzhao/taskloom/cap/authorization"
+	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/record"
+	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	changes "github.com/lengzhao/taskloom/plugins/changes"
@@ -88,11 +86,11 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f, e := flow.New(flow.Config{}, flow.Deps{Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
+	f, e := flow.New(flow.Config{}, flow.Deps{Waits: s, Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
 	if e != nil {
 		t.Fatal(e)
 	}
-	inner, e := tasks.New(tasks.Deps{Catalog: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: env.Commands, Events: s, Members: s, Participants: s, Executor: noExecutor{}, Assigner: noAssigner{}})
+	inner, e := tasks.New(tasks.Deps{Waits: s, Catalog: s, Tasks: s, Commits: s, Flow: f, Identity: id, Authorization: az, Commands: env.Commands, Events: s, Members: s, Participants: s, Executor: noExecutor{}, Assigner: noAssigner{}})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -166,3 +166,16 @@ func TestReplyListsFilesAndLinks(t *testing.T) {
 		t.Fatalf("len %d", n)
 	}
 }
+
+func TestWaitControlPinsRevision(t *testing.T) {
+	_, _, body := rootJSON(t, topicInput{TaskID: "a", WaitRevision: "17"})
+	for _, part := range []string{"clear_wait", "解除等待", `"c":"17"`} {
+		if !strings.Contains(body, part) {
+			t.Fatal(part, body)
+		}
+	}
+	_, _, body = rootJSON(t, topicInput{TaskID: "a"})
+	if strings.Contains(body, "clear_wait") {
+		t.Fatal("unexpected clear control")
+	}
+}

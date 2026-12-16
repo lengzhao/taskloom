@@ -67,6 +67,7 @@ notify-lark:
     commits: sql
     files: sql
     # The comment command replies are written through (used when replies is on).
+    waits: task-commands
     comments: task-commands
 
 server:

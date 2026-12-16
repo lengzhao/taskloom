@@ -214,7 +214,7 @@ function tableOf(rows, kids) {
   for (const d of byUpdated(rows)) {
     const o = overview.get(d.Task.ID) || {}, tr = el('tr');
     const first = el('td'); first.append(...titleCell(d, titles, kids));
-    const state = el('td'); state.append(pill(stateOf(d.Position, o.Assignee)), ...(d.Position.WaitingOnSubtasks ? [' ', el('span', '阻塞：等待子任务', 'pill blocked')] : []));
+    const state = el('td'); state.append(d.Wait ? el('span','等待 · '+d.Wait.Reason,'pill blocked') : pill(stateOf(d.Position, o.Assignee)), ...(d.Position.WaitingOnSubtasks ? [' ', el('span', '阻塞：等待子任务', 'pill blocked')] : []));
     tr.append(first, state, el('td', personText(o.Assignee)), el('td', personText(d.Task.Owner)), el('td', o.UpdatedAt ? ago(o.UpdatedAt) : '', 'muted'));
     openRow(tr, d.Task.ID);
     tbody.append(tr);
@@ -230,7 +230,7 @@ function boardOf(rows, kids) {
   const lanes = new Map(STATES.map(([key, text]) => [key, h('section', 'tl-lane', el('h3', text))]));
   for (const d of byUpdated(rows)) {
     const o = overview.get(d.Task.ID) || {}, card = h('div', 'tl-card');
-    card.append(...titleCell(d, titles, kids), h('div', 'tl-sub', d.Position.WaitingOnSubtasks ? el('span', '阻塞：等待子任务', 'pill blocked') : null, el('span', personText(o.Assignee), 'small'), o.UpdatedAt ? el('span', ago(o.UpdatedAt), 'small muted') : null));
+    card.append(...titleCell(d, titles, kids), h('div', 'tl-sub', d.Wait ? el('span','等待 · '+d.Wait.Reason,'pill blocked') : d.Position.WaitingOnSubtasks ? el('span', '阻塞：等待子任务', 'pill blocked') : null, el('span', personText(o.Assignee), 'small'), o.UpdatedAt ? el('span', ago(o.UpdatedAt), 'small muted') : null));
     openRow(card, d.Task.ID);
     lanes.get(stateOf(d.Position, o.Assignee).key).append(card);
   }

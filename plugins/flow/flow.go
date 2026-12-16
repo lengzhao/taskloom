@@ -19,7 +19,9 @@ import (
 	"github.com/lengzhao/taskloom/cap/flowfacts"
 	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskwait"
 	reviewrule "github.com/lengzhao/taskloom/domain/acceptance"
 )
 
@@ -43,7 +45,16 @@ func (c *Config) Validate() error {
 // Deps are the facts completion depends on, plus the stored position.
 // Six fields, reviewed: Plan is one more real input to the same completion
 // rule; a separate plugin would only move that rule, and the submit check reuses it.
+// WaitTransitions releases reverse edges synchronously on a terminal write.
+// There is no background observer or second owner of phase transitions.
+type WaitTransitions interface {
+	taskwait.Reader
+	taskwait.Clearer
+	Dependents(context.Context, string, string) ([]string, error)
+	record.EventWriter
+}
 type Deps struct {
+	Waits     WaitTransitions       `json:"waits"`
 	Positions capflow.PositionStore `json:"positions"`
 	Results   delivery.Reader       `json:"results"`
 	// Commits reads the result commit, including its author.
@@ -65,7 +76,7 @@ func New(c Config, d Deps) (*Controller, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	if d.Positions == nil || d.Results == nil || d.Commits == nil || d.Reviews == nil || d.Questions == nil || d.Plan == nil {
+	if d.Waits == nil || d.Positions == nil || d.Results == nil || d.Commits == nil || d.Reviews == nil || d.Questions == nil || d.Plan == nil {
 		return nil, errors.New("flow requires positions, results, commits, reviews, questions and plan")
 	}
 	return &Controller{c, d}, nil
@@ -292,7 +303,13 @@ func (c *Controller) Refresh(ctx context.Context, t task.Task) (capflow.Position
 func (c *Controller) save(ctx context.Context, p capflow.Position) (capflow.Position, error) {
 	stored := p
 	stored.State, stored.Waiting, stored.WaitingOnSubtasks = "", "", false
-	return p, c.d.Positions.SavePosition(ctx, stored)
+	if err := c.d.Positions.SavePosition(ctx, stored); err != nil {
+		return p, err
+	}
+	if p.Status == capflow.PhaseActive {
+		return p, nil
+	}
+	return p, c.releaseWaits(ctx, p)
 }
 
 func (c *Controller) CheckOpen(ctx context.Context, t task.Task) (capflow.Position, error) {
@@ -337,6 +354,48 @@ func (c *Controller) CheckSplit(ctx context.Context, t task.Task) error {
 	}
 	if code := reviewrule.SplitBlock(p, facts.Result, facts.Review); code != "" {
 		return fault.Conflict(code)
+	}
+	return nil
+}
+
+// releaseWaits runs inside the terminal command. A cancellation calls for a
+// decision immediately, completion only once the last prerequisite has ended.
+func (c *Controller) releaseWaits(ctx context.Context, p capflow.Position) error {
+	w := c.d.Waits
+	if err := w.ClearWait(ctx, p.Tenant, p.TaskID); err != nil {
+		return err
+	}
+	ids, err := w.Dependents(ctx, p.Tenant, p.TaskID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		state, err := w.WaitState(ctx, p.Tenant, id)
+		if err != nil {
+			return err
+		}
+		ready := true
+		if p.Status == capflow.PhaseCompleted {
+			for _, dep := range state.Wait.Tasks {
+				pos, err := c.d.Positions.GetPosition(ctx, p.Tenant, dep)
+				if err != nil {
+					return err
+				}
+				if pos.Status == capflow.PhaseActive {
+					ready = false
+					break
+				}
+			}
+		}
+		if !ready {
+			continue
+		}
+		if err := w.ClearWait(ctx, p.Tenant, id); err != nil {
+			return err
+		}
+		if err := w.AppendEvent(ctx, record.Event{Tenant: p.Tenant, Resource: id, Kind: record.EventTaskChanged, Operation: "wait.released"}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

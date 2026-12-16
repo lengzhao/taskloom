@@ -76,7 +76,15 @@ type Participation struct {
 }
 type InitialAssignment struct{ TaskID, Subject string }
 
+type WaitEdit struct {
+	Message         string `json:",omitempty"`
+	TaskID, Reason  string
+	Tasks           []string
+	Clear           bool
+	ExpectedVersion *int64
+}
 type Commands interface {
+	Wait(context.Context, string, string, WaitEdit) error
 	AssignInitial(ctx context.Context, token, key string, in InitialAssignment) error
 	SetParticipant(ctx context.Context, credential, idempotencyKey string, value Participation) error
 	Create(ctx context.Context, credential, idempotencyKey string, value Create) (Ref, error)

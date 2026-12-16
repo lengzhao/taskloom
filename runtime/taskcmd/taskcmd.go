@@ -58,7 +58,7 @@ func Load(ctx context.Context, tasks task.Reader, fl flow.Reader, p identity.Pri
 // announces the change, also to the direct parent whose view of its subtasks
 // may change with it; the Ref carries the task ID.
 func Finish(ctx context.Context, fl flow.Refresher, events record.EventWriter, t task.Task) (flow.Ref, error) {
-	_, e := fl.Refresh(ctx, t)
+	pos, e := fl.Refresh(ctx, t)
 	if e != nil {
 		return flow.Ref{}, e
 	}
@@ -66,7 +66,13 @@ func Finish(ctx context.Context, fl flow.Refresher, events record.EventWriter, t
 		if id == "" {
 			continue
 		}
-		if e = events.AppendEvent(ctx, record.Event{Tenant: t.Tenant, Resource: id, Kind: record.EventTaskChanged}); e != nil {
+		ev := record.Event{Tenant: t.Tenant, Resource: id, Kind: record.EventTaskChanged}
+		// A child may be handled by the same Agent as its parent. This
+		// unblock is new work on the parent, not a self-authored progress note.
+		if id == t.ParentID && pos.Status != flow.PhaseActive {
+			ev.Operation = "child.ended"
+		}
+		if e = events.AppendEvent(ctx, ev); e != nil {
 			return flow.Ref{}, e
 		}
 	}

@@ -13,7 +13,8 @@ import (
 
 // topicInput is everything a topic's root card shows.
 type topicInput struct {
-	Agents []agentOption
+	WaitRevision string
+	Agents       []agentOption
 
 	TaskID, Title, Link     string
 	Status                  string // from topicStatus
@@ -51,6 +52,9 @@ func topicStatus(v taskview.View, name func(subject string) string) string {
 		return "已完成"
 	case flow.PhaseCancelled:
 		return "已取消"
+	}
+	if v.Wait != nil && v.NextActor == "" {
+		return "等待：" + truncate(v.Wait.Reason, 60)
 	}
 	owner := name(v.Task.Owner)
 	switch v.NextActor {
@@ -101,6 +105,9 @@ func renderTopicRoot(in topicInput) []byte {
 		els = append(els, obj{"tag": "div", "text": text("最新：" + l + "　" + in.LatestAt.Format("01-02 15:04"))})
 	}
 	els = append(els, agentControl(in.Agents, cbValue{A: "delegate", T: in.TaskID}, "primary")...)
+	if in.WaitRevision != "" {
+		els = append(els, callbackButton("解除等待", "clear_wait", "default", cbValue{A: "clear_wait", T: in.TaskID, C: in.WaitRevision}, false))
+	}
 	els = append(els, linkButton(in.Link))
 	if in.Parent != "" && in.ParentLink != "" {
 		b := linkButton(in.ParentLink)

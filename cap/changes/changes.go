@@ -5,7 +5,12 @@ package changes
 
 import "context"
 
-type Change struct{ TaskID, Kind string }
+type Change struct {
+	TaskID, Kind string
+	Sequence     int64
+	Action       string `json:",omitempty"`
+	Reason       string `json:",omitempty"`
+}
 type Page struct {
 	Changes []Change
 	Cursor  string

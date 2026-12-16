@@ -4,8 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/lengzhao/taskloom/cap/flowfacts"
-
 	"github.com/lengzhao/pluginkit"
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -15,10 +13,12 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/flowfacts"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
+	"github.com/lengzhao/taskloom/cap/taskwait"
 	reviewrule "github.com/lengzhao/taskloom/domain/acceptance"
 	"github.com/lengzhao/taskloom/domain/attachment"
 	"github.com/lengzhao/taskloom/runtime/taskcmd"
@@ -32,6 +32,7 @@ import (
 // approval and its closings stay one transaction without this module
 // writing question records.
 type ResultDeps struct {
+	Waits      taskwait.Clearer   `json:"waits"`
 	Commands   command.Handler    `json:"commands"`
 	Tasks      task.Reader        `json:"tasks"`
 	Flow       TaskFlow           `json:"flow"`
@@ -46,7 +47,7 @@ type ResultModule struct{ d ResultDeps }
 func init() { pluginkit.Register("commands/result", NewResults) }
 
 func NewResults(_ struct{}, d ResultDeps) (*ResultModule, error) {
-	if d.Commands == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Commits == nil || d.Events == nil || d.Questions == nil {
+	if d.Waits == nil || d.Commands == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Commits == nil || d.Events == nil || d.Questions == nil {
 		return nil, fault.ErrInput
 	}
 	return &ResultModule{d}, nil
@@ -85,6 +86,9 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 		}
 		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: delivery.KindResult, Body: in.Body, Files: in.Files, Links: in.Links, Author: p.ID, OwnerID: p.OwnerID}
 		if e = m.d.Commits.Append(tx, c); e != nil {
+			return flow.Ref{}, e
+		}
+		if e = m.d.Waits.ClearWait(tx, t.Tenant, t.ID); e != nil {
 			return flow.Ref{}, e
 		}
 		if e = m.d.Results.RegisterResult(tx, delivery.Result{Tenant: t.Tenant, TaskID: t.ID, ExecutionID: v.ID, CommitID: c.ID}); e != nil {

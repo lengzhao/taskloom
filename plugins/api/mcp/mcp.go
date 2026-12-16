@@ -11,7 +11,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/lengzhao/taskloom/runtime/httpx"
 	"io"
 	"net/http"
 	"strings"
@@ -29,11 +28,13 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
+	"github.com/lengzhao/taskloom/runtime/httpx"
 )
 
 // Local interfaces keep the adapter to what an executing Agent may call: no
 // task definition edits, review or cancellation.
 type commenter interface {
+	Wait(context.Context, string, string, taskcommand.WaitEdit) error
 	AssignInitial(ctx context.Context, token, key string, in taskcommand.InitialAssignment) error
 	Comment(ctx context.Context, credential, key string, in taskcommand.Comment) (taskcommand.Ref, error)
 	Create(ctx context.Context, credential, key string, in taskcommand.Create) (taskcommand.Ref, error)
@@ -117,7 +118,7 @@ const instructions = `Taskloom 任务协作。你是执行者，人是负责人�
    未分配时先看 can.assign_task 和 assignment_scope，再用 assign_task 分配。任务不适合你或需要别人接手时，用 reassign 改派（你是当前处理人或这次分配是你做的）。
    用 post_message 汇报进度或回复人的引导；遇到需要人决定或需要别人协助的问题，用 ask 提问（默认问负责人），需要别人协助时先用 list_people 找到对方，再用 to 指定（未回答前任务不能完成）。
 4. 推进目标时保留自己的目标任务，按需用 create_task 创建并分派子任务。核对实际交付和验收标准，缺少证据时补做，子任务结束不保证目标达标。
-5. 完成后用 submit_result 明确提交结果（普通留言不算交付）。被退回时按原因修改后再提交。
+5. 等待依赖或人工通知时用 wait 设置等待并结束本轮，不要用提问挂起。完成后用 submit_result 明确提交结果（普通留言不算交付）。被退回时按原因修改后再提交。
    交付文件时先 upload_file 得到 file_id，再在 submit_result 或 post_message 的 files 中引用；链接放 links。时间线和结果里的文件用 read_file 读取。
 被退回时执行仍然有效；任务被转交或取消后，你的执行会立即失效（写入被拒绝），此时停止在该任务上的工作。
 创建顶层任务前用 list_projects 匹配可归入的项目，无合适项目时用 create_project 新建，再传 project_id。修改已有任务时按工具要求使用 read_task 返回的 basis；失败时错误以 [code] 开头，遇到冲突先重新 read_task 再决定。`

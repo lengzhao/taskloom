@@ -59,7 +59,7 @@ func (m *Module) Routes() []httpapi.Route {
 		{"GET", "/projects", "projects.list"}, {"POST", "/projects", "project.create"}, {"PATCH", "/projects/{id}", "project.edit"},
 		{"GET", "/tags", "tags.list"}, {"POST", "/tags", "tag.create"}, {"PATCH", "/tags/{id}", "tag.edit"},
 		{"GET", "/tags/recommended", "tags.recommended"}, {"POST", "/tags/recommended", "tag.import"},
-		{"GET", "/people", "people.list"}, {"GET", "/changes", "changes.read"},
+		{"GET", "/people", "people.list"}, {"GET", "/changes", "changes.read"}, {"GET", "/changes/ws", "changes.stream"},
 		{"GET", "/admin/members", "members.list"}, {"POST", "/admin/members", "members.set"},
 		{"POST", "/admin/identities", "identity.create"}, {"POST", "/admin/identities/rename", "identity.rename"},
 		{"POST", "/admin/users/password", "identity.password"},
@@ -167,6 +167,9 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 		if err == errDecoded {
 			return
 		}
+	case strings.HasSuffix(path, "/changes/ws"):
+		m.streamChanges(w, r, token)
+		return
 	case strings.HasSuffix(path, "/changes"):
 		result, err = m.d.Changes.Changes(ctx, token, r.URL.Query().Get("cursor"))
 	case strings.HasSuffix(path, "/members"):

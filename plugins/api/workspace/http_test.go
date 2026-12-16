@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/gorilla/websocket"
+	"github.com/lengzhao/taskloom/cap/changes"
 	"github.com/lengzhao/taskloom/cap/record"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
 	"io"
@@ -22,8 +24,135 @@ import (
 	"github.com/lengzhao/taskloom/cap/unitofwork"
 	_ "github.com/lengzhao/taskloom/plugins"
 	"github.com/lengzhao/taskloom/plugins/security"
+	transport "github.com/lengzhao/taskloom/plugins/transport/http"
 	"github.com/lengzhao/taskloom/runtime/config"
 )
+
+func TestStreamCommitReplayAndRevoke(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	overlay := filepath.Join(dir, "config.yaml")
+	raw, _ := json.Marshal(map[string]any{"http": map[string]any{"config": map[string]any{"listen": "127.0.0.1:0"}}, "sql": map[string]any{"config": map[string]any{"dsn": filepath.Join(dir, "db")}}})
+	if e := os.WriteFile(overlay, raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	_, graph, e := config.BuildFiles(ctx, "../../../base.yaml", overlay)
+	if e != nil {
+		t.Fatal(e)
+	}
+	storage, ok := build.GetByID[lifecycle.Resource](graph, "sql")
+	if !ok {
+		t.Fatal("sql missing")
+	}
+	if e = storage.Open(ctx); e != nil {
+		t.Fatal(e)
+	}
+	defer storage.Close(ctx)
+	sec, _ := build.GetByID[*security.Service](graph, "security")
+	if e := sec.Bootstrap(ctx, security.AdminInput{Tenant: "t", Subject: "u", Operator: "test", Reason: "test", Password: "UserPassword123!"}); e != nil {
+		t.Fatal(e)
+	}
+	issued, e := sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "u", Password: "UserPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+
+	server, _ := build.GetByID[*transport.Server](graph, "http")
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	exited := make(chan error, 1)
+	go func() { exited <- server.Run(runCtx) }()
+	select {
+	case <-server.Ready():
+	case err := <-exited:
+		t.Fatal(err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("startup timeout")
+	}
+	defer server.Stop(ctx)
+	endpoint := "ws://" + server.Address() + "/v1/changes/ws"
+	dial := func(cursor string) *websocket.Conn {
+		c, _, err := websocket.DefaultDialer.Dial(endpoint+"?cursor="+cursor, http.Header{"Authorization": {"Bearer " + issued.Secret}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	read := func(c *websocket.Conn) changes.Page {
+		c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var page changes.Page
+		if err := c.ReadJSON(&page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	c := dial("")
+	start := read(c)
+	if start.Cursor == "" || len(start.Changes) != 0 {
+		t.Fatal(start)
+	}
+	tx, _ := build.GetByID[unitofwork.Manager](graph, "sql")
+	events, _ := build.GetByID[record.EventLog](graph, "sql")
+	appendChange := func(ctx context.Context) error {
+		return events.AppendEvent(ctx, record.Event{Tenant: "t", Kind: record.EventAccessChanged})
+	}
+	signal := events.EventSignal()
+	if err := tx.Do(ctx, func(ctx context.Context) error {
+		if err := appendChange(ctx); err != nil {
+			return err
+		}
+		return context.Canceled
+	}); err == nil {
+		t.Fatal("expected rollback")
+	}
+	select {
+	case <-signal:
+		t.Fatal("rollback signalled")
+	default:
+	}
+	if err := tx.Do(ctx, appendChange); err != nil {
+		t.Fatal(err)
+	}
+	page := read(c)
+	if len(page.Changes) != 1 || page.Changes[0].Kind != "access.changed" || page.Cursor == start.Cursor {
+		t.Fatal(page)
+	}
+	c.Close()
+	c = dial(start.Cursor)
+	if replay := read(c); replay.Cursor != page.Cursor || len(replay.Changes) != 1 {
+		t.Fatal(replay)
+	}
+	if err := sec.Revoke(ctx, issued.Secret, "revoke", capsecurity.RevokeInput{Tenant: "t", CredentialID: issued.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseGoingAway) {
+		t.Fatal(err)
+	}
+	issued, e = sec.Login(ctx, capsecurity.LoginInput{Tenant: "t", Username: "u", Password: "UserPassword123!"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	c = dial("")
+	read(c)
+	deadline, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := server.Stop(deadline); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseAbnormalClosure, websocket.CloseGoingAway) {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-deadline.Done():
+		t.Fatal("server still running")
+	}
+
+}
 
 func TestHTTPAuthenticatedWorkspaceLoop(t *testing.T) {
 	ctx := context.Background()

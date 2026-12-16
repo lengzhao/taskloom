@@ -52,6 +52,8 @@ type EventWriter interface {
 // EventReader scans the event log; it is internal outbox access, never an
 // authorized user feed: readers re-authorize every event they pass on.
 type EventReader interface {
+	// EventSignal closes on a local event commit. Subscribe before reading; always reauthorize.
+	EventSignal() <-chan struct{}
 	ReadEvents(ctx context.Context, tenant string, after int64, limit int) ([]Event, error)
 	// EventFloor is the highest pruned sequence: a reader positioned below it
 	// may have missed events and must resync.

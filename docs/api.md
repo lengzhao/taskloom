@@ -174,7 +174,11 @@
 2. 读取任务列表和快照。
 3. 之后用 `GET /v1/changes?cursor=<游标>` 补拉，每次返回新游标。
 
-游标就是事件序号。每条事件读取时重新鉴权，因此游标本身不授予任何访问，无需签名。事件按 `sql.config.eventRetention`（默认 720h，至少 24h）清理：游标早于已清理范围时返回 409 `resync_required`，客户端须重读列表并用不带 cursor 的请求取新游标；新游标不会落在已清理范围内。Change 只含变更类型与任务 ID：`task.changed`（调用者可读的任务有变化，重读快照）或 `access.changed`（成员、参与者、空间或项目变化，可能有人失去访问，重读列表）。不推送正文或未授权摘要。工作台收到 `resync_required` 时自动重取游标并整表重读。工作台每 4 秒补拉一次：只有 `task.changed` 时用 `GET /tasks?id=` 重读这些任务（超过 100 个时整表重读），回答里缺席的任务从各列表移除，正在查看的任务在其中时才重读它；出现 `access.changed` 时整表重读并重读成员目录。没有变化时不发其他请求。重复变化按 ID 重读即可。WebSocket 尚未实现。AgentKit 的 `platform/taskloom` 读取本节与 `/me`、`/tasks?mine=true`、`/tasks/{id}`，见 [MCP 接入](mcp-adapter.md#示例agentkit-常驻执行-agent)。
+游标就是事件序号。每条事件读取时重新鉴权，因此游标本身不授予任何访问，无需签名。事件按 `sql.config.eventRetention`（默认 720h，至少 24h）清理：游标早于已清理范围时返回 409 `resync_required`，客户端须重读列表并用不带 cursor 的请求取新游标；新游标不会落在已清理范围内。Change 只含变更类型与任务 ID：`task.changed`（调用者可读的任务有变化，重读快照）或 `access.changed`（成员、参与者、空间或项目变化，可能有人失去访问，重读列表）。不推送正文或未授权摘要。工作台收到 `resync_required` 时自动重取游标并整表重读。工作台每 4 秒补拉一次：只有 `task.changed` 时用 `GET /tasks?id=` 重读这些任务（超过 100 个时整表重读），回答里缺席的任务从各列表移除，正在查看的任务在其中时才重读它；出现 `access.changed` 时整表重读并重读成员目录。没有变化时不发其他请求。重复变化按 ID 重读即可。
+
+`GET /v1/changes/ws?cursor=<游标>` 使用 WebSocket 升级，沿用 HTTP 凭据和来源检查。代理需转发 Upgrade 和 Authorization。首帧立即返回与 HTTP 相同的 JSON 页（Changes、Cursor），不带游标时从当前位置开始。后续按页推送，空页也要保存游标。处理成功后再推进游标，断开后可用 HTTP 补拉或携游标重连。握手前错误沿用 HTTP 状态码，连接中查询失败会关闭连接，重新请求时按 HTTP 错误处理。只接受客户端控制帧。服务端每 25 秒发送 Ping 并复查变化，客户端须回应 Pong。同进程提交直接唤醒，其他进程的提交在复查时发现。工作台仍使用 HTTP。
+
+AgentKit 的 `platform/taskloom` 读取本节与 `/me`、`/tasks?mine=true`、`/tasks/{id}`，见 [MCP 接入](mcp-adapter.md#示例agentkit-常驻执行-agent)。
 
 ## 工作台
 

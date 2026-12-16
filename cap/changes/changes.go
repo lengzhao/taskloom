@@ -11,5 +11,7 @@ type Page struct {
 	Cursor  string
 }
 type Feed interface {
+	// EventSignal closes on a local event commit. Subscribe before reading; always reauthorize.
+	EventSignal() <-chan struct{}
 	Changes(ctx context.Context, credential, cursor string) (Page, error)
 }

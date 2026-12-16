@@ -71,7 +71,7 @@ func (s *Store) FindCredential(ctx context.Context, digest string) (identity.Cre
 	return identity.Credential{ID: row.ID, Principal: p, Digest: row.Digest, ExpiresAt: row.ExpiresAt, Revoked: row.Revoked}, err
 }
 func (s *Store) RevokeCredential(ctx context.Context, tenant, id string) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
+	return s.changeWrite(ctx, func(db *gorm.DB) error {
 		sub := db.Model(&principalRow{}).Select("row_key").Where("tenant = ?", tenant)
 		r := db.Model(&credentialRow{}).Where("id = ? AND principal_key IN (?)", id, sub).Update("revoked", true)
 		if r.Error != nil {
@@ -129,7 +129,7 @@ func (s *Store) ListAudit(ctx context.Context, tenant string, limit int) ([]reco
 	return out, e
 }
 func (s *Store) AppendEvent(ctx context.Context, e record.Event) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
+	return s.changeWrite(ctx, func(db *gorm.DB) error {
 		seq, err := nextSequence(db)
 		if err != nil {
 			return err
@@ -160,21 +160,21 @@ func (s *Store) ReadEvents(ctx context.Context, tenant string, after int64, limi
 }
 
 func (s *Store) RevokeSubjectCredentials(ctx context.Context, tenant, subject string) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
+	return s.changeWrite(ctx, func(db *gorm.DB) error {
 		return db.Model(&credentialRow{}).Where("principal_key = ?", key(tenant, subject)).Update("revoked", true).Error
 	})
 }
 
 // RevokeSubjectSessions revokes only password-login sessions of a subject.
 func (s *Store) RevokeSubjectSessions(ctx context.Context, tenant, subject string) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
+	return s.changeWrite(ctx, func(db *gorm.DB) error {
 		return db.Model(&credentialRecord{}).Where("principal_key = ? AND session = ?", key(tenant, subject), true).Update("revoked", true).Error
 	})
 }
 
 // RevokeSubjectIssued revokes only issued credentials of a subject; login sessions stay valid.
 func (s *Store) RevokeSubjectIssued(ctx context.Context, tenant, subject string) error {
-	return s.use(ctx, true, func(db *gorm.DB) error {
+	return s.changeWrite(ctx, func(db *gorm.DB) error {
 		return db.Model(&credentialRecord{}).Where("principal_key = ? AND session = ?", key(tenant, subject), false).Update("revoked", true).Error
 	})
 }

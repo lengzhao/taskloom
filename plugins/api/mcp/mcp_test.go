@@ -744,3 +744,28 @@ func TestCreateRequiresGoal(t *testing.T) {
 		}
 	}
 }
+
+func TestMemberDescriptions(t *testing.T) {
+	f := setup(t)
+	set := func(key, id, value string, v int64) {
+		t.Helper()
+		if err := f.security.SetDescription(context.Background(), f.owner, key, id, value, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("self-desc", "owner", "方案验收", 0)
+	set("bot-desc", "agent", "接口测试", 0)
+	set("bot-desc", "agent", "接口测试", 0)
+	people, bad := f.tool("list_people", map[string]any{})
+	if bad || !strings.Contains(people, "方案验收") || !strings.Contains(people, "接口测试") || strings.Contains(people, "测试与回归") {
+		t.Fatal(people)
+	}
+	if err := f.security.SetDescription(context.Background(), f.agent, "bot-self", "agent", "x", 1); err == nil {
+		t.Fatal("agent wrote its description")
+	}
+	set("clear-desc", "agent", "", 1)
+	people, bad = f.tool("list_people", map[string]any{"kind": "agent"})
+	if bad || strings.Contains(people, "测试与回归") || strings.Contains(people, "接口测试") || !strings.Contains(people, "agent") {
+		t.Fatal(people)
+	}
+}

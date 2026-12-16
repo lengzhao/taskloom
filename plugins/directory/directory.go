@@ -89,7 +89,7 @@ func (m *Module) People(ctx context.Context, token string, q az.MemberQuery) (ap
 			out.Next = items[size-1].Subject
 		}
 		for i := range items {
-			if items[i].Kind == "agent" {
+			if items[i].Kind == "agent" && items[i].DescriptionVersion == 0 {
 				items[i].Description = m.c.AgentDescriptions[p.Tenant][items[i].Subject]
 			}
 		}

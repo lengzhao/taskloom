@@ -381,3 +381,27 @@ func (s *Service) Rename(ctx context.Context, token, key string, in capsecurity.
 	})
 	return err
 }
+
+// SetDescription publishes a member's own text, with ownership checked before replay.
+func (s *Service) SetDescription(ctx context.Context, token, key, subject, description string, version int64) error {
+	description = strings.TrimSpace(description)
+	if subject == "" || version < 0 || len([]rune(description)) > 500 || strings.ContainsRune(description, 0) {
+		return fault.Input(fault.CodeInvalid, "Description")
+	}
+	input := struct {
+		Subject, Description string
+		Version              int64
+	}{subject, description, version}
+	req := capcommand.Request{Token: token, Key: key, Operation: "member.describe", Resource: subject}
+	_, err := command.Run(ctx, s.d.Commands, req, input, func(tx context.Context, actor identity.Principal) ([]byte, error) {
+		ok, err := s.d.Members.UpdateDescription(tx, actor.Tenant, subject, description, version)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fault.Conflict(fault.CodeVersionChanged)
+		}
+		return nil, s.d.Events.AppendEvent(tx, record.Event{Tenant: actor.Tenant, Resource: subject, Kind: record.EventAccessChanged})
+	})
+	return err
+}

@@ -32,6 +32,21 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		e = m.d.Security.ChangePassword(ctx, token, key, security.ChangePasswordInput{PasswordInput: security.PasswordInput{Tenant: p.Tenant, Subject: p.ID, Password: in.Password}, CurrentPassword: in.CurrentPassword})
 		return map[string]bool{"ok": e == nil}, e
 	}
+	if strings.HasSuffix(r.URL.Path, "/account/description") {
+		var in struct {
+			Subject            string
+			Description        *string
+			DescriptionVersion *int64
+		}
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		if in.Description == nil || in.DescriptionVersion == nil {
+			return nil, fault.Input(fault.CodeInvalid, "Description")
+		}
+		e = m.d.Security.SetDescription(ctx, token, key, in.Subject, *in.Description, *in.DescriptionVersion)
+		return map[string]bool{"ok": e == nil}, e
+	}
 	if strings.HasSuffix(r.URL.Path, "/account/profile") {
 		var in struct{ Name string }
 		if !httpx.Decode(w, r, &in) {

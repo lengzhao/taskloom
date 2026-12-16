@@ -55,6 +55,7 @@ var migrations = []migration{
 	{"notify/005", "notify-task-origin-index-v1", []any{&notifyOriginTaskIndex{}}, nil},
 	{"task/002", "inbox-owner-addressee-and-assignee-index-v1", []any{&taskRecord{}, &questionRecord{}, &assignmentIndex{}}, backfillInbox},
 	{"task/003", "immutable-task-tree-v1", []any{&treeTask{}}, nil},
+	{"membership/003", "member-description-v1", []any{&memberRecord{}}, nil},
 }
 
 func migrate(ctx context.Context, db *gorm.DB, driver string) error {

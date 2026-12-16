@@ -328,8 +328,8 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 		members := []map[string]string{}
 		for _, x := range page.Items {
 			item := map[string]string{"subject": x.Subject, "name": x.Name, "kind": x.Kind}
+			item["description"] = x.Description
 			if x.Kind == "agent" {
-				item["description"] = x.Description
 				item["owner_id"] = x.OwnerID
 			}
 			members = append(members, item)

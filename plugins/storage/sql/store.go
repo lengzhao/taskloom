@@ -73,11 +73,23 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// One shared edge-triggered signal carries no tenant data or replay state.
+func (s *Store) EventSignal() <-chan struct{} {
+	s.signalMu.Lock()
+	defer s.signalMu.Unlock()
+	if s.signal == nil {
+		s.signal = make(chan struct{})
+	}
+	return s.signal
+}
+
 type Store struct {
-	config Config
-	mu     sync.RWMutex
-	db     *gorm.DB // the one write connection
-	rdb    *gorm.DB // snapshot reads; the same handle when a second pool cannot share the data
+	signalMu sync.Mutex
+	signal   chan struct{}
+	config   Config
+	mu       sync.RWMutex
+	db       *gorm.DB // the one write connection
+	rdb      *gorm.DB // snapshot reads; the same handle when a second pool cannot share the data
 	// The pruner is owned by the store: started by Open, stopped by Close.
 	stopPrune context.CancelFunc
 	pruneDone chan struct{}
@@ -225,10 +237,10 @@ func (s *Store) Close(ctx context.Context) error {
 
 type transactionKey struct{}
 type transaction struct {
-	owner          *Store
-	db             *gorm.DB
-	active, failed bool
-	readOnly       bool // a View: writes and nested commands are refused
+	owner                    *Store
+	db                       *gorm.DB
+	active, failed, wakeFeed bool
+	readOnly                 bool // a View: writes and nested commands are refused
 }
 
 func (s *Store) Do(ctx context.Context, fn func(context.Context) error) error {
@@ -254,6 +266,7 @@ func (s *Store) Do(ctx context.Context, fn func(context.Context) error) error {
 	if s.db == nil {
 		return fault.ErrUnavailable
 	}
+	var wakeFeed bool
 	var callbackErr error
 	err := s.db.WithContext(ctx).Transaction(func(db *gorm.DB) error {
 		// UPDATE obtains an exclusive write lock until COMMIT (all three dialects).
@@ -270,8 +283,17 @@ func (s *Store) Do(ctx context.Context, fn func(context.Context) error) error {
 			callbackErr = ErrRollback
 			return callbackErr
 		}
+		wakeFeed = t.wakeFeed
 		return nil
 	})
+	if err == nil && wakeFeed {
+		s.signalMu.Lock()
+		if s.signal != nil {
+			close(s.signal)
+			s.signal = nil
+		}
+		s.signalMu.Unlock()
+	}
 	if callbackErr != nil {
 		return callbackErr
 	}
@@ -320,6 +342,14 @@ func (s *Store) View(ctx context.Context, read func(context.Context) error) erro
 		return callbackErr
 	}
 	return normalize(ctx, err)
+}
+
+// Credential revocations also wake idle streams, without adding feed rows.
+func (s *Store) changeWrite(ctx context.Context, fn func(*gorm.DB) error) error {
+	return s.use(ctx, true, func(db *gorm.DB) error {
+		ctx.Value(transactionKey{}).(*transaction).wakeFeed = true
+		return fn(db)
+	})
 }
 
 func (s *Store) use(ctx context.Context, write bool, fn func(*gorm.DB) error) error {

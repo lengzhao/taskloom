@@ -37,6 +37,8 @@ func New(_ struct{}, d Deps) (*Module, error) {
 	return &Module{d}, nil
 }
 
+func (m *Module) EventSignal() <-chan struct{} { return m.d.Events.EventSignal() }
+
 // Changes reads the change feed after a cursor. The cursor is the plain event
 // sequence: every event is re-authorized for the caller when read, so a cursor
 // grants nothing and needs no signature or expiry. An empty cursor returns the

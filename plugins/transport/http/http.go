@@ -2,6 +2,8 @@
 package http
 
 import (
+	"bufio"
+	"github.com/gorilla/websocket"
 	"net/url"
 
 	"context"
@@ -92,6 +94,7 @@ type Server struct {
 	stopOnce         sync.Once
 	stopDone         chan struct{}
 	stopErr          error
+	streams          sync.WaitGroup
 }
 
 func init() { pluginkit.Register("transport/http", New) }
@@ -127,6 +130,13 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 		w.status = stdhttp.StatusOK
 	}
 	return w.ResponseWriter.Write(b)
+}
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	c, rw, err := stdhttp.NewResponseController(w.ResponseWriter).Hijack()
+	if err == nil {
+		w.status = stdhttp.StatusSwitchingProtocols
+	}
+	return c, rw, err
 }
 func (w *statusWriter) Unwrap() stdhttp.ResponseWriter { return w.ResponseWriter }
 
@@ -254,7 +264,28 @@ func (s *Server) Run(parent context.Context) (result error) {
 	defer listener.Close()
 	read, _ := time.ParseDuration(s.cfg.ReadTimeout)
 	write, _ := time.ParseDuration(s.cfg.WriteTimeout)
-	srv := &stdhttp.Server{Handler: s.mux, ReadTimeout: read, WriteTimeout: write, ReadHeaderTimeout: read,
+	// Shutdown does not track hijacked connections. Register upgrade requests
+	// under the same lock as Stop, and cancel them separately from ordinary HTTP.
+	handler := stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if websocket.IsWebSocketUpgrade(r) {
+			s.mu.Lock()
+			if s.stopped {
+				s.mu.Unlock()
+				w.WriteHeader(503)
+				return
+			}
+			s.streams.Add(1)
+			s.mu.Unlock()
+			defer s.streams.Done()
+			stream, done := context.WithCancel(r.Context())
+			defer done()
+			stop := context.AfterFunc(ctx, done)
+			defer stop()
+			r = r.WithContext(stream)
+		}
+		s.mux.ServeHTTP(w, r)
+	})
+	srv := &stdhttp.Server{Handler: handler, ReadTimeout: read, WriteTimeout: write, ReadHeaderTimeout: read,
 		// Requests keep the Run context's values but not its cancellation: on
 		// shutdown, in-flight requests finish (bounded by Stop's deadline) instead
 		// of having their transactions cancelled mid-way.
@@ -299,6 +330,10 @@ func (s *Server) Stop(ctx context.Context) error {
 		s.mu.Unlock()
 		go func() {
 			defer close(s.stopDone)
+			if cancel != nil {
+				cancel()
+			}
+			defer s.streams.Wait()
 			// Drain first, then release Run: Shutdown stops accepting and waits for
 			// in-flight requests; Close at the deadline cancels the rest.
 			if srv != nil {
@@ -307,9 +342,6 @@ func (s *Server) Stop(ctx context.Context) error {
 					_ = srv.Close()
 				}
 				s.stopErr = err
-			}
-			if cancel != nil {
-				cancel()
 			}
 		}()
 	})

@@ -16,6 +16,7 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
 	"github.com/lengzhao/taskloom/cap/taskcommand"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
@@ -133,7 +134,7 @@ func TestReplyOverHTTPCallback(t *testing.T) {
 	n := e.notifier(t, true, stubEvents{})
 	mustTopic(t, n, "t1")
 	root := e.st.topics["t1"].RootMessageID
-	ev := message("text", `{"text":"@_user_1 记一下"}`, mention("@_user_1", "Taskloom", "ou_bot", "bot"))
+	ev := message("text", `{"text":"@_user_1 交给 bot001，先排查"}`, mention("@_user_1", "Taskloom", "ou_bot", "bot"))
 	ev.Event.Message.RootId, ev.Event.Message.ParentId = ptr(root), ptr(root)
 	plain, _ := json.Marshal(map[string]any{"schema": "2.0", "header": ev.EventV2Base.Header, "event": ev.Event})
 	body, _ := json.Marshal(map[string]string{"encrypt": encrypt(t, "k", plain)})
@@ -144,7 +145,7 @@ func TestReplyOverHTTPCallback(t *testing.T) {
 	r.Header.Set("X-Lark-Signature", sign(ts, "n1", "k", body))
 	w := httptest.NewRecorder()
 	n.serveCallback(w, r)
-	if w.Code != http.StatusOK || len(wc.bodies) != 1 || wc.bodies[0] != "tok:lark:u1|记一下" {
+	if w.Code != http.StatusOK || len(wc.bodies) != 1 || wc.bodies[0] != "tok:lark:u1|交给 bot001，先排查" {
 		t.Fatalf("callback %d, comments %v", w.Code, wc.bodies)
 	}
 }
@@ -166,5 +167,129 @@ func TestConfigReplies(t *testing.T) {
 	}
 	if replyHint("off") != "" || replyHint("mention") == "" {
 		t.Fatal("reply hint")
+	}
+}
+
+func TestTopicMenuAction(t *testing.T) {
+	e := newTopicEnv(t)
+	wc := &worldComments{w: e.w}
+	q := &recQuestions{}
+	e.replies, e.comments, e.questions = "mention", wc, q
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	e.w.ask("t1", "q1", "lark:u1")
+	e.resync(t, n)
+	tp := e.st.topics["t1"]
+	before := e.st.rows["lark:u1/t1"]
+	if before.MessageID == "" {
+		t.Fatal("missing original question card")
+	}
+	count := len(e.f.ops("reply"))
+	ev := message("text", `{"text":"@_user_1 /menu"}`, mention("@_user_1", "Taskloom", "ou_bot", "bot"))
+	ev.Event.Message.RootId, ev.Event.Message.ParentId, ev.Event.Message.ChatId = ptr(tp.RootMessageID), ptr(before.MessageID), ptr(tp.ChatID)
+	n.receive(t.Context(), ev)
+	replies := e.f.ops("reply")
+	if len(replies) != count+1 || len(wc.bodies) != 0 || len(q.tokens) != 0 || before != e.st.rows["lark:u1/t1"] {
+		t.Fatal("menu changed task or delivery", replies)
+	}
+	r := replies[count]
+	if r.Target != tp.RootMessageID || r.Body["msg_type"] != "interactive" || r.Body["reply_in_thread"] != true {
+		t.Fatal(r)
+	}
+	values := callbacks(parse(t, []byte(r.Body["content"].(string))))
+	if len(values) != 1 {
+		t.Fatal(values)
+	}
+	raw, _ := json.Marshal(values[0])
+	a := action{EventID: "click", OpenMessageID: "menu", OperatorID: "other", FormValue: map[string]any{"answer": "ok"}}
+	if err := json.Unmarshal(raw, &a.Value); err != nil || a.Value.Menu == nil || a.Value.Q != "q1" {
+		t.Fatal(err, a)
+	}
+	if k, _ := n.act(t.Context(), a); k == chat.ToastSuccess {
+		t.Fatal("another user clicked menu")
+	}
+	a.OperatorID = "u1"
+	if k, msg := n.act(t.Context(), a); k != chat.ToastSuccess || len(q.tokens) != 1 || q.tokens[0] != "tok:lark:u1" {
+		t.Fatal(k, msg, q.tokens)
+	}
+	e.w.answer("t1", "q1", "ok")
+	e.w.ask("t1", "q2", "lark:u1")
+	a.EventID = "stale"
+	if k, _ := n.act(t.Context(), a); k == chat.ToastSuccess || len(q.tokens) != 1 {
+		t.Fatal("stale question menu")
+	}
+}
+
+func TestTopicMenuScope(t *testing.T) {
+	e := newTopicEnv(t)
+	wc := &worldComments{w: e.w}
+	e.replies, e.comments = "mention", wc
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	tp := e.st.topics["t1"]
+	ev := message("text", `{"text":"/menu"}`)
+	m := ev.Event.Message
+	m.RootId, m.ParentId, m.ChatId = ptr(tp.RootMessageID), ptr(tp.RootMessageID), ptr(tp.ChatID)
+	count := len(e.f.ops("reply"))
+	n.receive(t.Context(), ev)
+	n.chat.Replies = chat.RepliesAll
+	m.ChatId = ptr("wrong")
+	n.receive(t.Context(), ev)
+	m.ChatId = ptr(tp.ChatID)
+	ev.Event.Sender.SenderType = ptr("app")
+	n.receive(t.Context(), ev)
+	ev.Event.Sender.SenderType = ptr("user")
+	n.receive(t.Context(), ev)
+	replies := e.f.ops("reply")
+	if len(replies) != count+1 || len(wc.bodies) != 0 {
+		t.Fatal(replies, wc.bodies)
+	}
+	c := parse(t, []byte(replies[count].Body["content"].(string)))
+	if len(callbacks(c)) != 0 || !hasOpenURL(c, n.link("t1")) {
+		t.Fatal("expected read-only card", c)
+	}
+	m.MessageId = ptr("normal")
+	m.Content = ptr(`{"text":"/menu is useful"}`)
+	n.receive(t.Context(), ev)
+	if len(wc.bodies) != 1 || wc.bodies[0] != "tok:lark:u1|/menu is useful" {
+		t.Fatal(wc.bodies)
+	}
+}
+
+func TestTopicMenuDelegate(t *testing.T) {
+	e := newTopicEnv(t)
+	e.replies, e.comments = "all", &worldComments{w: e.w}
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	tp := e.st.topics["t1"]
+	e.w.tweak["t1"] = func(v *taskview.View) {
+		v.NextActor = taskview.ActorAssignee
+		v.ForMe = v.Assignee == v.Viewer
+		v.CanAssign = v.ForMe
+	}
+	x := &topicExec{}
+	n.d.Members, n.chat.D.Executions = topicAgents{}, x
+	ev := message("text", `{"text":"/menu"}`)
+	m := ev.Event.Message
+	m.RootId, m.ParentId, m.ChatId = ptr(tp.RootMessageID), ptr(tp.RootMessageID), ptr(tp.ChatID)
+	n.receive(t.Context(), ev)
+	replies := e.f.ops("reply")
+	if len(replies) == 0 {
+		t.Fatal("no menu")
+	}
+	values := callbacks(parse(t, []byte(replies[len(replies)-1].Body["content"].(string))))
+	if len(values) != 1 {
+		t.Fatal(values)
+	}
+	raw, _ := json.Marshal(values[0])
+	a := action{EventID: "ev", OpenMessageID: "menu", OperatorID: "u1", FormValue: map[string]any{"assign_pick": "agent:a1", "message": "Check logs"}}
+	if err := json.Unmarshal(raw, &a.Value); err != nil || a.Value.Menu == nil {
+		t.Fatal(err, a)
+	}
+	if k, msg := n.act(t.Context(), a); k != chat.ToastSuccess || x.calls != 1 {
+		t.Fatal(k, msg, x.calls)
 	}
 }

@@ -7,6 +7,7 @@ import (
 
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
@@ -141,7 +142,47 @@ func (n *Notifier) receive(ctx context.Context, ev *larkim.P2MessageReceiveV1) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, callbackBudget)
 	defer cancel()
+	if !in.Direct && in.RootID != "" && in.Kind == chat.KindText && in.Text == "/menu" {
+		if n.c.Topics && !in.SenderBot && in.Sender != "" && (in.Mentioned || n.chat.Replies == chat.RepliesAll) {
+			if err := n.replyMenu(ctx, in); err != nil && !refused(err) {
+				n.warn("topic menu failed", in.RootID, err)
+			}
+		}
+		return
+	}
 	n.chat.Reply(ctx, in)
+}
+
+// replyMenu reads as the sender. Only Sync owns the directory cache and
+// notification records, so this reply uses neither.
+func (n *Notifier) replyMenu(ctx context.Context, in chat.Inbound) error {
+	tp, err := n.d.Store.TaskTopicByRoot(ctx, n.c.Tenant, in.RootID)
+	if err != nil || tp.Frozen || tp.ChatID != in.ChatID {
+		return err
+	}
+	subject := n.c.Provider + ":" + in.Sender
+	v, err := n.read(ctx, subject, tp.TaskID)
+	if err != nil {
+		return err
+	}
+	var body []byte
+	if w := waitOf(v); w.waiting() && v.Position.Status == flow.PhaseActive {
+		card := n.cardFor(ctx, subject, w)
+		card.Mention = n.feishuID(subject)
+		card.Menu = &chat.MenuRef{Root: in.RootID, Subject: subject, Role: string(w.role), Object: w.object}
+		body = renderCard(card)
+	}
+	if body == nil {
+		name := func(id string) string {
+			if id == "" {
+				return ""
+			}
+			return n.memberName(ctx, id)
+		}
+		body = renderTopicRoot(topicInput{Title: v.Task.Title, Link: n.link(tp.TaskID), Status: topicStatus(v, name), Owner: name(v.Task.Owner), Assignee: name(v.Assignee)})
+	}
+	_, err = n.api.replyInThread(ctx, in.RootID, "interactive", body)
+	return err
 }
 
 // botID is this app's open_id, read once; "" until a read succeeds.

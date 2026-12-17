@@ -31,9 +31,9 @@ type topicInput struct {
 func replyHint(replies string) string {
 	switch replies {
 	case "all":
-		return "在话题里直接回复即可记到任务"
+		return "在话题里直接回复即可记到任务，发送 /menu 查看操作"
 	case "mention":
-		return "在话题里 @我 回复即可记到任务"
+		return "在话题里 @我 回复即可记到任务，@我 发送 /menu 查看操作"
 	}
 	return ""
 }
@@ -104,7 +104,7 @@ func renderTopicRoot(in topicInput) []byte {
 	if l := truncate(in.Latest, maxLatestRunes); l != "" {
 		els = append(els, obj{"tag": "div", "text": text("最新：" + l + "　" + in.LatestAt.Format("01-02 15:04"))})
 	}
-	els = append(els, agentControl(in.Agents, cbValue{A: "delegate", T: in.TaskID}, "primary")...)
+	els = append(els, agentControl(in.Agents, cbValue{A: "delegate", T: in.TaskID}, "primary", true)...)
 	if in.WaitRevision != "" {
 		els = append(els, callbackButton("解除等待", "clear_wait", "default", cbValue{A: "clear_wait", T: in.TaskID, C: in.WaitRevision}, false))
 	}

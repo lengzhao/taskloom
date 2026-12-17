@@ -31,12 +31,19 @@ import (
 // the ready answer an option button answers with. The short JSON names keep
 // the payload inside the channel's size limits.
 type Value struct {
-	A string `json:"a"`
-	T string `json:"t"`
-	Q string `json:"q,omitempty"`
-	C string `json:"c,omitempty"`
-	S string `json:"s,omitempty"`
-	O string `json:"o,omitempty"`
+	Menu *MenuRef `json:"menu,omitempty"`
+	A    string   `json:"a"`
+	T    string   `json:"t"`
+	Q    string   `json:"q,omitempty"`
+	C    string   `json:"c,omitempty"`
+	S    string   `json:"s,omitempty"`
+	O    string   `json:"o,omitempty"`
+}
+
+// MenuRef binds an on-demand card to the topic and the requester's
+// pending action without replacing their original notification.
+type MenuRef struct {
+	Root, Subject, Role, Object string
 }
 
 // Click is one button click, however it arrived. Sender is the clicker's ID

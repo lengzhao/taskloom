@@ -257,8 +257,34 @@ func TestHandlerDelegatesToOwnAgentForAnotherOwner(t *testing.T) {
 	if err != nil || !v.CanAssign || v.Assignee != v.Viewer || !v.ForMe {
 		t.Fatal("missing handover action", err)
 	}
-	if _, err = f.ex.Assign(f.ctx, worker, "delegate", execution.Assignment{TaskID: id, Subject: agent}); err != nil {
-		t.Fatal(err)
+	in := execution.Assignment{TaskID: id, Subject: agent, Delegate: true, Message: "先查原因"}
+	if _, err = f.ex.Assign(f.ctx, f.owner, "stale", in); err == nil {
+		t.Fatal("owner bypassed current handler")
+	}
+	bad := in
+	bad.Subject = "owner"
+	if _, err = f.ex.Assign(f.ctx, worker, "not-agent", bad); err == nil {
+		t.Fatal("delegated to human")
+	}
+	bad.Delegate, bad.Subject = false, "missing"
+	if _, err = f.ex.Assign(f.ctx, worker, "missing", bad); err == nil {
+		t.Fatal("assigned missing target")
+	}
+	for i := 0; i < 2; i++ {
+		if _, err = f.ex.Assign(f.ctx, worker, "delegate", in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = f.ex.Assign(f.ctx, worker, "again", in); err == nil {
+		t.Fatal("stale handover")
+	}
+	got, err := f.query.Read(f.ctx, issued.Secret, id, taskview.TimelineFilter{})
+	if err != nil || len(got.Commits) != len(v.Commits)+1 {
+		t.Fatal("expected one message", got.Commits, err)
+	}
+	last := got.Commits[len(got.Commits)-1]
+	if last.Kind != "comment" || last.Author != "worker" || last.Body != in.Message {
+		t.Fatal(last)
 	}
 	rows, _, err := f.query.List(f.ctx, issued.Secret, taskview.ListFilter{Mine: true})
 	if err != nil || len(rows) != 1 || rows[0].Task.ID != id || rows[0].DelegatedBy != "worker" || !rows[0].NeedsClaim || !rows[0].ForMe {

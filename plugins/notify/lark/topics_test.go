@@ -1359,7 +1359,7 @@ type topicExec struct {
 
 func (x *topicExec) Assign(_ context.Context, token, key string, in execution.Assignment) (flow.Ref, error) {
 	x.calls++
-	if token != "tok:lark:u1" || key != "lark:ev" || in.TaskID != "t1" || in.Subject != "agent:a1" {
+	if token != "tok:lark:u1" || key != "lark:ev" || in.TaskID != "t1" || in.Subject != "agent:a1" || !in.Delegate || in.Message != "Check logs" {
 		return flow.Ref{}, errors.New("wrong delegation")
 	}
 	return flow.Ref{}, nil
@@ -1378,10 +1378,11 @@ func TestTopicRootDelegate(t *testing.T) {
 	n.d.Executions = x
 	mustSync(t, n)
 	mustContain(t, "root", fmt.Sprint(e.f.ops("send")[0].Body["content"]), "交给 Agent", `"a":"delegate_pick"`, `"value":"agent:a1"`)
-	a := action{EventID: "ev", OperatorID: "u1", OpenMessageID: e.st.topics["t1"].RootMessageID, Option: "agent:a1", Value: cbValue{A: "delegate_pick", T: "t1"}}
+	a := action{EventID: "ev", OperatorID: "u1", OpenMessageID: e.st.topics["t1"].RootMessageID, FormValue: map[string]any{"delegate_pick": "agent:a1", "message": "Check logs"}, Value: cbValue{A: "delegate_pick", T: "t1"}}
 	for _, change := range []func(*action){
 		func(b *action) { b.OperatorID = "owner" },
-		func(b *action) { b.Option = "agent:other" },
+		func(b *action) { b.FormValue = map[string]any{"delegate_pick": "agent:other"} },
+		func(b *action) { b.FormValue = nil },
 		func(b *action) { b.OpenMessageID = "wrong" },
 	} {
 		b := a

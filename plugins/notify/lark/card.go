@@ -11,6 +11,7 @@ import (
 // cardInput is everything one card shows; built by the worker from the
 // person's own view of the task.
 type cardInput struct {
+	Menu                      *chat.MenuRef
 	Private                   bool // contains facts visible only to the recipient
 	TaskID, Title, Role, Link string
 	Head                      string        // replaces the role's own head when set (被退回)
@@ -93,21 +94,39 @@ func card(title, template string, elements []any) []byte {
 	return b
 }
 
-func agentControl(agents []agentOption, v cbValue, kind string) []any {
-	switch len(agents) {
-	case 0:
+// Only a handover by the current handler can carry a message.
+// An owner's initial assignment keeps its existing quick controls.
+func agentControl(agents []agentOption, v cbValue, kind string, handover bool) []any {
+	if len(agents) == 0 {
 		return nil
-	case 1:
+	}
+	var elements []any
+	label, name := "交给 Agent", v.A+"_0"
+	if len(agents) == 1 {
 		v.S = agents[0].Subject
-		return []any{callbackButton("交给 "+agents[0].Name, v.A+"_0", kind, v, false)}
+		label = "交给 " + agents[0].Name
+	} else {
+		options := make([]obj, 0, len(agents))
+		for _, agent := range agents {
+			options = append(options, obj{"text": text(agent.Name), "value": agent.Subject})
+		}
+		v.A += "_pick"
+		pick := obj{"tag": "select_static", "name": v.A, "placeholder": text(label), "options": options}
+		if !handover {
+			pick["behaviors"] = []any{obj{"type": "callback", "value": v}}
+			return []any{pick}
+		}
+		pick["required"] = true
+		elements = append(elements, pick)
+		name = v.A + "_submit"
 	}
-	options := make([]obj, 0, len(agents))
-	for _, agent := range agents {
-		options = append(options, obj{"text": text(agent.Name), "value": agent.Subject})
+	submit := callbackButton(label, name, kind, v, handover)
+	if !handover {
+		return []any{submit}
 	}
-	v.A += "_pick"
-	return []any{obj{"tag": "select_static", "name": v.A, "placeholder": text("交给 Agent"),
-		"options": options, "behaviors": []any{obj{"type": "callback", "value": v}}}}
+	note := input("message", "补充要求（可选）")
+	note["required"] = false
+	return []any{obj{"tag": "form", "name": "handover_form", "elements": append(elements, note, submit)}}
 }
 
 // optionButtons answers the question with one click per ready answer; the
@@ -119,7 +138,7 @@ func optionButtons(in cardInput) []any {
 		if o == in.Recommended {
 			label, kind = o+"（推荐）", "primary"
 		}
-		b := callbackButton(label, "option_"+itoa(i), kind, cbValue{A: "answer", T: in.TaskID, Q: in.QuestionID, O: o}, false)
+		b := callbackButton(label, "option_"+itoa(i), kind, cbValue{A: "answer", T: in.TaskID, Menu: in.Menu, Q: in.QuestionID, O: o}, false)
 		if o == in.Recommended {
 			out = append([]any{b}, out...)
 		} else {
@@ -145,30 +164,30 @@ func renderCard(in cardInput) []byte {
 			"tag": "form", "name": "answer_form", "elements": []any{
 				input("answer", "输入你的回答"),
 				callbackButton("回答", "answer_submit", "primary",
-					cbValue{A: "answer", T: in.TaskID, Q: in.QuestionID}, true),
+					cbValue{A: "answer", T: in.TaskID, Menu: in.Menu, Q: in.QuestionID}, true),
 			},
 		})
 	case "reviewer":
 		head = cmp.Or(in.Head, "等你验收")
 		els = append(lead(head, summary),
-			callbackButton("通过", "approve", "primary", cbValue{A: "approve", T: in.TaskID, C: in.ResultID}, false),
+			callbackButton("通过", "approve", "primary", cbValue{A: "approve", T: in.TaskID, Menu: in.Menu, C: in.ResultID}, false),
 			obj{"tag": "form", "name": "reject_form", "elements": []any{
 				input("reason", "退回原因（必填）"),
 				callbackButton("退回", "reject_submit", "danger",
-					cbValue{A: "reject", T: in.TaskID, C: in.ResultID}, true),
+					cbValue{A: "reject", T: in.TaskID, Menu: in.Menu, C: in.ResultID}, true),
 			}},
 		)
 	case "assignee":
 		head = cmp.Or(in.Head, "分给你处理")
-		els = append(lead(head, summary), agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID}, "default")...)
+		els = append(lead(head, summary), agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID, Menu: in.Menu}, "default", true)...)
 	case "owner":
 		head = cmp.Or(in.Head, "等你安排")
 		els = lead(head, summary)
 		if in.Self != "" {
 			els = append(els, callbackButton("我来处理", "assign_self", "primary",
-				cbValue{A: "assign", T: in.TaskID, S: in.Self}, false))
+				cbValue{A: "assign", T: in.TaskID, Menu: in.Menu, S: in.Self}, false))
 		}
-		els = append(els, agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID}, "default")...)
+		els = append(els, agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID, Menu: in.Menu}, "default", false)...)
 	default:
 		return nil
 	}

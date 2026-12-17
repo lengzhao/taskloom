@@ -90,10 +90,21 @@ type auditRow struct {
 	Tenant, Subject, Operation, Resource, Outcome, Reason string
 	CreatedAt                                             time.Time
 }
+
+// eventRow is frozen for the command/001 migration checksum.
 type eventRow struct {
+	Sequence       int64  `gorm:"primaryKey;autoIncrement:false;index:idx_event_tenant_sequence,priority:2"`
+	Tenant         string `gorm:"size:128;index:idx_event_tenant_sequence,priority:1"`
+	Resource, Kind string
+	CreatedAt      time.Time
+}
+
+type taskEventRow struct {
 	Subject, Operation string
 	Sequence           int64  `gorm:"primaryKey;autoIncrement:false;index:idx_event_tenant_sequence,priority:2"`
 	Tenant             string `gorm:"size:128;index:idx_event_tenant_sequence,priority:1"`
 	Resource, Kind     string
 	CreatedAt          time.Time
 }
+
+func (taskEventRow) TableName() string { return "event_rows" }

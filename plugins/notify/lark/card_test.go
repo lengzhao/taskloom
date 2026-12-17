@@ -210,6 +210,9 @@ func TestAgentControl(t *testing.T) {
 			renderCard(cardInput{TaskID: "task", Role: "assignee", Agents: agents[:n]}),
 		} {
 			c := parse(t, body)
+			if strings.Contains(string(body), `"name":"message"`) != (n > 0) {
+				t.Fatal("missing or unexpected message field", string(body))
+			}
 			picks := 0
 			walk(c, func(x node) {
 				if x["tag"] != "select_static" {

@@ -138,13 +138,13 @@ func (s *Store) AppendEvent(ctx context.Context, e record.Event) error {
 			o := record.EventOrigin(ctx)
 			e.Subject, e.Operation = o.Subject, o.Operation
 		}
-		return db.Create(&eventRow{Subject: e.Subject, Operation: e.Operation, Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}).Error
+		return db.Create(&taskEventRow{Subject: e.Subject, Operation: e.Operation, Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}).Error
 	})
 }
 func (s *Store) LastEventSequence(ctx context.Context, tenant string) (int64, error) {
 	var seq int64
 	err := s.use(ctx, false, func(db *gorm.DB) error {
-		return db.Model(&eventRow{}).Select("COALESCE(MAX(sequence), 0)").Where("tenant = ?", tenant).Row().Scan(&seq)
+		return db.Model(&taskEventRow{}).Select("COALESCE(MAX(sequence), 0)").Where("tenant = ?", tenant).Row().Scan(&seq)
 	})
 	return seq, err
 }
@@ -152,7 +152,7 @@ func (s *Store) ReadEvents(ctx context.Context, tenant string, after int64, limi
 	if limit < 1 || limit > 1000 {
 		limit = 100
 	}
-	var rows []eventRow
+	var rows []taskEventRow
 	err := s.use(ctx, false, func(db *gorm.DB) error {
 		return db.Where("tenant = ? AND sequence > ?", tenant, after).Order("sequence ASC").Limit(limit).Find(&rows).Error
 	})

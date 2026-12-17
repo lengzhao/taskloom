@@ -15,7 +15,7 @@ type Cancel struct{ TaskID string }
 // no client-side version; a fenced or superseded target is a conflict.
 type Ref struct {
 	TaskID      string
-	CommitID    string `json:",omitempty"` // answer commit, when answering a question
+	CommitID    string `json:",omitempty"` // answer or assignment comment
 	ResultID    string `json:",omitempty"`
 	ExecutionID string `json:",omitempty"`
 }

@@ -10,7 +10,9 @@ import (
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
 // Toast kinds and texts a click is answered with.
@@ -38,12 +40,25 @@ func (h *Handler) Act(ctx context.Context, a Click) (string, string) {
 		return ToastError, ToastStale
 	}
 	subject := h.subject(a.Sender)
-	d, err := h.D.Store.Delivery(ctx, h.Tenant, subject, v.T)
-	if isNotFound(err) || (err == nil && (d.MessageID == "" || d.MessageID != a.MessageID)) {
-		return h.notMine(ctx, v, a.MessageID)
-	}
-	if err != nil {
-		return h.failed(v, err)
+	var d notify.Delivery
+	if menu := v.Menu; menu != nil {
+		if menu.Subject != subject || menu.Root == "" {
+			return ToastError, ToastForbidden
+		}
+		topic, err := h.D.Store.TaskTopicByRoot(ctx, h.Tenant, menu.Root)
+		if err != nil || topic.Frozen || topic.TaskID != v.T {
+			return ToastError, ToastStale
+		}
+		d = notify.Delivery{Role: menu.Role, Object: menu.Object}
+	} else {
+		var err error
+		d, err = h.D.Store.Delivery(ctx, h.Tenant, subject, v.T)
+		if isNotFound(err) || (err == nil && (d.MessageID == "" || d.MessageID != a.MessageID)) {
+			return h.notMine(ctx, v, a.MessageID)
+		}
+		if err != nil {
+			return h.failed(v, err)
+		}
 	}
 	var body string
 	switch v.A {
@@ -62,7 +77,7 @@ func (h *Handler) Act(ctx context.Context, a Click) (string, string) {
 	// Assign pins no object and re-assigning fences the running execution,
 	// so a second click (new event, new idempotency key) must not run it:
 	// it acts only while the task still waits on the person as the card says.
-	if v.A == "assign" {
+	if v.A == "assign" || v.Menu != nil {
 		ok, err := h.StillWaiting(ctx, subject, v.T, d)
 		if err != nil {
 			return h.failed(v, err)
@@ -90,7 +105,12 @@ func (h *Handler) Act(ctx context.Context, a Click) (string, string) {
 		_, err = h.D.Reviews.Review(ctx, token, key, acceptance.Decision{TaskID: v.T,
 			Verdict: acceptance.Verdict{CommitID: v.C, Outcome: acceptance.OutcomeRejected, Reason: body}})
 	case "assign":
-		_, err = h.D.Executions.Assign(ctx, token, key, execution.Assignment{TaskID: v.T, Subject: v.S})
+		in := execution.Assignment{TaskID: v.T, Subject: v.S}
+		if d.Role == string(taskview.ActorAssignee) {
+			in.Delegate = true
+			in.Message = strings.TrimSpace(formText(a.Form, "message"))
+		}
+		_, err = h.D.Executions.Assign(ctx, token, key, in)
 	}
 	return h.outcome(v, err)
 }

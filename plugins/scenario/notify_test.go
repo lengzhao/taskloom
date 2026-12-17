@@ -798,8 +798,11 @@ func TestCallbackAnswersApprovesRejectsAndAssigns(t *testing.T) {
 	f.assign(t, f.owner, "hand-u1", handed, "lark:u1")
 	f.sync(t)
 	card = f.lastCard(t, "u1")
-	if got := f.click(t, "ev-assign", "u1", card.ID, buttons(t, card.Content)["assign_0"], nil); got.Type != "success" {
+	if got := f.click(t, "ev-assign", "u1", card.ID, buttons(t, card.Content)["assign_0"], map[string]any{"message": "Check logs first"}); got.Type != "success" {
 		t.Fatal("assign", got)
+	}
+	if c := f.lastCommit(t, handed); c.Kind != "comment" || c.Body != "Check logs first" || c.Author != "lark:u1" {
+		t.Fatal(c)
 	}
 	if v := f.read(t, handed); v.Assignee != "u1bot" {
 		t.Fatal("not handed to the Agent", v.Assignee)

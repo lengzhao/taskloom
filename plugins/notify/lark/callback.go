@@ -166,7 +166,13 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 		n.warnNoOperator()
 		return "error", toastStale
 	}
+	if a.Value.Menu != nil && (!n.c.Topics || n.chat.Replies == chat.RepliesOff) {
+		return chat.ToastError, toastStale
+	}
 	if a.Value.A == "delegate_pick" || a.Value.A == "assign_pick" {
+		if a.Option == "" {
+			a.Option, _ = a.FormValue[a.Value.A].(string)
+		}
 		if a.Option == "" || a.Value.S != "" {
 			return chat.ToastError, toastStale
 		}
@@ -270,7 +276,10 @@ func (n *Notifier) delegate(ctx context.Context, a action) (string, string) {
 	if !n.ownsAgent(ctx, subject, v.S) {
 		return chat.ToastWarning, chat.ToastChanged
 	}
-	_, err = n.d.Executions.Assign(ctx, token, via+":"+a.EventID, execution.Assignment{TaskID: v.T, Subject: v.S})
+	message, _ := a.FormValue["message"].(string)
+	_, err = n.d.Executions.Assign(ctx, token, via+":"+a.EventID, execution.Assignment{
+		TaskID: v.T, Subject: v.S, Delegate: true, Message: strings.TrimSpace(message),
+	})
 	if err != nil {
 		return chat.ToastError, chat.ToastFailed
 	}

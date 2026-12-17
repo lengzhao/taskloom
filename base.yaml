@@ -154,6 +154,7 @@ task-query:
 execution-commands:
   use: commands/execution
   deps:
+    commits: sql
     waits: sql
     participants: sql
     principals: sql

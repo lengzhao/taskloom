@@ -227,9 +227,19 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
   if (compact && questionBoxes(ctx, panel)) panel.classList.add('mine');
   // Only people sign in here; Agents work through the API.
   if (w.CanOpen) actions.append(button('开始处理', () => ctx.send('/start', {}), 'primary'));
-  if (canHandover(ctx) && w.Assignee === w.Viewer) {
-    actions.append(button('交给 Agent', () => delegateToAgent(ctx), compact ? 'primary' : ''));
+  const agents = delegationAgents(ctx);
+  if (agents.length === 1) {
+    actions.append(button('交给 ' + displayMember(agents[0]), () => delegateToAgent(ctx, agents[0]), compact ? 'primary' : ''));
+  } else if (agents.length) {
+    const pick = agentPicker(agents, '交给 Agent');
+    pick.onchange = handle(() => {
+      const target = agents[pick.selectedIndex - 1];
+      pick.selectedIndex = 0;
+      return delegateToAgent(ctx, target);
+    });
+    actions.append(pick);
   }
+  if (agents.length) panel.append(el('p', '转交后由 Agent 认领，未提交的草稿不会转交。', 'muted small'));
   if (w.CanSubmit) {
     const body = textarea('Body', false, '填写本次任务的处理结果；也可以只交付文件或链接');
     const extra = attachInputs();
@@ -341,34 +351,21 @@ function canHandover({ active, w }) {
   return active && w.CanAssign && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected');
 }
 
-async function delegateToAgent(ctx) {
-  const agents = myAgents();
-  if (!agents.length) {
-    const setup = agentSetupLink();
-    const dlg = openDialog('交给 Agent', h('div', null, el('p', '你名下还没有启用的 Agent。'), setup));
-    setup.onclick = () => dlg.close();
-    return dlg.closed;
-  }
-  const select = el('select'); select.required = true;
-  if (agents.length > 1) {
-    const empty = el('option', '请选择 Agent'); empty.value = ''; select.append(empty);
-  }
-  for (const a of agents) {
-    const option = el('option', memberLabel(a)); option.value = a.Subject; select.append(option);
-  }
-  const cancel = el('button', '取消'); cancel.type = 'button';
-  const form = h('form', null, el('strong', ctx.d.Task.Title), field('我的 Agent', searchable(select)),
-    el('p', '负责人仍是' + who(ctx.d.Task.Owner) + '，验收方式不变。转交后你当前的执行失效，未提交的内容不会发给 Agent。', 'muted small'),
-    h('div', 'actions', cancel, el('button', '确认转交', 'primary')));
-  const dlg = openDialog('交给 Agent', form);
-  let target;
-  cancel.onclick = dlg.close;
-  form.onsubmit = e => { e.preventDefault(); target = agents.find(a => a.Subject === select.value); dlg.close() };
-  select.focus();
-  await dlg.closed;
-  if (!target) return;
-  await ctx.send('/assign', { Subject: target.Subject });
-  notice('已交给 ' + memberLabel(target) + '，可在「我的 Agent」查看认领进度。', { ok: true });
+function delegationAgents(ctx) {
+  return canHandover(ctx) && ctx.w.Assignee === ctx.w.Viewer ? myAgents() : [];
+}
+
+function agentPicker(agents, label) {
+  const pick = el('select');
+  pick.setAttribute('aria-label', label);
+  pick.append(new Option(label, ''));
+  for (const a of agents) pick.append(new Option(memberLabel(a), a.Subject));
+  return pick;
+}
+
+async function delegateToAgent(ctx, target, message = '') {
+  await ctx.send('/assign', { Subject: target.Subject, Delegate: true, Message: message });
+  notice('已交给 ' + displayMember(target) + '，可在「我的 Agent」查看认领进度。', { ok: true });
 }
 
 function assignForm(ctx, text) {
@@ -442,7 +439,7 @@ function attachInputs() {
   const files = h('div', null, h('div', null, add, count), list, picker);
   const node = h('details', 'attach', el('summary', '附件与链接'), h('div', 'attach-files', el('div', '文件', 'attach-label'), files), field('链接', links));
   return {
-    node,
+    node, hasDraft: () => chosen.size > 0 || !!links.value.trim(),
     // collect returns the Files and Links to send with body, uploading files
     // first; it refuses an invalid or empty send before any upload.
     async collect(path, body) {
@@ -549,7 +546,7 @@ function renderTimeline({ d, w, path, files, more, correct }, commits) {
 // while nothing it depends on changed, so a refresh never drops a draft.
 function keptComposer(ctx) {
   const { d, w, active, candidates } = ctx;
-  const sig = [d.Task.ID, d.CanComment, active, d.Task.Owner, (w.Participants || []).join(), candidates.map(m => m.Subject).join()].join('|');
+  const sig = [d.Task.ID, delegationAgents(ctx).map(a => a.Subject).join(), d.CanComment, active, d.Task.Owner, (w.Participants || []).join(), candidates.map(m => m.Subject).join()].join('|');
   if (detailKeep?.sig !== sig) detailKeep = { sig, ...(renderComposer(ctx) || {}) };
   return detailKeep.node ? detailKeep : null;
 }
@@ -564,11 +561,40 @@ function renderComposer(ctx) {
     const ref = el('input'); ref.name = 'RefID'; ref.type = 'hidden';
     const fixing = el('div', '', 'muted small dt-fixing'); fixing.hidden = true;
     const extra = attachInputs();
-    comment = h('form', null, field('给处理人留言 / 引导', body), fixing, extra.node, ref, h('div', 'actions', el('button', '发送留言', 'primary')));
-    comment.onsubmit = handle(async () => { const v = formdata(comment); await settle(await api(path + '/commits', 'POST', { Body: v.Body, RefID: v.RefID, ...await extra.collect(path, v.Body) }), d.Task.ID) });
-    const undo = button('取消更正', () => { ref.value = ''; fixing.hidden = true }, 'link');
+    const send = el('button', '发送留言', 'primary');
+    const agents = delegationAgents(ctx);
+    const pick = agentPicker(agents, '@ 交给 Agent');
+    pick.hidden = !agents.length;
+    function updateTarget() {
+      const target = agents[pick.selectedIndex - 1];
+      send.textContent = target ? '发送并交给 ' + displayMember(target) : '发送留言';
+      extra.node.hidden = !!target;
+    }
+    pick.onchange = () => {
+      if (pick.value && extra.hasDraft()) {
+        pick.selectedIndex = 0;
+        notice('请先发送或移除附件和链接，再转交。');
+      }
+      if (pick.value && body.value === '@') body.value = '';
+      updateTarget();
+      body.focus();
+    };
+    body.addEventListener('input', () => {
+      if (body.value === '@' && !pick.hidden && !pick.value) {
+        pick.focus();
+        try { pick.showPicker?.() } catch { /* native select remains available */ }
+      }
+    });
+    comment = h('form', null, field('给处理人留言 / 引导', body), fixing, extra.node, ref, h('div', 'actions', pick, send));
+    comment.onsubmit = handle(async () => {
+      if (pick.value) return delegateToAgent(ctx, agents[pick.selectedIndex - 1], body.value.trim());
+      const v = formdata(comment);
+      await settle(await api(path + '/commits', 'POST', { Body: v.Body, RefID: v.RefID, ...await extra.collect(path, v.Body) }), d.Task.ID);
+    });
+    const undo = button('取消更正', () => { ref.value = ''; fixing.hidden = true; pick.hidden = !agents.length }, 'link');
     correct = c => {
       setMode('comment');
+      pick.selectedIndex = 0; pick.hidden = true; updateTarget();
       ref.value = c.ID;
       fixing.replaceChildren('更正：' + (c.Body || '').slice(0, 80) + ' ', undo); fixing.hidden = false;
       body.focus();
@@ -668,7 +694,11 @@ function renderProps(ctx) {
 
   // Handler, its execution and the latest progress.
   const handler = prop('处理人', el('div', w.Assignee ? personText(w.Assignee) : '待分配', 'dt-prop-value'));
-  if (ex) {
+  if (active && w.Position.State === 'executing' && myAgents().some(a => a.Subject === w.Assignee)) {
+    const claimed = ex?.Writable && ex.Subject === w.Assignee;
+    handler.append(el('div', claimed ? 'Agent 已认领' : '等待 Agent 认领', 'small muted'));
+  }
+  if (ex && ex.Subject === w.Assignee && (ex.Writable || !active)) {
     handler.append(el('div', execLabel(ex, w.Position) + (ex.CredentialID ? '' : ' · 人工处理'), 'small muted'));
     if (ex.ProgressAt && !ex.ProgressAt.startsWith('0001')) handler.append(el('div', '最近进展 ' + ago(ex.ProgressAt) + '（' + time(ex.ProgressAt) + '）', 'small muted'));
   }

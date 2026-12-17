@@ -8,6 +8,7 @@ import (
 	"github.com/lengzhao/pluginkit"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/command"
+	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
@@ -15,15 +16,23 @@ import (
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskwait"
+	"github.com/lengzhao/taskloom/domain/attachment"
 	"github.com/lengzhao/taskloom/domain/claim"
 	"github.com/lengzhao/taskloom/runtime/taskcmd"
 )
 
-// ExecutionDeps has eight fields: assignment resolves the subject
+type CommentWriter interface {
+	Append(context.Context, commit.Commit) error
+}
+
+// ExecutionDeps keeps ten dependencies together because the handover comment,
+// wait release, fencing and new assignment must commit atomically.
+// In addition to these writes, assignment resolves the subject
 // (principals), checks it is an active member (members) and makes it a
 // participant (participants), besides the command lifecycle, the task, its
 // flow position, the execution records and the change event.
 type ExecutionDeps struct {
+	Commits      CommentWriter            `json:"commits"`
 	Waits        taskwait.Clearer         `json:"waits"`
 	Principals   identity.PrincipalReader `json:"principals"`
 	Participants az.ParticipantWriter     `json:"participants"`
@@ -39,7 +48,7 @@ type ExecutionModule struct{ d ExecutionDeps }
 func init() { pluginkit.Register("commands/execution", NewExecution) }
 
 func NewExecution(_ struct{}, d ExecutionDeps) (*ExecutionModule, error) {
-	if d.Waits == nil || d.Commands == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Principals == nil || d.Members == nil || d.Participants == nil || d.Events == nil {
+	if d.Commits == nil || d.Waits == nil || d.Commands == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Principals == nil || d.Members == nil || d.Participants == nil || d.Events == nil {
 		return nil, fault.ErrInput
 	}
 	return &ExecutionModule{d}, nil
@@ -95,19 +104,35 @@ func (m *ExecutionModule) Assign(ctx context.Context, token, key string, in exec
 		if e != nil {
 			return flow.Ref{}, e
 		}
-		if in.RequireAssigned {
-			if _, err := m.d.Executions.Assignee(tx, t.Tenant, t.ID); errors.Is(err, fault.ErrNotFound) {
+		handover := in.Delegate || in.Message != ""
+		if in.RequireAssigned || handover {
+			current, err := m.d.Executions.Assignee(tx, t.Tenant, t.ID)
+			if errors.Is(err, fault.ErrNotFound) || (err == nil && handover && current != p.ID) {
 				return flow.Ref{}, fault.Conflict(fault.CodeVersionChanged)
 			} else if err != nil {
 				return flow.Ref{}, err
 			}
 		}
-		started, e := m.assign(tx, t, pos, in.Subject, p.ID)
+		if handover && p.Kind != "human" {
+			return flow.Ref{}, az.ErrForbidden
+		}
+		var commentID string
+		if in.Message != "" {
+			if err := attachment.Check(in.Message, nil, nil); err != nil {
+				return flow.Ref{}, err
+			}
+			commentID = taskcmd.ID()
+			c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: commentID, Author: p.ID, Kind: "comment", Body: in.Message}
+			if err := m.d.Commits.Append(tx, c); err != nil {
+				return flow.Ref{}, err
+			}
+		}
+		started, e := m.assign(tx, t, pos, in, p.ID)
 		if e != nil {
 			return flow.Ref{}, e
 		}
 		ref, e := taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
-		ref.ExecutionID = started.ID
+		ref.ExecutionID, ref.CommitID = started.ID, commentID
 		return ref, e
 	})
 }
@@ -127,7 +152,7 @@ func (m *ExecutionModule) AssignUnassigned(ctx context.Context, tenant, taskID, 
 	} else if !errors.Is(err, fault.ErrNotFound) {
 		return err
 	}
-	_, e = m.assign(ctx, t, pos, subject, assigner)
+	_, e = m.assign(ctx, t, pos, execution.Assignment{Subject: subject}, assigner)
 	return e
 }
 
@@ -135,7 +160,8 @@ func (m *ExecutionModule) AssignUnassigned(ctx context.Context, tenant, taskID, 
 // participant, fencing the current execution. A person needs no separate
 // claim, so their manual work starts here; an Agent still claims, binding
 // the execution to one credential.
-func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Position, subject, assigner string) (execution.Execution, error) {
+func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Position, in execution.Assignment, assigner string) (execution.Execution, error) {
+	subject := in.Subject
 	if pos.Status != flow.PhaseActive {
 		return execution.Execution{}, fault.Conflict(fault.CodeTaskNotActive)
 	}
@@ -145,6 +171,14 @@ func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Posit
 	who, e := m.d.Principals.Resolve(tx, t.Tenant, subject)
 	if e != nil {
 		return execution.Execution{}, e
+	}
+	if in.Delegate {
+		if pos.State != flow.StepExecuting {
+			return execution.Execution{}, fault.Conflict(fault.CodeVersionChanged)
+		}
+		if who.Kind != "agent" || who.OwnerID != assigner {
+			return execution.Execution{}, az.ErrForbidden
+		}
 	}
 	if who.Kind != "agent" && who.Kind != "human" {
 		return execution.Execution{}, fault.Input(fault.CodeInvalid, "Subject")

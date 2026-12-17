@@ -9,7 +9,9 @@ import (
 // Assignment names who handles a task.
 type Assignment struct {
 	TaskID, Subject string
-	RequireAssigned bool `json:",omitempty"`
+	Message         string `json:",omitempty"` // optional handover comment from the current human handler
+	Delegate        bool   `json:",omitempty"` // require the handler’s own Agent
+	RequireAssigned bool   `json:",omitempty"`
 }
 
 // Open claims the assigned task.

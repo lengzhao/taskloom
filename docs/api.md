@@ -109,7 +109,7 @@
 | 路径（/tasks/{id} 下） | 说明 |
 | --- | --- |
 | POST /assign-initial | Subject；仅首次分配，权限见[任务流程](task-flow.md#分配认领与转交)，已有处理人时返回冲突 |
-| POST /assign | Subject；可选 RequireAssigned 为 true 时仅允许改派；分配给人即开始人工执行 |
+| POST /assign | Subject；可选 RequireAssigned 为 true 时仅允许改派；分配给人即开始人工执行。可选 Message 为当前人工处理人附带的纯文本留言，随分配原子写入时间线。可选 Delegate 为 true 时要求仍处于执行阶段、调用人仍为当前人工处理人且目标是本人启用的 Agent |
 | POST /start | 空对象。按当前分配和凭证认领执行 |
 | GET /results/{result_id} | 按稳定结果 commit ID 读取正文分页；可用 `cursor` 续读，见下文 |
 | POST /results | ExecutionID、Body、可选 Files、Links（三者至少一项，见[文件](#文件)） |
@@ -132,7 +132,7 @@
 - `Can*` 与 `Blocked`：当前查看者能否认领/提交/验收；不能时 `Blocked[动作]` 为 `{Code, Message}`（如 `not_assigned`、`execution_in_progress`、`not_reviewer`、`required_children_pending`，完整列表见 `cap/fault`）。
 - `Parent`、`Children` 只含可读的直接关联任务。`HiddenChildren` 提示存在不可读子任务，不透露其内容。是否允许提交、拆分由写命令重新检查。
 
-当前人工处理人可在收件箱预览或详情顶部选「交给 Agent」，从自己名下已启用的 Agent 中选择。此操作复用 `POST /assign`，只更换处理人，原负责人和验收方式不变。当前人工执行失效，未提交的内容不会随任务转交。分配后仍需 Agent 认领；新版 AgentDock 允许名单内的任务负责人唤醒，也允许名单内的 Agent 所属人亲自把他人负责的任务交给自己的 Agent。只有当前处理该活跃任务的 Agent 查询列表，且当前分配人为其所属人时，摘要才返回 `DelegatedBy`（所属人 ID）。每次重新分配都重新判断。旧端缺少此字段时沿用负责人名单。详情属性中的「更换处理人」仍可选择其他有资格的成员。
+当前人工处理人在收件箱预览或详情顶部可直接点「交给 X」，有多个 Agent 时下拉选择即转交。详情留言框可输入 `@` 或点击「@ 交给 Agent」选择，再发送补充要求。仅输入文字不会改派，附件、链接和更正需单独发送。飞书入口见[通知配置](configuration.md)。以上操作复用 `POST /assign`，只更换处理人，原负责人和验收方式不变。当前人工执行失效，未提交的内容不会随任务转交。分配后仍需 Agent 认领；新版 AgentDock 允许名单内的任务负责人唤醒，也允许名单内的 Agent 所属人亲自把他人负责的任务交给自己的 Agent。只有当前处理该活跃任务的 Agent 查询列表，且当前分配人为其所属人时，摘要才返回 `DelegatedBy`（所属人 ID）。每次重新分配都重新判断。旧端缺少此字段时沿用负责人名单。详情属性中的「更换处理人」仍可选择其他有资格的成员。
 
 工作台收件箱的计数只算 `ForMe` 的行，等待子任务的行带"阻塞"标记，状态筛选可选"已阻塞"。
 

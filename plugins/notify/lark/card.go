@@ -153,14 +153,28 @@ func itoa(i int) string { return string(rune('0' + i)) }
 // renderCard renders the card for the role the person is waiting in. An
 // unknown or empty Role returns nil: the caller treats nil as nothing to push.
 func renderCard(in cardInput) []byte {
-	summary := truncate(in.Summary, maxSummaryRunes)
+	head, actions := cardActions(in)
+	if head == "" {
+		return nil
+	}
+	els := append(lead(head, truncate(in.Summary, maxSummaryRunes)), actions...)
+	els = append(els, linkButton(in.Link))
+	if in.Mention != "" {
+		els = append([]any{markdown("<at id=" + in.Mention + "></at>")}, els...)
+	}
+	return card(in.Title, "blue", els)
+}
+
+// Notifications and the compact menu share controls, but not their summaries.
+func cardActions(in cardInput) (string, []any) {
+	var actions []any
 	var head string
-	var els []any
+
 	switch in.Role {
 	case "addressee":
 		head = cmp.Or(in.Head, "有人向你提问")
-		els = append(lead(head, summary), optionButtons(in)...)
-		els = append(els, obj{
+		actions = optionButtons(in)
+		actions = append(actions, obj{
 			"tag": "form", "name": "answer_form", "elements": []any{
 				input("answer", "输入你的回答"),
 				callbackButton("回答", "answer_submit", "primary",
@@ -169,7 +183,7 @@ func renderCard(in cardInput) []byte {
 		})
 	case "reviewer":
 		head = cmp.Or(in.Head, "等你验收")
-		els = append(lead(head, summary),
+		actions = append(actions,
 			callbackButton("通过", "approve", "primary", cbValue{A: "approve", T: in.TaskID, Menu: in.Menu, C: in.ResultID}, false),
 			obj{"tag": "form", "name": "reject_form", "elements": []any{
 				input("reason", "退回原因（必填）"),
@@ -179,23 +193,19 @@ func renderCard(in cardInput) []byte {
 		)
 	case "assignee":
 		head = cmp.Or(in.Head, "分给你处理")
-		els = append(lead(head, summary), agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID, Menu: in.Menu}, "default", true)...)
+		actions = append(actions, agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID, Menu: in.Menu}, "default", true)...)
 	case "owner":
 		head = cmp.Or(in.Head, "等你安排")
-		els = lead(head, summary)
+
 		if in.Self != "" {
-			els = append(els, callbackButton("我来处理", "assign_self", "primary",
+			actions = append(actions, callbackButton("我来处理", "assign_self", "primary",
 				cbValue{A: "assign", T: in.TaskID, Menu: in.Menu, S: in.Self}, false))
 		}
-		els = append(els, agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID, Menu: in.Menu}, "default", false)...)
+		actions = append(actions, agentControl(in.Agents, cbValue{A: "assign", T: in.TaskID, Menu: in.Menu}, "default", false)...)
 	default:
-		return nil
+		return "", nil
 	}
-	els = append(els, linkButton(in.Link))
-	if in.Mention != "" {
-		els = append([]any{markdown("<at id=" + in.Mention + "></at>")}, els...)
-	}
-	return card(in.Title, "blue", els)
+	return head, actions
 }
 
 // renderJoined is the one-time note to someone added as a participant: who

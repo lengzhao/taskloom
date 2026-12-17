@@ -189,7 +189,14 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 		if err != nil || revision < 1 || a.EventID == "" || a.OpenMessageID == "" || !n.c.Topics || n.d.Waits == nil {
 			return chat.ToastError, toastStale
 		}
-		topic, err := n.d.Store.TaskTopicByRoot(ctx, n.c.Tenant, a.OpenMessageID)
+		root := a.OpenMessageID
+		if v.Menu != nil {
+			if v.Menu.Subject != n.c.Provider+":"+a.OperatorID || v.Menu.Root == "" {
+				return chat.ToastError, chat.ToastForbidden
+			}
+			root = v.Menu.Root
+		}
+		topic, err := n.d.Store.TaskTopicByRoot(ctx, n.c.Tenant, root)
 		if err != nil || topic.TaskID != v.T || topic.Frozen {
 			return chat.ToastError, toastStale
 		}
@@ -210,9 +217,21 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 		Value: a.Value, Form: a.FormValue})
 }
 
-// stillWaiting says the task still waits on subject as d records (an assign
-// click acts only then).
+// Menu actions carry a role and object but no stored delivery ID.
+// Recheck the same permissions used to build the panel on each click.
 func (n *Notifier) stillWaiting(ctx context.Context, subject, taskID string, d notify.Delivery) (bool, error) {
+	if d.MessageID == "" {
+		v, err := n.read(ctx, subject, taskID)
+		if err != nil {
+			return false, notRefused(err)
+		}
+		for _, w := range menuActions(v) {
+			if w.same(d) {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
 	w, err := n.waitingFor(ctx, subject, taskID)
 	if err != nil {
 		return false, err

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/chat"
@@ -174,6 +176,37 @@ func TestConfigReplies(t *testing.T) {
 	}
 }
 
+func openMenuForm(t *testing.T, n *Notifier, e *topicEnv, c node) node {
+	t.Helper()
+	walk(c, func(x node) {
+		if x["tag"] == "input" || x["tag"] == "form" || x["tag"] == "select_static" {
+			t.Fatal("form leaked into menu", x)
+		}
+	})
+	values := callbacks(c)
+	if len(values) != 1 || values[0]["a"] != "show_form" {
+		t.Fatal(values)
+	}
+	raw, _ := json.Marshal(values[0])
+	a := action{EventID: "open", OpenMessageID: "menu", OperatorID: "other"}
+	if err := json.Unmarshal(raw, &a.Value); err != nil {
+		t.Fatal(err)
+	}
+	count := len(e.f.ops("reply"))
+	if k, _ := n.act(t.Context(), a); k == chat.ToastSuccess || len(e.f.ops("reply")) != count {
+		t.Fatal("another user's form opened")
+	}
+	a.OperatorID = "u1"
+	if k, msg := n.act(t.Context(), a); k != chat.ToastSuccess {
+		t.Fatal(k, msg)
+	}
+	replies := e.f.ops("reply")
+	if len(replies) != count+1 || replies[count].Target != a.Value.Menu.Root {
+		t.Fatal(replies)
+	}
+	return parse(t, []byte(replies[count].Body["content"].(string)))
+}
+
 func TestTopicMenuAction(t *testing.T) {
 	e := newTopicEnv(t)
 	wc := &worldComments{w: e.w}
@@ -201,7 +234,7 @@ func TestTopicMenuAction(t *testing.T) {
 	if r.Target != tp.RootMessageID || r.Body["msg_type"] != "interactive" || r.Body["reply_in_thread"] != true {
 		t.Fatal(r)
 	}
-	values := callbacks(parse(t, []byte(r.Body["content"].(string))))
+	values := callbacks(openMenuForm(t, n, e, parse(t, []byte(r.Body["content"].(string)))))
 	if len(values) != 1 {
 		t.Fatal(values)
 	}
@@ -285,7 +318,12 @@ func TestTopicMenuDelegate(t *testing.T) {
 	if len(replies) == 0 {
 		t.Fatal("no menu")
 	}
-	values := callbacks(parse(t, []byte(replies[len(replies)-1].Body["content"].(string))))
+	form := openMenuForm(t, n, e, parse(t, []byte(replies[len(replies)-1].Body["content"].(string))))
+	checkShortcut(t, n, e, "/assign", form)
+	if x.calls != 0 {
+		t.Fatal("opening form assigned task")
+	}
+	values := callbacks(form)
 	if len(values) != 1 {
 		t.Fatal(values)
 	}
@@ -314,8 +352,8 @@ func TestCompactMenuPermissions(t *testing.T) {
 	v.CanReview = true
 	v.Position.State = flow.StepAccepting
 	body := string(n.taskMenu(t.Context(), v, "root"))
-	mustContain(t, "panel", body, "title t1", "负责人", "处理人", "打开任务", "能否确认", "通过", "退回")
-	if strings.Contains(body, "LONG_") || strings.Contains(body, "<at ") {
+	mustContain(t, "panel", body, "title t1", "column_set", "打开任务", "回答", "通过", "退回")
+	if strings.Contains(body, "能否确认") || strings.Contains(body, "input") || strings.Contains(body, "LONG_") || strings.Contains(body, "<at ") {
 		t.Fatal(body)
 	}
 	if !strings.Contains(string(renderCard(n.cardFor(t.Context(), v.Viewer, wait{role: taskview.ActorReviewer, view: v}))), "LONG_BODY") {
@@ -353,8 +391,152 @@ func TestTopicHelp(t *testing.T) {
 		t.Fatal(replies, wc.bodies)
 	}
 	body := replies[count].Body["content"].(string)
-	mustContain(t, "help", body, "/menu", "/help", "@机器人", "打开任务")
+	mustContain(t, "help", body, "/menu", "/help", "/ask", "/assign", "@机器人", "打开任务")
 	if len(callbacks(parse(t, []byte(body)))) != 0 {
 		t.Fatal("help has write actions")
+	}
+}
+
+type menuQuestions struct {
+	question.Commands
+	asks []question.Ask
+}
+
+func (q *menuQuestions) Ask(_ context.Context, token, key string, in question.Ask) (flow.Ref, error) {
+	if token != "tok:lark:u1" || key != "lark:ask-"+in.Addressee {
+		return flow.Ref{}, fmt.Errorf("wrong actor or request key")
+	}
+	q.asks = append(q.asks, in)
+	return flow.Ref{}, nil
+}
+
+func TestTopicMenuAsk(t *testing.T) {
+	e := newTopicEnv(t)
+	q := &menuQuestions{}
+	e.replies, e.comments, e.questions = "mention", &worldComments{w: e.w}, q
+	e.inactive["lark:x1"] = true
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	tp := e.st.topics["t1"]
+	v, err := n.read(t.Context(), "lark:u1", "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.CanComment = true
+	e.w.tweak["t1"] = func(v *taskview.View) { v.CanComment = true }
+	c := openMenuForm(t, n, e, parse(t, n.taskMenu(t.Context(), v, tp.RootMessageID)))
+	checkShortcut(t, n, e, "/ask", c)
+	if len(q.asks) != 0 {
+		t.Fatal("opening form asked question")
+	}
+	if !hasInput(c, "question") {
+		t.Fatal("missing question input")
+	}
+	targets := map[string]bool{}
+	walk(c, func(x node) {
+		if x["name"] == "addressee" {
+			for _, option := range x["options"].([]any) {
+				targets[option.(node)["value"].(string)] = true
+			}
+		}
+	})
+	if len(targets) != 50 || !targets["lark:owner"] || !targets["agent:a1"] || targets["lark:u1"] || targets["lark:x1"] {
+		t.Fatal(targets)
+	}
+	values := callbacks(c)
+	if len(values) != 1 || values[0]["a"] != "ask" {
+		t.Fatal(values)
+	}
+	raw, _ := json.Marshal(values[0])
+	a := action{EventID: "ev", OperatorID: "u1", OpenMessageID: "menu"}
+	if err = json.Unmarshal(raw, &a.Value); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"lark:owner", "agent:a1"} {
+		a.EventID = "ask-" + target
+		a.FormValue = map[string]any{"addressee": target, "question": " Help? "}
+		if k, msg := n.act(t.Context(), a); k != chat.ToastSuccess {
+			t.Fatal(k, msg)
+		}
+	}
+	if len(q.asks) != 2 || q.asks[0].Addressee != "lark:owner" || q.asks[1].Addressee != "agent:a1" || q.asks[1].TaskID != "t1" || q.asks[1].Body != "Help?" {
+		t.Fatal(q.asks)
+	}
+	for _, change := range []func(*action){
+		func(b *action) { b.OperatorID = "other" },
+		func(b *action) { b.FormValue = map[string]any{"question": "hi"} },
+		func(b *action) { b.FormValue = map[string]any{"addressee": "agent:a1", "question": "  "} },
+		func(b *action) { b.FormValue = map[string]any{"addressee": "lark:u1", "question": "hi"} },
+		func(b *action) { b.Value.T = "another" },
+	} {
+		b := a
+		change(&b)
+		if k, _ := n.act(t.Context(), b); k == chat.ToastSuccess || len(q.asks) != 2 {
+			t.Fatal("unexpected ask", b)
+		}
+	}
+	v.Position.Status = flow.PhaseCompleted
+	if n.menuForm(t.Context(), v, chat.MenuRef{Root: tp.RootMessageID, Subject: v.Viewer}, "/ask") != nil {
+		t.Fatal("ask after completion")
+	}
+}
+
+func checkShortcut(t *testing.T, n *Notifier, e *topicEnv, command string, want node) {
+	t.Helper()
+	tp := e.st.topics["t1"]
+	ev := message("text", fmt.Sprintf(`{"text":"@_user_1 %s"}`, command), mention("@_user_1", "Taskloom", "ou_bot", "bot"))
+	m := ev.Event.Message
+	m.RootId, m.ParentId, m.ChatId, m.MessageId = ptr(tp.RootMessageID), ptr(tp.RootMessageID), ptr(tp.ChatID), ptr("shortcut")
+	count := len(e.f.ops("reply"))
+	n.receive(t.Context(), ev)
+	replies := e.f.ops("reply")
+	if len(replies) != count+1 || !reflect.DeepEqual(parse(t, []byte(replies[count].Body["content"].(string))), want) || len(e.comments.(*worldComments).bodies) > 0 {
+		t.Fatal("shortcut and button differ", command)
+	}
+}
+
+func TestMenuRejectPinsResult(t *testing.T) {
+	e := newTopicEnv(t)
+	e.replies, e.comments = "all", &worldComments{w: e.w}
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	root := e.st.topics["t1"].RootMessageID
+	result := "current"
+	e.w.tweak["t1"] = func(v *taskview.View) {
+		v.CanReview = true
+		v.Position.State = flow.StepAccepting
+		v.Result = &delivery.Result{CommitID: result}
+	}
+	v, err := n.read(t.Context(), "lark:u1", "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	menu := parse(t, n.taskMenu(t.Context(), v, root))
+	if hasInput(menu, "reason") {
+		t.Fatal("inline reject form")
+	}
+	var a = action{OperatorID: "u1", EventID: "click", OpenMessageID: "menu"}
+	for _, value := range callbacks(menu) {
+		if value["a"] == "show_form" {
+			raw, _ := json.Marshal(value)
+			if err := json.Unmarshal(raw, &a.Value); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if k, msg := n.act(t.Context(), a); k != chat.ToastSuccess {
+		t.Fatal(k, msg)
+	}
+	replies := e.f.ops("reply")
+	form := parse(t, []byte(replies[len(replies)-1].Body["content"].(string)))
+	values := callbacks(form)
+	if !hasInput(form, "reason") || len(values) != 1 || values[0]["a"] != "reject" || values[0]["c"] != result {
+		t.Fatal(form)
+	}
+	result = "new"
+	if k, _ := n.act(t.Context(), a); k == chat.ToastSuccess || len(e.f.ops("reply")) != len(replies) {
+		t.Fatal("stale menu opened")
 	}
 }

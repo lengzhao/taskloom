@@ -60,8 +60,20 @@ func (h *Handler) Act(ctx context.Context, a Click) (string, string) {
 			return h.failed(v, err)
 		}
 	}
-	var body string
+	var body, to string
 	switch v.A {
+	case "ask":
+		if v.Menu == nil {
+			return ToastError, ToastStale
+		}
+		to = strings.TrimSpace(formText(a.Form, "addressee"))
+		body = strings.TrimSpace(formText(a.Form, "question"))
+		if to == "" || body == "" {
+			return ToastError, ToastEmpty
+		}
+		if to == subject {
+			return ToastError, ToastInput
+		}
 	case "answer":
 		// An option button answers with its ready answer; the form with typed text.
 		body = cmp.Or(v.O, formText(a.Form, "answer"))
@@ -77,7 +89,9 @@ func (h *Handler) Act(ctx context.Context, a Click) (string, string) {
 	// Assign pins no object and re-assigning fences the running execution,
 	// so a second click (new event, new idempotency key) must not run it:
 	// it acts only while the task still waits on the person as the card says.
-	if v.A == "assign" || v.Menu != nil {
+	// Asking creates a new question, independent of the current pending action.
+	// Ask rechecks task access, active phase and addressee in its transaction.
+	if v.A == "assign" || (v.Menu != nil && v.A != "ask") {
 		ok, err := h.StillWaiting(ctx, subject, v.T, d)
 		if err != nil {
 			return h.failed(v, err)
@@ -96,6 +110,8 @@ func (h *Handler) Act(ctx context.Context, a Click) (string, string) {
 	defer release()
 	key := h.Channel + ":" + a.EventID
 	switch v.A {
+	case "ask":
+		_, err = h.D.Questions.Ask(ctx, token, key, question.Ask{TaskID: v.T, Addressee: to, Body: body})
 	case "answer":
 		_, err = h.D.Questions.Answer(ctx, token, key, question.Answer{TaskID: v.T, QuestionID: v.Q, Body: body})
 	case "approve":

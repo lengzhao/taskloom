@@ -169,6 +169,31 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 	if a.Value.Menu != nil && (!n.c.Topics || n.chat.Replies == chat.RepliesOff) {
 		return chat.ToastError, toastStale
 	}
+	if a.Value.A == "show_form" {
+		m := a.Value.Menu
+		if m == nil || m.Root == "" || a.EventID == "" || a.OpenMessageID == "" {
+			return chat.ToastError, toastStale
+		}
+		if m.Subject != n.c.Provider+":"+a.OperatorID {
+			return chat.ToastError, chat.ToastForbidden
+		}
+		tp, err := n.d.Store.TaskTopicByRoot(ctx, n.c.Tenant, m.Root)
+		if err != nil || tp.Frozen || tp.TaskID != a.Value.T {
+			return chat.ToastError, toastStale
+		}
+		v, err := n.read(ctx, m.Subject, tp.TaskID)
+		if err != nil {
+			return chat.ToastError, chat.ToastForbidden
+		}
+		body := n.menuForm(ctx, v, *m, "")
+		if body == nil {
+			return chat.ToastWarning, chat.ToastChanged
+		}
+		if _, err = n.api.replyInThread(ctx, m.Root, "interactive", body); err != nil {
+			return chat.ToastError, chat.ToastFailed
+		}
+		return chat.ToastSuccess, "已在话题中打开表单"
+	}
 	if a.Value.A == "delegate_pick" || a.Value.A == "assign_pick" {
 		if a.Option == "" {
 			a.Option, _ = a.FormValue[a.Value.A].(string)

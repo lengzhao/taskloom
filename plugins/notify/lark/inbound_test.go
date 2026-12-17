@@ -15,6 +15,10 @@ import (
 	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
+	"github.com/lengzhao/taskloom/cap/commit"
+	"github.com/lengzhao/taskloom/cap/delivery"
+	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/chat"
@@ -266,6 +270,7 @@ func TestTopicMenuDelegate(t *testing.T) {
 	mustTopic(t, n, "t1")
 	tp := e.st.topics["t1"]
 	e.w.tweak["t1"] = func(v *taskview.View) {
+		v.Position.State = flow.StepExecuting
 		v.NextActor = taskview.ActorAssignee
 		v.ForMe = v.Assignee == v.Viewer
 		v.CanAssign = v.ForMe
@@ -291,5 +296,65 @@ func TestTopicMenuDelegate(t *testing.T) {
 	}
 	if k, msg := n.act(t.Context(), a); k != chat.ToastSuccess || x.calls != 1 {
 		t.Fatal(k, msg, x.calls)
+	}
+}
+
+func TestCompactMenuPermissions(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("t1", "p1", 1)
+	e.w.ask("t1", "q1", "lark:u1")
+	n := e.notifier(t, true, stubEvents{})
+	v, err := n.read(t.Context(), "lark:u1", "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Task.Goal = "LONG_GOAL"
+	v.Result = &delivery.Result{CommitID: "result1"}
+	v.ResultCommit = &commit.Commit{Body: "LONG_BODY"}
+	v.CanReview = true
+	v.Position.State = flow.StepAccepting
+	body := string(n.taskMenu(t.Context(), v, "root"))
+	mustContain(t, "panel", body, "title t1", "负责人", "处理人", "打开任务", "能否确认", "通过", "退回")
+	if strings.Contains(body, "LONG_") || strings.Contains(body, "<at ") {
+		t.Fatal(body)
+	}
+	if !strings.Contains(string(renderCard(n.cardFor(t.Context(), v.Viewer, wait{role: taskview.ActorReviewer, view: v}))), "LONG_BODY") {
+		t.Fatal("notification lost its summary")
+	}
+	d := notify.Delivery{Role: string(taskview.ActorReviewer), Object: "result1"}
+	if ok, _ := n.stillWaiting(t.Context(), v.Viewer, "t1", d); ok {
+		t.Fatal("review permitted after permission loss")
+	}
+	v.CanReview = false
+	if actions := menuActions(v); len(actions) != 1 || actions[0].role != taskview.ActorAddressee {
+		t.Fatal(actions)
+	}
+	v.Position.Status = flow.PhaseCompleted
+	if len(menuActions(v)) != 0 {
+		t.Fatal("terminal task offers actions")
+	}
+}
+
+func TestTopicHelp(t *testing.T) {
+	e := newTopicEnv(t)
+	wc := &worldComments{w: e.w}
+	e.replies, e.comments = "mention", wc
+	e.w.addTask("t1", "p1", 1)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "t1")
+	tp := e.st.topics["t1"]
+	count := len(e.f.ops("reply"))
+	ev := message("text", `{"text":"@_user_1 /help"}`, mention("@_user_1", "Taskloom", "ou_bot", "bot"))
+	m := ev.Event.Message
+	m.RootId, m.ParentId, m.ChatId = ptr(tp.RootMessageID), ptr(tp.RootMessageID), ptr(tp.ChatID)
+	n.receive(t.Context(), ev)
+	replies := e.f.ops("reply")
+	if len(replies) != count+1 || len(wc.bodies) != 0 {
+		t.Fatal(replies, wc.bodies)
+	}
+	body := replies[count].Body["content"].(string)
+	mustContain(t, "help", body, "/menu", "/help", "@机器人", "打开任务")
+	if len(callbacks(parse(t, []byte(body)))) != 0 {
+		t.Fatal("help has write actions")
 	}
 }

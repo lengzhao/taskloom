@@ -31,9 +31,9 @@ type topicInput struct {
 func replyHint(replies string) string {
 	switch replies {
 	case "all":
-		return "在话题里直接回复即可记到任务，发送 /menu 查看操作"
+		return "在话题里直接回复即可记到任务，发送 /menu 查看操作，/help 查看帮助"
 	case "mention":
-		return "在话题里 @我 回复即可记到任务，@我 发送 /menu 查看操作"
+		return "在话题里 @我 回复即可记到任务，@我 发送 /menu 查看操作，@我 发送 /help 查看帮助"
 	}
 	return ""
 }

@@ -112,13 +112,16 @@ func agentControl(agents []agentOption, v cbValue, kind string, handover bool) [
 		}
 		v.A += "_pick"
 		pick := obj{"tag": "select_static", "name": v.A, "placeholder": text(label), "options": options}
-		if !handover {
+		if !handover && v.Menu == nil {
 			pick["behaviors"] = []any{obj{"type": "callback", "value": v}}
 			return []any{pick}
 		}
 		pick["required"] = true
 		elements = append(elements, pick)
 		name = v.A + "_submit"
+	}
+	if !handover && len(elements) > 0 {
+		return []any{obj{"tag": "form", "name": "assign_form", "elements": append(elements, callbackButton("确认分配", name, kind, v, true))}}
 	}
 	submit := callbackButton(label, name, kind, v, handover)
 	if !handover {
@@ -165,6 +168,14 @@ func renderCard(in cardInput) []byte {
 	return card(in.Title, "blue", els)
 }
 
+func rejectForm(in cardInput) obj {
+	return obj{"tag": "form", "name": "reject_form", "elements": []any{
+		input("reason", "退回原因（必填）"),
+		callbackButton("退回", "reject_submit", "danger",
+			cbValue{A: "reject", T: in.TaskID, Menu: in.Menu, C: in.ResultID}, true),
+	}}
+}
+
 // Notifications and the compact menu share controls, but not their summaries.
 func cardActions(in cardInput) (string, []any) {
 	var actions []any
@@ -185,11 +196,7 @@ func cardActions(in cardInput) (string, []any) {
 		head = cmp.Or(in.Head, "等你验收")
 		actions = append(actions,
 			callbackButton("通过", "approve", "primary", cbValue{A: "approve", T: in.TaskID, Menu: in.Menu, C: in.ResultID}, false),
-			obj{"tag": "form", "name": "reject_form", "elements": []any{
-				input("reason", "退回原因（必填）"),
-				callbackButton("退回", "reject_submit", "danger",
-					cbValue{A: "reject", T: in.TaskID, Menu: in.Menu, C: in.ResultID}, true),
-			}},
+			rejectForm(in),
 		)
 	case "assignee":
 		head = cmp.Or(in.Head, "分给你处理")

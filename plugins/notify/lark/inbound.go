@@ -141,7 +141,7 @@ func (n *Notifier) receive(ctx context.Context, ev *larkim.P2MessageReceiveV1) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, callbackBudget)
 	defer cancel()
-	if !in.Direct && in.RootID != "" && in.Kind == chat.KindText && (in.Text == "/menu" || in.Text == "/help") {
+	if !in.Direct && in.RootID != "" && in.Kind == chat.KindText && (in.Text == "/menu" || in.Text == "/help" || in.Text == "/ask" || in.Text == "/assign") {
 		if n.c.Topics && !in.SenderBot && in.Sender != "" && (in.Mentioned || n.chat.Replies == chat.RepliesAll) {
 			if err := n.replyMenu(ctx, in); err != nil && !refused(err) {
 				n.warn("topic menu failed", in.RootID, err)
@@ -165,9 +165,15 @@ func (n *Notifier) replyMenu(ctx context.Context, in chat.Inbound) error {
 		return err
 	}
 	var body []byte
-	if in.Text == "/help" {
+	switch in.Text {
+	case "/help":
 		body = topicHelp(n.chat.Replies, n.link(tp.TaskID))
-	} else {
+	case "/ask", "/assign":
+		body = n.menuForm(ctx, v, chat.MenuRef{Root: in.RootID, Subject: subject}, in.Text)
+		if body == nil {
+			return n.chat.Port.Notice(ctx, in, "当前没有可用的操作，请发送 /menu 查看任务。")
+		}
+	default:
 		body = n.taskMenu(ctx, v, in.RootID)
 	}
 	_, err = n.api.replyInThread(ctx, in.RootID, "interactive", body)

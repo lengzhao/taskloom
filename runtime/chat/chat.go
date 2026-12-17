@@ -26,7 +26,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
-// Value is a card button's payload: A is answer|approve|reject|assign; T the
+// Value is a card button's payload: A is ask|answer|approve|reject|assign; T the
 // task; Q the question; C the result commit; S the subject to assign to; O
 // the ready answer an option button answers with. The short JSON names keep
 // the payload inside the channel's size limits.

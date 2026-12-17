@@ -345,14 +345,20 @@ func (n *Notifier) agentsOf(ctx context.Context, owner string) []agentOption {
 	if len(agents) == 0 {
 		return nil
 	}
-	ownerName := n.lookupName(ctx, owner, owner, false)
+	counts := map[string]int{}
+	for _, a := range agents {
+		counts[a.Name]++
+	}
 	var out []agentOption
 	for _, a := range agents {
 		name := a.Name
 		if name == "" {
 			name = a.Subject
 		}
-		out = append(out, agentOption{Subject: a.Subject, Name: name + "（" + ownerName + "）"})
+		if name != a.Subject && counts[name] > 1 {
+			name += "（" + a.Subject + "）"
+		}
+		out = append(out, agentOption{Subject: a.Subject, Name: name})
 	}
 	return out
 }

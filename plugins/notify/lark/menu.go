@@ -123,7 +123,12 @@ func (n *Notifier) menuForm(ctx context.Context, v taskview.View, m chat.MenuRef
 			return card("退回修改 · "+v.Task.Title, "orange", []any{rejectForm(in)})
 		case taskview.ActorAddressee:
 			_, actions := cardActions(in)
-			return card("回答 · "+v.Task.Title, "blue", append([]any{obj{"tag": "div", "text": text(truncate(in.Summary, maxSummaryRunes))}}, actions...))
+			return decisionCard(in.Summary, func(body string) []byte {
+				if body != in.Summary {
+					actions = append(actions, linkButton(in.Link))
+				}
+				return card("回答 · "+v.Task.Title, "blue", append([]any{obj{"tag": "div", "text": text(body)}}, actions...))
+			})
 		default:
 			title := "分配"
 			if w.role == taskview.ActorAssignee {

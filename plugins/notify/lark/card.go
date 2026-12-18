@@ -15,7 +15,7 @@ type cardInput struct {
 	Private                   bool // contains facts visible only to the recipient
 	TaskID, Title, Role, Link string
 	Head                      string        // replaces the role's own head when set (被退回)
-	Summary                   string        // goal / question body / result excerpt, at most 300 runes
+	Summary                   string        // goal / question body / result or return reason
 	QuestionID                string        // addressee
 	Options                   []string      // addressee: the question's ready answers, one button each
 	Recommended               string        // addressee: the option the asker recommends
@@ -153,6 +153,24 @@ func optionButtons(in cardInput) []any {
 
 func itoa(i int) string { return string(rune('0' + i)) }
 
+// Budget the serialized card, including controls and JSON escaping.
+const decisionCardBudget = 24 * 1024
+
+func decisionCard(body string, build func(string) []byte) []byte {
+	b := build(body)
+	if len(b) <= decisionCardBudget {
+		return b
+	}
+	return build(preview(body))
+}
+
+func preview(body string) string {
+	if short := truncate(body, maxSummaryRunes); short != body {
+		return short + "…\n（内容较长，请打开任务查看全文）"
+	}
+	return body
+}
+
 // renderCard renders the card for the role the person is waiting in. An
 // unknown or empty Role returns nil: the caller treats nil as nothing to push.
 func renderCard(in cardInput) []byte {
@@ -160,12 +178,19 @@ func renderCard(in cardInput) []byte {
 	if head == "" {
 		return nil
 	}
-	els := append(lead(head, truncate(in.Summary, maxSummaryRunes)), actions...)
-	els = append(els, linkButton(in.Link))
-	if in.Mention != "" {
-		els = append([]any{markdown("<at id=" + in.Mention + "></at>")}, els...)
+	summary := in.Summary
+	if in.Role == "owner" || (in.Role == "assignee" && in.Head != headReturned) {
+		summary = truncate(summary, maxSummaryRunes)
 	}
-	return card(in.Title, "blue", els)
+	build := func(body string) []byte {
+		els := append(lead(head, body), actions...)
+		els = append(els, linkButton(in.Link))
+		if in.Mention != "" {
+			els = append([]any{markdown("<at id=" + in.Mention + "></at>")}, els...)
+		}
+		return card(in.Title, "blue", els)
+	}
+	return decisionCard(summary, build)
 }
 
 func rejectForm(in cardInput) obj {
@@ -238,15 +263,22 @@ type doneInput struct {
 // task no longer waits on this person: what it was about, how it ended, and
 // the end note; no buttons, no callbacks. Text from people stays plain text.
 func renderDone(title, link, note string, in doneInput) []byte {
-	var els []any
-	if in.Head != "" {
-		els = append(els, lead(in.Head, truncate(in.Summary, maxSummaryRunes))...)
+	build := func(summary, outcome string) []byte {
+		var els []any
+		if in.Head != "" {
+			els = append(els, lead(in.Head, summary)...)
+		}
+		if len(in.Options) > 0 {
+			els = append(els, obj{"tag": "div", "text": text("选项：" + strings.Join(in.Options, " / "))})
+		}
+		if in.Outcome != "" {
+			els = append(els, obj{"tag": "div", "text": text(outcome)})
+		}
+		return card(title, "grey", append(els, markdown(note+"\n[打开任务]("+link+")")))
 	}
-	if len(in.Options) > 0 {
-		els = append(els, obj{"tag": "div", "text": text("选项：" + strings.Join(in.Options, " / "))})
+	b := build(in.Summary, in.Outcome)
+	if len(b) > decisionCardBudget {
+		return build(preview(in.Summary), preview(in.Outcome))
 	}
-	if in.Outcome != "" {
-		els = append(els, obj{"tag": "div", "text": text(truncate(in.Outcome, maxSummaryRunes))})
-	}
-	return card(title, "grey", append(els, markdown(note+"\n[打开任务]("+link+")")))
+	return b
 }

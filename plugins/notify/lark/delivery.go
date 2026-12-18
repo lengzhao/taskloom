@@ -287,7 +287,7 @@ func (n *Notifier) doneInput(ctx context.Context, d notify.Delivery, owned *task
 		}
 	default:
 		if t, err := n.d.Tasks.GetTask(ctx, tenant, taskID); err == nil && t.Goal != "" {
-			in.Head, in.Summary = "期望结果", t.Goal
+			in.Head, in.Summary = "期望结果", truncate(t.Goal, maxSummaryRunes)
 		}
 	}
 	return in

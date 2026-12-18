@@ -230,3 +230,24 @@ func TestAgentControl(t *testing.T) {
 		}
 	}
 }
+
+func TestDecisionBody(t *testing.T) {
+	body := strings.Repeat("字", 6600) + "末尾"
+	for _, role := range []string{"reviewer", "addressee", "assignee"} {
+		in := cardInput{Role: role, Summary: body, Link: "https://x"}
+		if role == "assignee" {
+			in.Head = headReturned
+		}
+		if !strings.Contains(string(renderCard(in)), body) {
+			t.Errorf("%s lost body", role)
+		}
+	}
+	done := renderDone("T", "https://x", "已处理", doneInput{Head: "提交的结果", Summary: body, Outcome: "已退回"})
+	if !strings.Contains(string(done), body) {
+		t.Error("done lost body")
+	}
+	large := renderCard(cardInput{Role: "reviewer", Summary: strings.Repeat("<", 19000), Link: "https://x"})
+	if len(large) > decisionCardBudget || !strings.Contains(string(large), "打开任务查看全文") || !strings.Contains(string(large), "https://x") {
+		t.Error("missing overflow fallback")
+	}
+}

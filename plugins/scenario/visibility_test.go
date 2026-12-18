@@ -164,8 +164,8 @@ func TestHandoverMovesResponsibility(t *testing.T) {
 	if e = hand(outsider, "outsider", "outsider", "lead"); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("non-owner handed over", e)
 	}
-	if e = hand(lead, "to-agent", "agent", "lead"); !errors.Is(e, fault.ErrInput) {
-		t.Fatal("handed over to an Agent", e)
+	if e = hand(lead, "to-missing", "missing", "lead"); !errors.Is(e, fault.ErrInput) {
+		t.Fatal("handed over to a missing member", e)
 	}
 	if e = hand(lead, "stale", "next", "someone"); !errors.Is(e, fault.ErrConflict) {
 		t.Fatal("stale owner accepted", e)

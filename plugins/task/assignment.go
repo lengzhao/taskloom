@@ -12,11 +12,14 @@ import (
 	"github.com/lengzhao/taskloom/runtime/taskcmd"
 )
 
-// InitialScope is for a readable task. A creator can defer the same choice
+// InitialScope applies deployment limits to Agent owners. A non-owner creator can defer the same choice
 // allowed at creation only while still an explicit participant.
 func (s *Service) InitialScope(ctx context.Context, p identity.Principal, t task.Task) (string, error) {
 	if p.Kind != "agent" || s.c.AgentAssign == AgentAssignNone {
 		return "", nil
+	}
+	if p.ID == t.Owner {
+		return s.c.AgentAssign, nil
 	}
 	ok, err := s.d.Participants.HasParticipant(ctx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: p.ID})
 	if err != nil || !ok {

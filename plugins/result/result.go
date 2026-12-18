@@ -144,7 +144,7 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 			return flow.Ref{}, fault.Conflict(fault.CodeStepNotOpen)
 		}
 		// The verdict is stored once, as an immutable commit referring to the result.
-		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: acceptance.Kind(in.Outcome), Body: in.Reason, RefID: v.CommitID, Author: p.ID}
+		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: acceptance.Kind(in.Outcome), Body: in.Reason, RefID: v.CommitID, Author: p.ID, OwnerID: p.OwnerID}
 		if e = m.d.Commits.Append(tx, c); e != nil {
 			return flow.Ref{}, e
 		}

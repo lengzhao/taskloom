@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lengzhao/taskloom/cap/acceptance"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/commit"
@@ -197,7 +198,8 @@ func toolList() []tool {
 		{"answer_question", "回答别人向你提的问题（read_task 的 open_questions 中 for_you 为 true 的那条）。问题带 options 时可直接用其中一项作答，也可自由回答。", schema([]string{"task_id", "question_id", "text"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "text": str("回答内容")})},
 		{"close_question", "关闭你提的、已不再需要回答的问题（open_questions 中 asked_by 为你的那条），须写明理由；关闭后它不再阻止任务完成。", schema([]string{"task_id", "question_id", "reason"}, map[string]any{"task_id": task, "question_id": str("问题 ID（open_questions 中的 id）"), "reason": str("为什么不再需要回答")})},
 		{"submit_result", "明确提交正式结果（交付物），可带文件和链接。需要已认领执行；再次提交会替换当前结果。result、files、links 至少一项。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis, "result": str("结果正文"), "files": filesProp, "links": linksProp})},
-		{"create_task", "新建任务。先用 list_projects 匹配可归入的项目，没有合适项目时用 create_project 创建。不带 parent_task_id 时是顶层任务：负责人默认是你的所属人，也可以用 owner 指定空间内任一有效用户（list_people 且 kind 为 human）。带 parent_task_id 时，把你正在执行的那个任务拆出子任务交给别人并行处理：需要你持有它当前有效的执行（已 start_work），负责人默认是该任务的负责人；父任务要等这个子任务完成或取消才能提交结果，你的执行仍然有效，可以继续做自己的部分。新任务默认不需要负责人验收（提交有效结果即完成），需要验收时 acceptance 填 manual。可以用 assignee 同时指定处理人（可以是你自己），能指定谁由部署配置决定：指定 Agent 后它仍须 start_work 认领，指定人则对方立即开始；不指定时可根据 read_task 的 can.assign_task 后续分配，或交给负责人安排。可以用 tags 从空间标签中选分类（见 list_tags）。你不是负责人时会成为参与者，可以用 read_task 查看进度。", schema([]string{"title", "goal"}, map[string]any{"title": str("任务标题"), "project_id": str("顶层任务必填，省略时子任务沿用父任务的项目"), "parent_task_id": str("可选：你正在执行的任务 ID，填了就建为它的子任务，默认归入父任务项目；留空则建顶层任务"), "goal": str("期望结果：要达成什么（必填）"), "criteria": str("可选：验收标准"), "owner": str("可选：负责人 ID（必须是用户，不能是 Agent）；留空时顶层任务为你的所属人，子任务为父任务负责人"), "acceptance": map[string]any{"type": "string", "enum": []string{"manual", "none"}, "description": "可选：manual 表示结果须负责人验收；默认 none"}, "assignee": str("可选：处理人 ID（用户或 Agent，可以是你自己）"), "tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选：标签名称列表（list_tags 列出的 name），最多 10 个；只能在创建时选"}})},
+		{"review_result", "仅当前任务负责人（人或 Agent）可验收。先 read_task 核对当前交付，预览截断时用 read_result 读全文。对照验收标准决定通过或退回，交付更新后须重新确认。", schema([]string{"task_id", "result_id", "outcome"}, map[string]any{"task_id": task, "result_id": str("已核对的 current_result.result_id"), "outcome": map[string]any{"type": "string", "enum": []string{acceptance.OutcomeApproved, acceptance.OutcomeRejected}, "description": "approved 通过，rejected 退回"}, "reason": str("退回时必填，说明需要修改的内容")})},
+		{"create_task", "新建任务。先用 list_projects 匹配可归入的项目，没有合适项目时用 create_project 创建。不带 parent_task_id 时是顶层任务：负责人默认是你的所属人，也可以用 owner 指定空间内任一有效成员（人或 Agent，见 list_people）。带 parent_task_id 时，把你正在执行的那个任务拆出子任务交给别人并行处理：需要你持有它当前有效的执行（已 start_work），负责人默认是该任务的负责人；父任务要等这个子任务完成或取消才能提交结果，你的执行仍然有效，可以继续做自己的部分。新任务默认不需要负责人验收（提交有效结果即完成），需要验收时 acceptance 填 manual。可以用 assignee 同时指定处理人（可以是你自己），能指定谁由部署配置决定：指定 Agent 后它仍须 start_work 认领，指定人则对方立即开始；不指定时可根据 read_task 的 can.assign_task 后续分配，或交给负责人安排。可以用 tags 从空间标签中选分类（见 list_tags）。你不是负责人时会成为参与者，可以用 read_task 查看进度。", schema([]string{"title", "goal"}, map[string]any{"title": str("任务标题"), "project_id": str("顶层任务必填，省略时子任务沿用父任务的项目"), "parent_task_id": str("可选：你正在执行的任务 ID，填了就建为它的子任务，默认归入父任务项目；留空则建顶层任务"), "goal": str("期望结果：要达成什么（必填）"), "criteria": str("可选：验收标准"), "owner": str("可选：负责人 ID（人或 Agent）；留空时顶层任务为你的所属人，子任务为父任务负责人"), "acceptance": map[string]any{"type": "string", "enum": []string{"manual", "none"}, "description": "可选：manual 表示结果须负责人验收；默认 none"}, "assignee": str("可选：处理人 ID（用户或 Agent，可以是你自己）"), "tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选：标签名称列表（list_tags 列出的 name），最多 10 个；只能在创建时选"}})},
 		{"list_tags", "列出空间的标签（名称和说明），用于 create_task 的 tags。标签由管理员维护，只用于分类和筛选，不影响流程。标签「目标」是内置的：带上它表示这个任务是一个目标。", schema(nil, map[string]any{})},
 		{"assign_task", "首次指定未分配任务的处理人。先看 read_task 的 can.assign_task 和 assignment_scope（self 仅自己，any 任一有效成员）。已分配请用 reassign。", schema([]string{"task_id", "to"}, map[string]any{"task_id": task, "to": str("处理人 subject，见 list_people")})},
 		{"reassign", "把任务改派给别人（用户或 Agent），例如任务不适合你或需要别人接手。你是当前处理人，或当前这次分配是你做的时可用；改派后原执行立即失效，接手的 Agent 须 start_work 认领，接手的人立即开始。", schema([]string{"task_id", "to"}, map[string]any{"task_id": task, "to": str("新处理人的 ID（list_people 返回的 subject）")})},
@@ -359,6 +361,24 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			out["next"] = page.Next
 		}
 		return pretty(out), nil
+	case "review_result":
+		if err := required(args, "task_id", "result_id", "outcome"); err != nil {
+			return "", err
+		}
+		in := acceptance.Decision{TaskID: args.str("task_id"), Verdict: acceptance.Verdict{
+			CommitID: args.str("result_id"), Outcome: args.str("outcome"), Reason: args.str("reason"),
+		}}
+		if _, err := m.d.Results.Review(ctx, c.token, c.key(name, args), in); err != nil {
+			return "", err
+		}
+		s, err := m.d.Views.Read(ctx, c.token, in.TaskID, taskview.TimelineFilter{Limit: 1})
+		if err != nil {
+			return "", err
+		}
+		return pretty(map[string]any{
+			"task_id": in.TaskID, "result_id": in.CommitID, "outcome": in.Outcome,
+			"status": s.Position.Status, "step": s.Position.State, "waiting": s.Position.Waiting, "next_actor": s.NextActor,
+		}), nil
 	case "read_result":
 		if err := required(args, "task_id", "result_id"); err != nil {
 			return "", err
@@ -670,6 +690,7 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, filter tas
 		"split":           w.CanSplit,
 		"start_work":      w.CanOpen,
 		"submit_result":   w.CanSubmit,
+		"review_result":   w.CanReview,
 		"assign_task":     w.InitialAssignment != "",
 		"reassign":        active && w.Assignee != "" && w.CanAssign,
 		"post_message":    w.CanComment && !w.ProgressFenced,

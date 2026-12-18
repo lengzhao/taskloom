@@ -122,7 +122,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return e
 		}
 		if op == "result.review" {
-			if p.Kind == "human" && p.ID == t.Owner {
+			if p.ID == t.Owner {
 				return nil
 			}
 			return az.ErrForbidden
@@ -130,7 +130,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		if op == "task.split" && p.Kind != "agent" {
 			return az.ErrForbidden // people split through task.create and task.plan
 		}
-		if p.Kind == "human" && (m.Role == "admin" || t.Owner == p.ID) {
+		if t.Owner == p.ID || (p.Kind == "human" && m.Role == "admin") {
 			return nil
 		}
 		if op == "task.wait" {

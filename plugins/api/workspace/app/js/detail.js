@@ -251,7 +251,7 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     form.onsubmit = handle(async () => { await ctx.send('/results', { ...ctx.ref, Body: body.value, ...await extra.collect(ctx.path, body.value) }); });
     panel.append(replacing ? h('details', null, el('summary', '替换已提交的结果'), form) : compact ? h('details', null, el('summary', '提交处理结果'), form) : form);
   }
-  // Review is the main human decision; it lives here, next to the result summary.
+  // Review is the owner’s decision; it lives here, next to the result summary.
   if (w.CanReview && w.Result && w.Review?.Outcome === 'pending') {
     panel.classList.add('mine');
     const reason = el('input');
@@ -677,11 +677,11 @@ function renderProps(ctx) {
   const side = h('aside', 'dt-side');
   side.setAttribute('aria-label', '任务属性');
 
-  // Owner. Handover: responsibility and review move to another person; the handler and work stay.
+  // Owner. Handover: responsibility and review move to another member; the handler and work stay.
   const owner = prop('负责人', el('div', who(d.Task.Owner), 'dt-prop-value'));
-  const humans = candidates.filter(m => m.Kind === 'human' && m.Subject !== d.Task.Owner);
-  if (w.CanManage && humans.length) {
-    const to = memberSelect(humans, '选择新的负责人'), reason = el('input');
+  const newOwners = candidates.filter(m => m.Subject !== d.Task.Owner);
+  if (w.CanManage && newOwners.length) {
+    const to = memberSelect(newOwners, '选择新的负责人'), reason = el('input');
     reason.placeholder = '更换原因（可选）'; reason.maxLength = 2000;
     const form = h('form', null, field('新的负责人', searchable(to)), field('原因', reason), h('div', 'actions', el('button', '更换负责人')));
     form.onsubmit = handle(() => confirmThen('更换后，' + to.value + ' 成为负责人并负责验收；你仍可查看任务。继续？', async () => {

@@ -226,7 +226,7 @@ func TestCancelIsFinal(t *testing.T) {
 }
 
 // Handing over ownership pins the owner the caller saw; only the owner or an
-// administrator hands over, and only to an active person.
+// administrator hands over, and only to an active member.
 func TestOwnerHandover(t *testing.T) {
 	f := setup(t)
 	v := f.create("移交", nil)
@@ -235,7 +235,7 @@ func TestOwnerHandover(t *testing.T) {
 
 	f.fail(f.bob, "POST", path, map[string]any{"Owner": "bob", "SeenOwner": "owner"}, 403, "forbidden")
 	f.fail(f.agent, "POST", path, map[string]any{"Owner": "bob", "SeenOwner": "owner"}, 403, "forbidden")
-	f.fail(f.owner, "POST", path, map[string]any{"Owner": "agent", "SeenOwner": "owner"}, 400, "invalid_input")
+	f.fail(f.owner, "POST", path, map[string]any{"Owner": "missing", "SeenOwner": "owner"}, 400, "invalid_input")
 	f.fail(f.owner, "POST", path, map[string]any{"Owner": "bob"}, 400, "invalid_input")
 
 	v = f.ok(f.owner, "POST", path, map[string]any{"Owner": "bob", "SeenOwner": "owner", "Reason": "换人负责"})

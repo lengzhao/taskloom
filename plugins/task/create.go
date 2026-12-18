@@ -101,7 +101,7 @@ func (s *Service) Create(ctx context.Context, token, key string, in api.Create) 
 		}
 		acceptance := in.Acceptance
 		if acceptance == "" && p.Kind == "agent" {
-			// The person answers for the task the Agent split; its steps
+			// The member answers for the task the Agent split; its steps
 			// complete on a valid result unless the Agent asks for review.
 			acceptance = flow.AcceptanceNone
 		}
@@ -173,7 +173,7 @@ func (s *Service) creationOwner(ctx context.Context, p identity.Principal, in ap
 	}
 	if in.Owner == "" {
 		if p.Kind == "agent" && in.ParentID == "" {
-			ok, e := s.person(ctx, p.Tenant, owner)
+			ok, e := s.member(ctx, p.Tenant, owner)
 			if e != nil {
 				return "", e
 			}
@@ -184,22 +184,22 @@ func (s *Service) creationOwner(ctx context.Context, p identity.Principal, in ap
 		}
 		return owner, nil
 	}
-	ok, e := s.person(ctx, p.Tenant, in.Owner)
+	ok, e := s.member(ctx, p.Tenant, in.Owner)
 	if e != nil {
 		return "", e
 	}
 	if !ok {
-		return "", fault.Input("owner_not_person", "Owner")
+		return "", fault.Input(fault.CodeInvalid, "Owner")
 	}
 	return in.Owner, nil
 }
 
-// person says whether subject is an active human member.
-func (s *Service) person(ctx context.Context, tenant, subject string) (bool, error) {
+// member says whether subject is an active member.
+func (s *Service) member(ctx context.Context, tenant, subject string) (bool, error) {
 	if subject == "" {
 		return false, nil
 	}
-	people, e := s.d.Members.ListActiveMembers(ctx, tenant, az.MemberQuery{Subject: subject, Kind: "human"})
+	people, e := s.d.Members.ListActiveMembers(ctx, tenant, az.MemberQuery{Subject: subject})
 	return len(people) == 1, e
 }
 

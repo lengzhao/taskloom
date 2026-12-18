@@ -69,7 +69,7 @@ func TestAgentSplitsTaskItExecutes(t *testing.T) {
 }
 
 // Only the Agent holding the task's current execution may split it, and only
-// to a human owner.
+// to an active member.
 func TestAgentSplitGuards(t *testing.T) {
 	f := setup(t, nil)
 	f.human(t, "lead")
@@ -94,10 +94,8 @@ func TestAgentSplitGuards(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, owner := range []string{"agent", "nobody"} {
-		if e := split(f.agent, "owner-"+owner, taskcommand.Create{ParentID: parent.Task.ID, Owner: owner}); !errors.Is(e, fault.ErrInput) {
-			t.Fatal("subtask owner must be an active person", owner, e)
-		}
+	if e := split(f.agent, "missing-owner", taskcommand.Create{ParentID: parent.Task.ID, Owner: "nobody"}); !errors.Is(e, fault.ErrInput) {
+		t.Fatal("subtask owner must be an active member", e)
 	}
 	ref, e := f.tasks.Commands.Create(f.ctx, f.agent, "side", taskcommand.Create{Title: "side", Goal: "g", Criteria: "c", ParentID: parent.Task.ID})
 	if e != nil {

@@ -4,7 +4,7 @@
 
 ## 接入
 
-使用默认图时项目目录已接入。自行替换 MCP 节点的部署需将 `mcp-api.deps.projects` 连接至 `catalog` 的项目查询与保存能力（Projects、SaveProject）。宿主可装载[目标协作](../skills/taskloom-collaborate/SKILL.md)和[项目巡查](../skills/taskloom-patrol/SKILL.md)，定时执行由宿主安排。
+默认图已接入项目目录和结果命令。自定义 `mcp-api.deps.results` 需同时实现提交与验收。自行替换 MCP 节点的部署需将 `mcp-api.deps.projects` 连接至 `catalog` 的项目查询与保存能力（Projects、SaveProject）。宿主可装载[目标协作](../skills/taskloom-collaborate/SKILL.md)和[项目巡查](../skills/taskloom-patrol/SKILL.md)，定时执行由宿主安排。
 
 Agent 的业务凭证由所属人在工作台「凭证与 Agent」自助签发，或由管理员签发（含 `taskloom-admin -mode enroll-agent`）；人也可以签发自己的个人凭证接入，以本人身份工作（人工执行不绑定凭证）。
 
@@ -70,7 +70,8 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | answer_question | question.Commands.Answer | 回答别人向自己提的问题（open_questions 中 for_you 为 true） |
 | close_question | question.Commands.Close | 关闭自己提的、已不需要回答的问题（须写理由），关闭后不再阻止完成 |
 | submit_result | delivery.Commands.Submit | 明确提交结果；result、files、links 至少一项。返回本次实际提交的 `result_id`（幂等重放固定；本功能上线前写入的回执重放时不含此字段）、当前 `status`、`step`、`waiting`、`waiting_on_subtasks`、`next_actor` 与 basis；免验收完成、待验收和仍有待处理事项分别说明 |
-| create_task | taskcommand.Create | 新建任务：title、goal 必填；顶层任务必须传 project_id，省略时子任务沿用父任务项目，归入项目会向项目成员共享任务；不带 parent_task_id 为顶层任务（负责人默认为你的所属人），带上则把你正在执行的该任务拆出子任务（须已 start_work，负责人默认为该任务负责人）；可带 criteria、owner（有效用户）、acceptance（manual/none，默认 none）、assignee（同事务分配的处理人，可分配范围由部署配置决定；分配给 Agent 后仍须认领）、tags（标签名称数组，不区分大小写解析为标签 ID；未知名称提示用 list_tags，已归档或超过上限由创建命令拒绝）；自己不是负责人时成为参与者，子任务不使自己的执行失效，见[任务拆分](core-contracts.md#任务拆分) |
+| review_result | acceptance.Commands.Review | 仅当前任务负责人（人或 Agent）可验收。核对交付后传 task_id、current_result.result_id 对应的 result_id 和 outcome（approved 通过，rejected 退回，退回必填 reason）。交付已更新时重新核对。返回本次决定及当前任务状态，验收通过后仍可能有待答问题。 |
+| create_task | taskcommand.Create | 新建任务：title、goal 必填；顶层任务必须传 project_id，省略时子任务沿用父任务项目，归入项目会向项目成员共享任务；不带 parent_task_id 为顶层任务（负责人默认为你的所属人），带上则把你正在执行的该任务拆出子任务（须已 start_work，负责人默认为该任务负责人）；可带 criteria、owner（有效成员，人或 Agent）、acceptance（manual/none，默认 none）、assignee（同事务分配的处理人，可分配范围由部署配置决定；分配给 Agent 后仍须认领）、tags（标签名称数组，不区分大小写解析为标签 ID；未知名称提示用 list_tags，已归档或超过上限由创建命令拒绝）；自己不是负责人时成为参与者，子任务不使自己的执行失效，见[任务拆分](core-contracts.md#任务拆分) |
 | list_tags | catalog.Tags | 空间中未归档的标签（name、description），总含内置的「目标」（带上它表示该任务是目标）；没有其他标签时提示可用 ask 请管理员导入推荐标签；供 create_task 的 tags 选择；标签只能在创建时选，创建后由负责人或管理员修改，规则见[层级与标签](core-contracts.md#层级与标签) |
 | assign_task | taskcommand.AssignInitial | task_id 和 to 必填，仅首次分配，遵循[分配规则](task-flow.md#分配认领与转交) |
 | reassign | execution.Commands.Assign | 改派给他人（to）：调用者须是当前处理人或当前这次分配的派送人，规则见[分配、认领与转交](task-flow.md#分配认领与转交)；原执行立即失效 |
@@ -86,19 +87,19 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | find_skills | skills.Queries.Search（只取 approved，关闭审核时未审核即视为 approved，每页 50）+ skills.Links.Grant | 返回 `base_url`（按本次请求到达的地址推导：scheme 取 TLS 或 `X-Forwarded-Proto`，加 Host 与 API 前缀）、`expires_at` 与 `skills`：每项 name、version、description、sha256、size、url（签名路径，拼在 base_url 之后），规则见[签名下载](skills.md#签名下载)。query 为空按名字浏览，一个字用 name，否则用 bm25（部署未启用时用 lexical）；next_cursor/cursor 翻页。可见性照常：私有 skill 只列给拥有者与协作者 |
 | read_skill_file | skills.Queries.Resolve + Open | 按名字读当前版本（须为 approved）包内的一个文本文件，path 默认 `SKILL.md` 并列出包内文件（最多 200 个）；path 只接受包内相对路径；超过 512KB 或非 UTF-8 只返回元数据，提示改用下载地址。供没有 shell 或网络的 Agent 使用 |
 
-read_task 的 can 按当前身份、执行和任务事实给出 split、start_work、submit_result、assign_task、reassign、post_message、upload_file、ask、answer_question、close_question。回答和关闭表示至少有一个适用问题。assignment_scope 为 any（任一有效成员）、self（仅自己）或空（不可首次分配）。命令写入时重新校验。验收与取消仍由人处理。
+read_task 的 can 按当前身份、执行和任务事实给出 split、start_work、submit_result、review_result、assign_task、reassign、post_message、upload_file、ask、answer_question、close_question。回答和关闭表示至少有一个适用问题。assignment_scope 为 any（任一有效成员）、self（仅自己）或空（不可首次分配）。命令写入时重新校验。MCP 不提供取消工具。
 
 ## 约束
 
 - **参数类型**：工具参数按 JSON Schema 声明的类型传：文本为字符串，`files`、`links` 为数组；类型不符直接报错，不做字符串解析。
 - **错误**：工具错误以 `[code]` 开头（与 HTTP 错误的 `Code` 同一套），随后是说明、出错字段和下一步建议，模型可按 code 决定是否 read_task 后重试。
 
-- **basis**：read_task 和每次写操作返回不透明 basis（任务、执行 ID），写操作须原样带回；不会替模型取最新版本写入，过期视图得到冲突和“先 read_task”的提示。
+- **basis**：需要 basis 的写操作须原样带回 read_task 返回的不透明 basis（任务、执行 ID）。review_result 用 result_id 锁定交付版本；不会替模型取最新版本写入，过期视图得到冲突和“先 read_task”的提示。
 - **幂等**：旧版幂等键由会话、JSON-RPC 请求 id、工具与参数派生：客户端原样重发同一请求不会重复写入；新的调用即使正文相同（如重复的进度汇报）也是新写入。缺少会话时按凭证派生，客户端重启后请求 id 从头计数，正文也相同的调用会被当作重发。
 - **进展而非保活**：执行没有租约或超时。认领、本人留言、提问、提交结果都会更新执行的最近进展时间，负责人据此判断是否介入；instructions 提示模型长时间工作时每 10～15 分钟汇报一次。Agent 重启后用同一业务凭证（同实例）read_task 即可继续原执行，不新建执行。沉默或断线不改变执行。
 - **推送**：不订阅变化流；模型通过 inbox/read_task 按需读取，人的留言与回答在下次读取时可见。实时 steer 仍归 Agent 层。
 
-验证见 `plugins/api/mcp/mcp_test.go`：以真实默认配置图和 HTTP 路由运行，覆盖初始化与会话、成员目录、认领、损坏/过期 basis、留言幂等与进展记录、提问与回答、Agent 回答被问的问题、提交、文件上传/交付/读取，以及通知、未知方法、批量、坏凭证和外部 Origin。
+验证见 `plugins/api/mcp/mcp_test.go` 和 `plugins/api/mcp/review_test.go`：以真实默认配置图和 HTTP 路由运行，覆盖初始化与会话、成员目录、认领、损坏/过期 basis、留言幂等与进展记录、提问与回答、Agent 回答被问的问题、提交、文件上传/交付/读取，以及通知、未知方法、批量、坏凭证和外部 Origin。
 
 ## 示例：AgentKit 常驻执行 Agent
 

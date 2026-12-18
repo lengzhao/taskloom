@@ -85,9 +85,9 @@ const WaitingAssignee = "等待负责人分配处理人"
 func waitsOn(p identity.Principal, t task.Task, v taskview.Snapshot) bool {
 	switch v.NextActor {
 	case taskview.ActorOwner:
-		return p.Kind == "human" && p.ID == t.Owner
+		return p.ID == t.Owner
 	case taskview.ActorReviewer:
-		return p.Kind == "human" && v.Review != nil && p.ID == v.Review.Reviewer
+		return v.Review != nil && p.ID == v.Review.Reviewer
 	case taskview.ActorAssignee:
 		return v.Assignee == p.ID
 	case taskview.ActorAddressee:

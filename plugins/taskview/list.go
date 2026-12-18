@@ -67,7 +67,7 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 				return e
 			}
 			row := taskview.Summary{State: v.State, Task: t, Position: v.Position, Assignee: v.Assignee, NextActor: v.NextActor, ForMe: waitsOn(p, t, v)}
-			if f.Mine && !row.ForMe && !(v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || (p.Kind == "human" && p.ID == t.Owner))) {
+			if f.Mine && !row.ForMe && !(v.Position.WaitingOnSubtasks && (v.Assignee == p.ID || p.ID == t.Owner)) {
 				return nil
 			}
 			if p.Kind == "agent" && p.OwnerID != "" && v.Assignee == p.ID && v.Position.Status == flow.PhaseActive {

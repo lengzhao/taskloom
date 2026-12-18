@@ -1,4 +1,4 @@
-// Package ownership hands a task over to another responsible person. The
+// Package ownership hands a task over to another responsible member. The
 // owner is who reviews results and manages the task, so a handover changes
 // those rights and nothing else: assignee, executions and basis stay.
 package ownership
@@ -57,7 +57,7 @@ const maxReason = 20000
 
 // Handover implements api.Ownership. Only the current owner or an
 // administrator may hand over (task.owner); the new owner must be an active
-// person. The old owner stays a participant and keeps reading the task.
+// member. The old owner stays a participant and keeps reading the task.
 func (m *Module) Handover(ctx context.Context, token, key string, in api.Handover) (api.Ref, error) {
 	in.Owner, in.SeenOwner = strings.TrimSpace(in.Owner), strings.TrimSpace(in.SeenOwner)
 	if in.Owner == "" || in.SeenOwner == "" || len(in.Reason) > maxReason {
@@ -92,7 +92,7 @@ func (m *Module) Handover(ctx context.Context, token, key string, in api.Handove
 		if in.Owner == t.Owner {
 			return nil, fault.ErrInput
 		}
-		if e = m.person(tx, t.Tenant, in.Owner); e != nil {
+		if e = m.member(tx, t.Tenant, in.Owner); e != nil {
 			return nil, e
 		}
 		before, e := m.d.Flow.Read(tx, t)
@@ -141,9 +141,9 @@ func (m *Module) Handover(ctx context.Context, token, key string, in api.Handove
 	return out, e
 }
 
-// person accepts an active human member of the tenant.
-func (m *Module) person(ctx context.Context, tenant, subject string) error {
-	people, e := m.d.Members.ListActiveMembers(ctx, tenant, az.MemberQuery{Subject: subject, Kind: "human"})
+// member accepts an active member of the tenant.
+func (m *Module) member(ctx context.Context, tenant, subject string) error {
+	people, e := m.d.Members.ListActiveMembers(ctx, tenant, az.MemberQuery{Subject: subject})
 	if e != nil {
 		return e
 	}

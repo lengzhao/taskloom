@@ -12,7 +12,7 @@ import (
 
 // Create may place the new task under ParentID in the same transaction; the
 // creator then needs planning rights on the parent, or, for an Agent, the
-// parent's current execution. Owner names any active human member;
+// parent's current execution. Owner names any active member;
 // empty means the creator, or the parent's owner when an Agent creates it.
 // Acceptance fixes the task's acceptance mode; empty is the deployment
 // default for a person and none for an Agent's subtask. Assignee assigns the
@@ -37,7 +37,7 @@ type TagChange struct {
 	Add, Remove []string
 }
 
-// Handover makes Owner, an active person, responsible for the task. It pins
+// Handover makes Owner, an active member, responsible for the task. It pins
 // SeenOwner, the owner the caller saw, so two handovers cannot both apply.
 type Handover struct {
 	TaskID, Owner, SeenOwner, Reason string
@@ -51,7 +51,7 @@ type OwnerChange struct {
 	From, To, Reason string
 }
 
-// Ownership hands a task over to another responsible person.
+// Ownership hands a task over to another responsible member.
 type Ownership interface {
 	Handover(ctx context.Context, credential, idempotencyKey string, value Handover) (Ref, error)
 }

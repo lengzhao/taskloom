@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/lengzhao/pluginkit"
+	"github.com/lengzhao/taskloom/cap/acceptance"
 	"github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/delivery"
@@ -31,8 +32,8 @@ import (
 	"github.com/lengzhao/taskloom/runtime/httpx"
 )
 
-// Local interfaces keep the adapter to what an executing Agent may call: no
-// task definition edits, review or cancellation.
+// Local interfaces limit the adapter to supported operations. Result review
+// requires the task owner, enforced by the shared command.
 type commenter interface {
 	Wait(context.Context, string, string, taskcommand.WaitEdit) error
 	AssignInitial(ctx context.Context, token, key string, in taskcommand.InitialAssignment) error
@@ -44,8 +45,9 @@ type claimer interface {
 	// Assign hands the task to another handler (reassign).
 	Assign(ctx context.Context, token, key string, in execution.Assignment) (flow.Ref, error)
 }
-type submitter interface {
-	Submit(ctx context.Context, token, key string, in delivery.Submit) (flow.Ref, error)
+type results interface {
+	delivery.Commands
+	acceptance.Commands
 }
 type directory interface {
 	People(ctx context.Context, credential string, q authorization.MemberQuery) (capdirectory.PeoplePage, error)
@@ -80,7 +82,7 @@ type Deps struct {
 	Comments   commenter        `json:"comments"`
 	Views      taskview.Queries `json:"views"`
 	Executions claimer          `json:"executions"`
-	Results    submitter        `json:"results"`
+	Results    results          `json:"results"`
 	Questions  asker            `json:"questions"`
 	// People is the member directory an Agent searches for whom to ask.
 	People directory `json:"people"`
@@ -111,7 +113,7 @@ const serverVersion = "0.4.0"
 
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
 
-const instructions = `Taskloom 任务协作。你是执行者，人是负责人。推荐流程：
+const instructions = `Taskloom 任务协作。你可以是处理人或负责人。推荐流程：
 1. inbox 查看等你处理的任务；巡查项目用 list_projects 找项目 ID，再用 find_tasks 按项目、状态、处理人等筛选；read_task 读取期望结果、验收标准、下一步等谁、不能操作的原因和最近时间线。
 2. start_work 认领执行。执行不会超时，但负责人看“最近进展时间”判断你是否卡住：长时间工作请每 10～15 分钟用 post_message 汇报一次进度。
 3. inbox 里也可能是别人向你提的问题（next_actor 为 addressee）：read_task 查看 open_questions 中 for_you 为 true 的，用 answer_question 回答。
@@ -120,6 +122,7 @@ const instructions = `Taskloom 任务协作。你是执行者，人是负责人�
 4. 推进目标时保留自己的目标任务，按需用 create_task 创建并分派子任务。核对实际交付和验收标准，缺少证据时补做，子任务结束不保证目标达标。
 5. 等待依赖或人工通知时用 wait 设置等待并结束本轮，不要用提问挂起。完成后用 submit_result 明确提交结果（普通留言不算交付）。被退回时按原因修改后再提交。
    交付文件时先 upload_file 得到 file_id，再在 submit_result 或 post_message 的 files 中引用；链接放 links。时间线和结果里的文件用 read_file 读取。
+作为任务负责人（人或 Agent），当 next_actor 为 reviewer 且 can.review_result 为 true 时，核对验收标准和交付后用 review_result 验收指定的 current_result.result_id。
 被退回时执行仍然有效；任务被转交或取消后，你的执行会立即失效（写入被拒绝），此时停止在该任务上的工作。
 创建顶层任务前用 list_projects 匹配可归入的项目，无合适项目时用 create_project 新建，再传 project_id。修改已有任务时按工具要求使用 read_task 返回的 basis；失败时错误以 [code] 开头，遇到冲突先重新 read_task 再决定。`
 

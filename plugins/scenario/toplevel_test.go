@@ -63,11 +63,9 @@ func TestAgentCreatesTopLevelTask(t *testing.T) {
 		t.Fatal("named owner", v.Task.Owner, e)
 	}
 
-	// Owners are people; Required needs a parent.
-	for _, owner := range []string{"agent", "nobody"} {
-		if _, e = create("owner-"+owner, taskcommand.Create{ProjectID: "shared", Owner: owner}); !errors.Is(e, fault.ErrInput) {
-			t.Fatal("owner must be an active person", owner, e)
-		}
+	// Unknown members cannot own tasks.
+	if _, e = create("missing-owner", taskcommand.Create{ProjectID: "shared", Owner: "nobody"}); !errors.Is(e, fault.ErrInput) {
+		t.Fatal("owner must be an active member", e)
 	}
 
 	// Filing under a project still needs the Agent to belong to it.

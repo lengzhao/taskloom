@@ -120,6 +120,7 @@ type MemberDirectory interface {
 
 // DirectoryMember is administrative metadata; inactive members remain visible here.
 type DirectoryMember struct {
+	DescriptionVersion                 int64 `json:"-"`
 	Subject, Name, Kind, OwnerID, Role string
 	Active                             bool
 }

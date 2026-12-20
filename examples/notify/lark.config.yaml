@@ -55,6 +55,8 @@ notify-lark:
   deps:
     events: sql
     viewer: directory
+    agentProfiles: security
+    agentDirectory: directory
     vouch: identity
     members: sql
     tasks: sql

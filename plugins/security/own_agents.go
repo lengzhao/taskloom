@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	capcommand "github.com/lengzhao/taskloom/cap/command"
@@ -27,11 +28,28 @@ const maxOwnAgents = 10
 // administrator. The cap is counted in the create transaction, and write
 // transactions are serialized, so concurrent creates cannot exceed it.
 func (s *Service) CreateOwnAgent(ctx context.Context, token, key, owner, name string) (string, error) {
-	name, ok := domain.ValidName(name)
+	return s.CreateOwnAgentProfile(ctx, token, key, owner, capsecurity.AgentProfile{Name: name})
+}
+
+// CreateOwnAgentProfile initializes both fields before publishing the Agent.
+func (s *Service) CreateOwnAgentProfile(ctx context.Context, token, key, owner string, profile capsecurity.AgentProfile) (string, error) {
+	profile.Description = strings.TrimSpace(profile.Description)
+	profile.Prompt = strings.TrimSpace(profile.Prompt)
+	if !validDescription(profile.Description) {
+		return "", fault.Input(fault.CodeInvalid, "Description")
+	}
+	if !validPrompt(profile.Prompt) {
+		return "", fault.Input(fault.CodeInvalid, "Prompt")
+	}
+	name, ok := domain.ValidName(profile.Name)
 	if !ok || name == "" {
 		return "", fault.Input(fault.CodeInvalid, "Name")
 	}
-	input := struct{ Owner, Name string }{owner, name}
+	profile.Name = name
+	input := struct {
+		Owner string
+		capsecurity.AgentProfile
+	}{owner, profile}
 	req := capcommand.Request{Token: token, Key: key, Operation: "agent.create", Resource: owner}
 	result, err := command.Run(ctx, s.d.Commands, req, input, func(tx context.Context, actor identity.Principal) ([]byte, error) {
 		if owner != actor.ID || actor.Kind != "human" {
@@ -54,6 +72,24 @@ func (s *Service) CreateOwnAgent(ctx context.Context, token, key, owner, name st
 		}
 		if err = s.d.Members.SetMember(tx, authorization.Member{Tenant: p.Tenant, Subject: p.ID, Role: "member", Active: true}); err != nil {
 			return nil, err
+		}
+		if profile.Description != "" {
+			updated, err := s.d.Members.UpdateDescription(tx, p.Tenant, p.ID, profile.Description, 0)
+			if err != nil {
+				return nil, err
+			}
+			if !updated {
+				return nil, fault.Conflict(fault.CodeVersionChanged)
+			}
+		}
+		if profile.Prompt != "" {
+			updated, err := s.d.Members.UpdatePrompt(tx, p.Tenant, p.ID, profile.Prompt, 0)
+			if err != nil {
+				return nil, err
+			}
+			if !updated {
+				return nil, fault.Conflict(fault.CodeVersionChanged)
+			}
 		}
 		if err = s.d.Events.AppendEvent(tx, record.Event{Tenant: p.Tenant, Resource: p.ID, Kind: record.EventAccessChanged}); err != nil {
 			return nil, err

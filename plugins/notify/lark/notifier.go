@@ -70,6 +70,10 @@ type AgentDirectory interface {
 // design section 9). Viewer authorizes disbanding through this same client
 // and store, serialized with group sync to avoid restoring stale bindings.
 type Deps struct {
+	// Direct forms share the authenticated callback and connection. Keep
+	// creation and authorized project reads separate from comment writes.
+	TaskCreator    TaskCreator    `json:"taskCreator"`
+	ProjectList    ProjectList    `json:"projectList"`
 	AgentProfiles  AgentProfiles  `json:"agentProfiles"`
 	AgentDirectory AgentDirectory `json:"agentDirectory"`
 	// Optional like chat replies. Card controls share the normal command path.
@@ -167,6 +171,9 @@ func New(c Config, d Deps) (*Notifier, error) {
 	c.SetDefaults()
 	if err := c.Validate(); err != nil {
 		return nil, err
+	}
+	if (d.TaskCreator == nil) != (d.ProjectList == nil) || (d.TaskCreator != nil && d.Viewer == nil) {
+		return nil, errors.New("notify/lark: direct task creation requires taskCreator, projectList and viewer")
 	}
 	if (d.AgentProfiles == nil) != (d.AgentDirectory == nil) {
 		return nil, errors.New("agentProfiles and agentDirectory must be configured together")

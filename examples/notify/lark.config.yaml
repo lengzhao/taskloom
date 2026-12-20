@@ -70,6 +70,8 @@ notify-lark:
     files: sql
     # The comment command replies are written through (used when replies is on).
     waits: task-commands
+    taskCreator: task-commands
+    projectList: catalog
     comments: task-commands
 
 server:

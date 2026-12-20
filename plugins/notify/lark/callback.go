@@ -166,6 +166,10 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 		n.warnNoOperator()
 		return "error", toastStale
 	}
+	switch a.Value.A {
+	case "dm_create", "dm_tasks", "dm_agent", "dm_submit", "dm_agent_submit":
+		return n.directAction(ctx, a)
+	}
 	if a.Value.Menu != nil && (!n.c.Topics || n.chat.Replies == chat.RepliesOff) {
 		return chat.ToastError, toastStale
 	}

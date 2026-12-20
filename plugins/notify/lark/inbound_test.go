@@ -550,6 +550,23 @@ func (a *agentRecorder) CreateOwnAgentProfile(_ context.Context, token, key, own
 	return "agent-123", nil
 }
 
+func TestDirectHelp(t *testing.T) {
+	e := newTopicEnv(t)
+	e.replies, e.comments = "mention", &worldComments{w: e.w}
+	n := e.notifier(t, true, stubEvents{})
+	a := &agentRecorder{}
+	n.d.AgentProfiles, n.d.AgentDirectory = a, a
+	ev := message("text", `{"text":"/help"}`)
+	m := ev.Event.Message
+	m.ChatType, m.ParentId, m.RootId = ptr("p2p"), nil, nil
+	n.receive(t.Context(), ev)
+	replies := e.f.ops("reply")
+	if len(replies) != 1 || len(a.calls) != 0 {
+		t.Fatalf("replies=%v writes=%v", replies, a.calls)
+	}
+	mustContain(t, "direct help", fmt.Sprint(replies[0].Body), "interactive", "我的任务", "管理 Agent", "dm_agent")
+}
+
 func TestDirectAgentCreation(t *testing.T) {
 	e := newTopicEnv(t)
 	e.replies, e.comments = "mention", &worldComments{w: e.w}

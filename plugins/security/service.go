@@ -405,3 +405,26 @@ func (s *Service) SetDescription(ctx context.Context, token, key, subject, descr
 	})
 	return err
 }
+
+func (s *Service) SetPrompt(ctx context.Context, token, key, subject, prompt string, version int64) error {
+	prompt = strings.TrimSpace(prompt)
+	if subject == "" || version < 0 || len([]rune(prompt)) > 8000 || strings.ContainsRune(prompt, 0) {
+		return fault.Input(fault.CodeInvalid, "Prompt")
+	}
+	input := struct {
+		Subject, Prompt string
+		Version         int64
+	}{subject, prompt, version}
+	req := capcommand.Request{Token: token, Key: key, Operation: "agent.prompt", Resource: subject}
+	_, err := command.Run(ctx, s.d.Commands, req, input, func(tx context.Context, actor identity.Principal) ([]byte, error) {
+		ok, err := s.d.Members.UpdatePrompt(tx, actor.Tenant, subject, prompt, version)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fault.Conflict(fault.CodeVersionChanged)
+		}
+		return nil, s.d.Events.AppendEvent(tx, record.Event{Tenant: actor.Tenant, Resource: subject, Kind: record.EventAccessChanged})
+	})
+	return err
+}

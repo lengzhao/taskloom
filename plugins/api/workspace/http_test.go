@@ -758,6 +758,23 @@ func TestOwnAgentRoutes(t *testing.T) {
 	if issued.Secret == "" {
 		t.Fatal("no secret")
 	}
+	role := map[string]any{"Subject": id, "Prompt": " private-role ", "PromptVersion": 0}
+	must(request(alice.Secret, "POST", "/account/prompt", "role", role), 200)
+	must(request(alice.Secret, "POST", "/account/prompt", "role", role), 200)
+	must(request(alice.Secret, "POST", "/account/prompt", "stale-role", role), 409)
+	must(request(bob.Secret, "POST", "/account/prompt", "other-role", role), 403)
+	must(request(issued.Secret, "POST", "/account/prompt", "self-role", role), 403)
+	path := "/account/prompt?subject=" + id
+	must(request(bob.Secret, "GET", path, "", nil), 403)
+	for _, r := range []*httptest.ResponseRecorder{request(alice.Secret, "GET", path, "", nil), request(issued.Secret, "GET", "/me", "", nil)} {
+		must(r, 200)
+		if !bytes.Contains(r.Body.Bytes(), []byte(`"Prompt":"private-role"`)) || !bytes.Contains(r.Body.Bytes(), []byte(`"PromptVersion":1`)) {
+			t.Fatal(r.Body.String())
+		}
+	}
+	if bytes.Contains(request(bob.Secret, "GET", "/people", "", nil).Body.Bytes(), []byte("private-role")) {
+		t.Fatal("private prompt leaked")
+	}
 	agentMe := request(issued.Secret, "GET", "/me", "", nil)
 	must(agentMe, 200)
 	if !bytes.Contains(agentMe.Body.Bytes(), []byte(id)) {

@@ -21,6 +21,7 @@ type Administration interface {
 	Issue(ctx context.Context, credential, idempotencyKey string, value IssueInput) (Issued, error)
 	Revoke(ctx context.Context, credential, idempotencyKey string, value RevokeInput) error
 	SetDescription(ctx context.Context, credential, key, subject, description string, version int64) error
+	SetPrompt(ctx context.Context, credential, key, subject, prompt string, version int64) error
 	// Rename sets a display name; the caller renames itself or is an administrator.
 	Rename(ctx context.Context, credential, idempotencyKey string, value RenameInput) error
 	// CreateOwnAgent creates an Agent owned by the caller, who must be owner,

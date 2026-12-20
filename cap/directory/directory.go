@@ -10,6 +10,7 @@ import (
 )
 
 type Viewer struct {
+	*authorization.AgentPrompt
 	Tenant, Subject, Name, Kind string
 	CanAdmin                    bool
 }
@@ -28,6 +29,7 @@ const (
 )
 
 type Queries interface {
+	AgentPrompt(ctx context.Context, credential, subject string) (authorization.AgentPrompt, error)
 	Viewer(ctx context.Context, credential string) (Viewer, error)
 	// Members is the administrators' list, inactive members included.
 	Members(ctx context.Context, credential string) ([]authorization.DirectoryMember, error)

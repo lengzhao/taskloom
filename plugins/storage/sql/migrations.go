@@ -56,6 +56,7 @@ var migrations = []migration{
 	{"task/002", "inbox-owner-addressee-and-assignee-index-v1", []any{&taskRecord{}, &questionRecord{}, &assignmentIndex{}}, backfillInbox},
 	{"task/003", "immutable-task-tree-v1", []any{&treeTask{}}, nil},
 	{"membership/003", "member-description-v1", []any{&memberRecord{}}, nil},
+	{"membership/004", "agent-prompt-v1", []any{&promptRecord{}}, nil},
 	{"task/004", "explicit-waits-v1", []any{&waitRow{}, &waitEdge{}, &taskEventRow{}}, nil},
 }
 

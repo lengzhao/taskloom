@@ -188,3 +188,32 @@ func (s *Store) ListOwnedAgents(ctx context.Context, tenant, owner string) ([]az
 	})
 	return out, e
 }
+
+type promptRecord struct {
+	Key                   string `gorm:"primaryKey;size:64;column:row_key"`
+	Tenant, Subject, Role string
+	Active                bool
+	Description           string `gorm:"size:500;not null;default:''"`
+	DescriptionVersion    int64  `gorm:"not null;default:0"`
+	Prompt                string `gorm:"type:text"`
+	PromptVersion         int64  `gorm:"not null;default:0"`
+}
+
+func (promptRecord) TableName() string { return "member_rows" }
+
+func (s *Store) AgentPrompt(ctx context.Context, tenant, subject string) (out az.AgentPrompt, err error) {
+	err = s.use(ctx, false, func(db *gorm.DB) error {
+		return db.Model(&promptRecord{}).Select("prompt, prompt_version").Where("row_key = ? AND active = ? AND role IN ?", key(tenant, subject), true, []string{"member", "admin"}).Take(&out).Error
+	})
+	return
+}
+func (s *Store) UpdatePrompt(ctx context.Context, tenant, subject, prompt string, version int64) (bool, error) {
+	var updated bool
+	err := s.use(ctx, true, func(db *gorm.DB) error {
+		result := db.Model(&promptRecord{}).Where("row_key = ? AND active = ? AND role IN ? AND prompt_version = ?", key(tenant, subject), true, []string{"member", "admin"}, version).
+			Updates(map[string]any{"prompt": prompt, "prompt_version": gorm.Expr("prompt_version + 1")})
+		updated = result.RowsAffected == 1
+		return result.Error
+	})
+	return updated, err
+}

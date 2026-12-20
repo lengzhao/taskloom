@@ -16,11 +16,13 @@ import (
 	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
+	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
+	"github.com/lengzhao/taskloom/cap/security"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/chat"
@@ -538,5 +540,70 @@ func TestMenuRejectPinsResult(t *testing.T) {
 	result = "new"
 	if k, _ := n.act(t.Context(), a); k == chat.ToastSuccess || len(e.f.ops("reply")) != len(replies) {
 		t.Fatal("stale menu opened")
+	}
+}
+
+type agentRecorder struct{ calls []string }
+
+func (a *agentRecorder) CreateOwnAgentProfile(_ context.Context, token, key, owner string, profile security.AgentProfile) (string, error) {
+	a.calls = append(a.calls, strings.Join([]string{token, key, owner, profile.Name, profile.Description, profile.Prompt}, "|"))
+	return "agent-123", nil
+}
+
+func TestDirectAgentCreation(t *testing.T) {
+	e := newTopicEnv(t)
+	e.replies, e.comments = "mention", &worldComments{w: e.w}
+	n := e.notifier(t, true, stubEvents{})
+	a := &agentRecorder{}
+	n.d.AgentProfiles, n.d.AgentDirectory = a, a
+	ev := message("text", `{"text":"create 我的 Agent 描述\n第一行\n第二行"}`)
+	m := ev.Event.Message
+	m.RootId, m.ParentId = nil, nil
+	n.receive(t.Context(), ev)
+	m.ChatType = ptr("p2p")
+	m.ParentId = ptr("quoted")
+	n.receive(t.Context(), ev)
+	m.ParentId = nil
+	ev.Event.Sender.SenderType = ptr("app")
+	n.receive(t.Context(), ev)
+	ev.Event.Sender.SenderType = ptr("user")
+	if len(a.calls) != 0 {
+		t.Fatal(a.calls)
+	}
+	for range 2 {
+		n.receive(t.Context(), ev)
+	}
+	want := "tok:lark:u1|lark:agent:om_msg|lark:u1|我的|Agent 描述|第一行\n第二行"
+	if !reflect.DeepEqual(a.calls, []string{want, want}) {
+		t.Fatal(a.calls)
+	}
+	replies := e.f.ops("reply")
+	if len(replies) == 0 || !strings.Contains(fmt.Sprint(replies[len(replies)-1].Body), "agent-123") {
+		t.Fatal(replies)
+	}
+}
+
+func (a *agentRecorder) OwnAgents(context.Context, string) ([]az.DirectoryMember, error) {
+	return []az.DirectoryMember{{Subject: "agent-123", Name: "我的", Active: true, DescriptionVersion: 3}, {Name: "停用"}}, nil
+}
+func (a *agentRecorder) AgentPrompt(context.Context, string, string) (az.AgentPrompt, error) {
+	return az.AgentPrompt{PromptVersion: 5}, nil
+}
+func (a *agentRecorder) SetDescription(_ context.Context, token, key, id, value string, v int64) error {
+	a.calls = append(a.calls, fmt.Sprintf("description %s %s %d", id, value, v))
+	return nil
+}
+func (a *agentRecorder) SetPrompt(_ context.Context, token, key, id, value string, v int64) error {
+	a.calls = append(a.calls, fmt.Sprintf("prompt %s %s %d", id, value, v))
+	return nil
+}
+func TestAgentEdits(t *testing.T) {
+	a := &agentRecorder{}
+	n := Notifier{d: Deps{Vouch: stubVouch{}, AgentProfiles: a, AgentDirectory: a}}
+	for _, s := range []string{"create 无描述\n不能公开", "prompt 停用 x", "description 不存在 x", "prompt 我的", "description 我的 新 描述", "prompt agent-123\n第一行\n第二行"} {
+		n.agentCommand(t.Context(), chat.Inbound{Text: s, Sender: "u1", MessageID: s})
+	}
+	if !reflect.DeepEqual(a.calls, []string{"description agent-123 新 描述 3", "prompt agent-123 第一行\n第二行 5"}) {
+		t.Fatal(a.calls)
 	}
 }

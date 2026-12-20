@@ -19,6 +19,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/record"
+	"github.com/lengzhao/taskloom/cap/security"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
@@ -38,8 +39,24 @@ type Viewer interface {
 	Viewer(context.Context, string) (directory.Viewer, error)
 }
 
-// Deps are the capabilities the notifier reads and acts through. Fourteen
-// fields: following events, reading as a person (vouch + queries), finding
+type WaitEditor interface {
+	Wait(context.Context, string, string, taskcommand.WaitEdit) error
+}
+
+// Private commands use the same verified sender and inbound connection.
+// Keep owner queries separate from the three permitted security commands.
+type AgentProfiles interface {
+	CreateOwnAgentProfile(ctx context.Context, token, key, owner string, profile security.AgentProfile) (string, error)
+	SetDescription(ctx context.Context, token, key, subject, value string, version int64) error
+	SetPrompt(ctx context.Context, token, key, subject, value string, version int64) error
+}
+type AgentDirectory interface {
+	OwnAgents(context.Context, string) ([]az.DirectoryMember, error)
+	AgentPrompt(context.Context, string, string) (az.AgentPrompt, error)
+}
+
+// Deps are the capabilities the notifier reads and acts through.
+// Responsibilities include following events, reading as a person (vouch + queries), finding
 // Feishu members and their Agents, the task owner to start from, the dedup
 // store, the three commands a card button may run (used by the callback
 // route), for topics the project catalog, commit timeline and the names of
@@ -52,10 +69,9 @@ type Viewer interface {
 // connections, so a second plugin would see only some of them (chat replies
 // design section 9). Viewer authorizes disbanding through this same client
 // and store, serialized with group sync to avoid restoring stale bindings.
-type WaitEditor interface {
-	Wait(context.Context, string, string, taskcommand.WaitEdit) error
-}
 type Deps struct {
+	AgentProfiles  AgentProfiles  `json:"agentProfiles"`
+	AgentDirectory AgentDirectory `json:"agentDirectory"`
 	// Optional like chat replies. Card controls share the normal command path.
 	Waits      WaitEditor            `json:"waits"`
 	Viewer     Viewer                `json:"viewer"`
@@ -151,6 +167,9 @@ func New(c Config, d Deps) (*Notifier, error) {
 	c.SetDefaults()
 	if err := c.Validate(); err != nil {
 		return nil, err
+	}
+	if (d.AgentProfiles == nil) != (d.AgentDirectory == nil) {
+		return nil, errors.New("agentProfiles and agentDirectory must be configured together")
 	}
 	if d.Events == nil || d.Vouch == nil || d.Members == nil || d.Tasks == nil || d.Queries == nil ||
 		d.Store == nil || d.Executions == nil || d.Reviews == nil || d.Questions == nil {

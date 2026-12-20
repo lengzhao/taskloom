@@ -382,10 +382,17 @@ func (s *Service) Rename(ctx context.Context, token, key string, in capsecurity.
 	return err
 }
 
+func validDescription(value string) bool {
+	return len([]rune(value)) <= 500 && !strings.ContainsRune(value, 0)
+}
+func validPrompt(value string) bool {
+	return len([]rune(value)) <= 8000 && !strings.ContainsRune(value, 0)
+}
+
 // SetDescription publishes a member's own text, with ownership checked before replay.
 func (s *Service) SetDescription(ctx context.Context, token, key, subject, description string, version int64) error {
 	description = strings.TrimSpace(description)
-	if subject == "" || version < 0 || len([]rune(description)) > 500 || strings.ContainsRune(description, 0) {
+	if subject == "" || version < 0 || !validDescription(description) {
 		return fault.Input(fault.CodeInvalid, "Description")
 	}
 	input := struct {
@@ -408,7 +415,7 @@ func (s *Service) SetDescription(ctx context.Context, token, key, subject, descr
 
 func (s *Service) SetPrompt(ctx context.Context, token, key, subject, prompt string, version int64) error {
 	prompt = strings.TrimSpace(prompt)
-	if subject == "" || version < 0 || len([]rune(prompt)) > 8000 || strings.ContainsRune(prompt, 0) {
+	if subject == "" || version < 0 || !validPrompt(prompt) {
 		return fault.Input(fault.CodeInvalid, "Prompt")
 	}
 	input := struct {

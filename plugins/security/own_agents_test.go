@@ -278,3 +278,46 @@ func TestAgentNamePerOwner(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestCreateOwnAgentProfile(t *testing.T) {
+	v := newEnv(t)
+	zs, _ := owners(t, v)
+	ctx := t.Context()
+	profile := capsecurity.AgentProfile{Name: "助手", Description: "公开描述", Prompt: "第一行\n第二行"}
+	create := func() (string, error) { return v.Security.CreateOwnAgentProfile(ctx, zs, "profile", "zs", profile) }
+	id, err := create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, e := create(); e != nil || again != id {
+		t.Fatal(again, e)
+	}
+	role, err := v.Store.AgentPrompt(ctx, "t", id)
+	if err != nil || role.Prompt != profile.Prompt || role.PromptVersion != 1 {
+		t.Fatal(role, err)
+	}
+	agents, err := v.Store.ListOwnedAgents(ctx, "t", "zs")
+	if err != nil || len(agents) != 1 || agents[0].DescriptionVersion != 1 {
+		t.Fatal(agents, err)
+	}
+	people, err := v.Store.ListActiveMembers(ctx, "t", az.MemberQuery{Subject: id, Limit: 1})
+	if err != nil || len(people) != 1 || people[0].Description != profile.Description {
+		t.Fatal(people, err)
+	}
+	if err = v.Security.SetDescription(ctx, zs, "edit", id, "更新描述", 1); err != nil {
+		t.Fatal(err)
+	}
+	profile.Prompt = "不同内容"
+	if _, err = create(); !errors.Is(err, fault.ErrConflict) {
+		t.Fatal(err)
+	}
+	profile.Name = "无效"
+	profile.Prompt = "x\x00"
+	if _, err = v.Security.CreateOwnAgentProfile(ctx, zs, "invalid", "zs", profile); err == nil {
+		t.Fatal("accepted invalid prompt")
+	}
+	agents, err = v.Store.ListOwnedAgents(ctx, "t", "zs")
+	if err != nil || len(agents) != 1 || agents[0].DescriptionVersion != 2 {
+		t.Fatal(agents, err)
+	}
+}

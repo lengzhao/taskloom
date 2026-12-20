@@ -141,6 +141,15 @@ func (n *Notifier) receive(ctx context.Context, ev *larkim.P2MessageReceiveV1) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, callbackBudget)
 	defer cancel()
+	if n.d.AgentProfiles != nil && in.Direct && in.ParentID == "" && in.RootID == "" &&
+		!in.SenderBot && in.Sender != "" && in.Kind == chat.KindText && len(ev.Event.Message.Mentions) == 0 {
+		if reply := n.agentCommand(ctx, in); reply != "" {
+			if err := n.chat.Port.Notice(ctx, in, reply); err != nil {
+				n.warn("agent command reply failed", in.MessageID, err)
+			}
+			return
+		}
+	}
 	if !in.Direct && in.RootID != "" && in.Kind == chat.KindText && (in.Text == "/menu" || in.Text == "/help" || in.Text == "/ask" || in.Text == "/assign") {
 		if n.c.Topics && !in.SenderBot && in.Sender != "" && (in.Mentioned || n.chat.Replies == chat.RepliesAll) {
 			if err := n.replyMenu(ctx, in); err != nil && !refused(err) {

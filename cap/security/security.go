@@ -8,6 +8,13 @@ import (
 	"github.com/lengzhao/taskloom/cap/authorization"
 )
 
+// AgentProfile supplies initial owner-managed fields. Empty fields start at version zero.
+type AgentProfile struct {
+	Name        string
+	Description string `json:",omitempty"`
+	Prompt      string `json:",omitempty"`
+}
+
 // Administration exposes ordinary authenticated administration, never bootstrap/recovery.
 type Administration interface {
 	CreateUser(ctx context.Context, credential, key string, value UserInput) error

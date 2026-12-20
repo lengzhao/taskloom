@@ -49,9 +49,11 @@
 | GET /session/oauth/{id} | 浏览器跳转到该来源授权（未知来源 404） |
 | GET /session/oauth/{id}/callback | 来源回跳：成功时设置会话 Cookie 并返回跳转到 `app` 的页面；任何失败都 302 到 `app?login=failed`，不区分原因 |
 | POST /account/password | 本人修改密码（CurrentPassword、Password；首次设置不需要旧密码） |
+| GET /account/prompt?subject=… | 仅有效 Agent 的所属人读取角色 Prompt 和 PromptVersion（初始 0）。成员目录不返回这两个字段。 |
+| POST /account/prompt | 仅所属人可写，传 Subject、Prompt（去首尾空白后最多 8000 字，空串清除）、PromptVersion 和幂等键。过期返回 409，成功后版本加一。内容会进入模型及会话记录，请勿写入凭据。 |
 | POST /account/description | 人可编辑本人或自己名下有效 Agent 的能力描述。传 Subject、Description（去首尾空白后最多 500 字，空串清除）、DescriptionVersion（初始 0，取自 /people），带幂等键。版本过期返回 409，成功后版本加一。 |
 | POST /account/profile | 本人改名（Name；留空清除） |
-| GET /me | Tenant、Subject、Name、Kind、CanAdmin |
+| GET /me | Tenant、Subject、Name、Kind、CanAdmin。Agent 本人另返回 Prompt 和 PromptVersion |
 | GET /admin/members | 管理员：本租户用户与 Agent（含停用），无凭证信息 |
 | POST /admin/members | 管理员：设置成员角色与启停（Subject、Role admin/member、Active）；租户取自认证；Agent 不能成为管理员，管理员不能撤销自己 |
 | POST /admin/identities | 管理员：创建用户（需 Password；ID 不能含 `:`，该前缀留给[外部登录](architecture.md#外部登录)）或 Agent（需 OwnerID，为同租户有效用户）；可选 Name 为昵称 |

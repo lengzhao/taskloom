@@ -47,6 +47,21 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		e = m.d.Security.SetDescription(ctx, token, key, in.Subject, *in.Description, *in.DescriptionVersion)
 		return map[string]bool{"ok": e == nil}, e
 	}
+	if strings.HasSuffix(r.URL.Path, "/account/prompt") {
+		var in struct {
+			Subject       string
+			Prompt        *string
+			PromptVersion *int64
+		}
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		if in.Prompt == nil || in.PromptVersion == nil {
+			return nil, fault.Input(fault.CodeInvalid, "Prompt")
+		}
+		e = m.d.Security.SetPrompt(ctx, token, key, in.Subject, *in.Prompt, *in.PromptVersion)
+		return map[string]bool{"ok": e == nil}, e
+	}
 	if strings.HasSuffix(r.URL.Path, "/account/profile") {
 		var in struct{ Name string }
 		if !httpx.Decode(w, r, &in) {

@@ -118,6 +118,13 @@ func (m *Module) Viewer(ctx context.Context, token string) (api.Viewer, error) {
 			return az.ErrForbidden
 		}
 		out = api.Viewer{Tenant: p.Tenant, Subject: p.ID, Name: self[0].Name, Kind: p.Kind, CanAdmin: m.d.Authorization.Check(tx, p, "member.set", p.Tenant) == nil}
+		if p.Kind == "agent" {
+			role, err := m.d.Members.AgentPrompt(tx, p.Tenant, p.ID)
+			if err != nil {
+				return err
+			}
+			out.AgentPrompt = &role
+		}
 		return nil
 	})
 	return out, e
@@ -155,4 +162,19 @@ func (m *Module) OwnAgents(ctx context.Context, token string) ([]az.DirectoryMem
 		return e
 	})
 	return out, e
+}
+
+func (m *Module) AgentPrompt(ctx context.Context, token, subject string) (out az.AgentPrompt, err error) {
+	err = m.d.Transactions.View(ctx, func(tx context.Context) error {
+		p, e := m.d.Identity.Authenticate(tx, token)
+		if e != nil {
+			return e
+		}
+		if e = m.d.Authorization.Check(tx, p, "agent.prompt", subject); e != nil {
+			return e
+		}
+		out, e = m.d.Members.AgentPrompt(tx, p.Tenant, subject)
+		return e
+	})
+	return
 }

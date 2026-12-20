@@ -138,6 +138,7 @@ $('account-directory').onclick = handle(async () => {
       const row = h('section', 'panel', el('strong', memberLabel(m)), el('span', m.Kind === 'agent' ? ' · Agent' : ' · 用户', 'muted small'), text);
       if (viewer.Kind === 'human' && (m.Subject === viewer.Subject || (m.Kind === 'agent' && m.OwnerID === viewer.Subject))) {
         row.append(button('编辑描述', () => editDescription(m, text)));
+        if (m.Kind === 'agent') row.append(button('角色 Prompt', () => editAgentPrompt(m)));
       }
       list.append(row);
     }
@@ -165,6 +166,28 @@ function editDescription(m, text) {
       m.Description = description;
       m.DescriptionVersion++;
       text.textContent = description || '暂无描述';
+      dialog.close();
+    } catch (e) { error.textContent = e.message }
+  });
+  input.focus();
+}
+
+async function editAgentPrompt(m) {
+  const role = await api('/account/prompt?subject=' + encodeURIComponent(m.Subject));
+  const input = el('textarea');
+  input.rows = 14;
+  input.value = role.Prompt || '';
+  input.placeholder = '说明角色职责、工作方式、交付要求和职责边界';
+  const error = el('p', '', 'muted small');
+  const form = h('form', null, field('角色 Prompt（最多 8000 字，留空清除）', input),
+    el('p', 'AgentKit 首次派发每个任务时读取，进程重启后会重新读取。内容会进入模型、会话历史和消息日志，请勿填写密钥。', 'muted small'), error,
+    h('div', 'actions', el('button', '保存', 'primary')));
+  const dialog = openDialog('角色 Prompt · ' + memberLabel(m), form);
+  form.onsubmit = handle(async () => {
+    const Prompt = input.value.trim();
+    if ([...Prompt].length > 8000) { error.textContent = '不能超过 8000 字'; return }
+    try {
+      await api('/account/prompt', 'POST', { Subject: m.Subject, Prompt, PromptVersion: role.PromptVersion });
       dialog.close();
     } catch (e) { error.textContent = e.message }
   });

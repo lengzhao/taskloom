@@ -25,6 +25,7 @@ type MemberReader interface {
 type MemberStore interface {
 	MemberReader
 	UpdateDescription(ctx context.Context, tenant, subject, description string, version int64) (bool, error)
+	UpdatePrompt(ctx context.Context, tenant, subject, prompt string, version int64) (bool, error)
 	SetMember(ctx context.Context, value Member) error
 }
 
@@ -109,6 +110,7 @@ type MemberQuery struct {
 
 // MemberDirectory is the read-only capability needed by task member selectors.
 type MemberDirectory interface {
+	AgentPrompt(ctx context.Context, tenant, subject string) (AgentPrompt, error)
 	MemberReader
 	ListActiveMembers(ctx context.Context, tenant string, q MemberQuery) ([]MemberOption, error)
 	ListMembers(ctx context.Context, tenant string) ([]DirectoryMember, error)
@@ -120,4 +122,9 @@ type MemberDirectory interface {
 type DirectoryMember struct {
 	Subject, Name, Kind, OwnerID, Role string
 	Active                             bool
+}
+
+type AgentPrompt struct {
+	Prompt        string
+	PromptVersion int64
 }

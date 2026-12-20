@@ -195,6 +195,7 @@ function agentRow(a) {
   });
   const menu = moreMenu([
     rename,
+    ['角色 Prompt', () => editAgentPrompt(a)],
     ['作废凭证', async () => {
       if (!await confirmDialog('作废「' + label + '」的凭证？执行端会在下次请求时被拒绝。')) return;
       await api(path + '/credentials/revoke', 'POST', {});

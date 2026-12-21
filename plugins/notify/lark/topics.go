@@ -41,7 +41,7 @@ func (n *Notifier) topic(ctx context.Context, taskID string) error {
 	if err != nil || t.ProjectID == "" {
 		return err
 	}
-	view, err := n.read(ctx, t.Owner, taskID)
+	view, err := n.d.Queries.ReadForNotification(ctx, tenant, taskID)
 	if err != nil {
 		if refused(err) {
 			slog.Default().Warn("lark notify: task unreadable as its owner; topic skipped",
@@ -304,15 +304,7 @@ func (n *Notifier) refreshRoot(ctx context.Context, tp notify.TaskTopic, force b
 		tp.Dirty = true
 		return save()
 	}
-	t, err := n.d.Tasks.GetTask(ctx, n.c.Tenant, tp.TaskID)
-	if err != nil {
-		if !errors.Is(err, fault.ErrNotFound) {
-			return tp, err
-		}
-		tp.Dirty = false
-		return save()
-	}
-	view, err := n.read(ctx, t.Owner, tp.TaskID)
+	view, err := n.d.Queries.ReadForNotification(ctx, n.c.Tenant, tp.TaskID)
 	if err != nil {
 		if !refused(err) {
 			return tp, err

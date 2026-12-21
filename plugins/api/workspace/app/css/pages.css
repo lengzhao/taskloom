@@ -46,6 +46,7 @@ label.check input { width: auto }
 .setup-row:last-child { border-bottom: 0 }
 .setup-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap }
 .setup-name { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap }
+.agent-description { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere }
 .setup-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
 .setup-slot:not(:empty) { margin-top: 10px }
 .connect-pre { margin: 10px 0 0; padding: 8px 10px; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r) }

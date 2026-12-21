@@ -672,6 +672,9 @@ func TestTopicParentLineOnChildDone(t *testing.T) {
 	e := newTopicEnv(t)
 	e.w.addTask("p", "p1", 0)
 	e.w.addTask("c", "p1", 0)
+	child := e.w.tasks["c"]
+	child.Owner = "agent-atlas"
+	e.w.tasks["c"] = child
 	e.w.parent["c"] = "p"
 	n := e.notifier(t, true, stubEvents{})
 	mustTopic(t, n, "p")
@@ -1443,4 +1446,8 @@ func TestIntakeCardTitle(t *testing.T) {
 		}
 		mustContain(t, "card", fmt.Sprint(card), v.Task.Title, "请确认", "交给 Agent", "自己处理")
 	}
+}
+
+func (q worldQueries) ReadForNotification(ctx context.Context, _ string, id string) (taskview.View, error) {
+	return q.Read(ctx, "tok:"+q.w.tasks[id].Owner, id, taskview.TimelineFilter{Limit: 1})
 }

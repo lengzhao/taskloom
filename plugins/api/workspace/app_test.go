@@ -66,7 +66,7 @@ func TestAppUploadsSkill(t *testing.T) {
 // tasks it handles.
 func TestAppManagesOwnAgents(t *testing.T) {
 	s := string(page)
-	for _, want := range []string{"新建 Agent", "'/agents'", "/credentials/revoke", "作废凭证", "/account/credential", "签发新凭证", "/account/credential/revoke", "moreMenu", "凭证与 Agent", "issuedCredentialView", "你名下还没有 Agent", "nav-agent-setup", "'agent-setup'", "renderAgentSetup", "查看任务"} {
+	for _, want := range []string{"新建 Agent", "'/agents'", "/credentials/revoke", "作废凭证", "/account/credential", "签发新凭证", "/account/credential/revoke", "moreMenu", "凭证与 Agent", "issuedCredentialView", "你名下还没有 Agent", "nav-agent-setup", "'agent-setup'", "renderAgentSetup", "查看任务", "editDescription(a, description)", "editAgentPrompt(a)", "a.Description || "} {
 		if !strings.Contains(s, want) {
 			t.Errorf("page lacks %q", want)
 		}

@@ -24,6 +24,7 @@ import (
 // TaskSource narrows inbox reads to possible actors; it grants no access.
 type TaskSource interface {
 	taskwait.Reader
+	identity.PrincipalReader
 	task.Lister
 	InboxCandidates(ctx context.Context, tenant, subject, after string, limit int) ([]task.Task, error)
 }
@@ -75,6 +76,24 @@ func NewQuery(d QueryDeps) (*Query, error) {
 }
 
 func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.TimelineFilter) (taskview.View, error) {
+	return s.read(ctx, taskID, filter, func(tx context.Context) (identity.Principal, error) {
+		return s.d.Identity.Authenticate(tx, token)
+	})
+}
+
+// ReadForNotification resolves only the current owner inside the read transaction.
+// It never issues credentials or accepts a caller-selected viewer.
+func (s *Query) ReadForNotification(ctx context.Context, tenant, taskID string) (taskview.View, error) {
+	return s.read(ctx, taskID, taskview.TimelineFilter{Limit: 1}, func(tx context.Context) (identity.Principal, error) {
+		t, err := s.d.Tasks.GetTask(tx, tenant, taskID)
+		if err != nil {
+			return identity.Principal{}, err
+		}
+		return s.d.Tasks.Resolve(tx, tenant, t.Owner)
+	})
+}
+
+func (s *Query) read(ctx context.Context, taskID string, filter taskview.TimelineFilter, viewer func(context.Context) (identity.Principal, error)) (taskview.View, error) {
 	var view taskview.View
 	if filter.Before < 0 {
 		return view, fault.Input(fault.CodeInvalid, "before")
@@ -91,7 +110,7 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 	}
 	e := s.d.Transactions.View(ctx, func(tx context.Context) error {
 		out := &view.Snapshot
-		p, e := s.d.Identity.Authenticate(tx, token)
+		p, e := viewer(tx)
 		if e != nil {
 			return e
 		}

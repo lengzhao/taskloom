@@ -745,6 +745,10 @@ func TestOwnAgentRoutes(t *testing.T) {
 	if n := bytes.Count(list.Body.Bytes(), []byte(`"Subject":"agent-`)); n != 1 || !bytes.Contains(list.Body.Bytes(), []byte(id)) {
 		t.Fatal("list", list.Body.String())
 	}
+	must(request(alice.Secret, "POST", "/account/description", "agent-desc", map[string]any{"Subject": id, "Description": "开发", "DescriptionVersion": 0}), 200)
+	if data := request(alice.Secret, "GET", "/agents", "", nil).Body.Bytes(); !bytes.Contains(data, []byte(`"Description":"开发"`)) || !bytes.Contains(data, []byte(`"DescriptionVersion":1`)) {
+		t.Fatal(string(data))
+	}
 	// Others see none of Alice's Agents.
 	if l := request(bob.Secret, "GET", "/agents", "", nil); l.Code != 200 || bytes.Contains(l.Body.Bytes(), []byte(id)) {
 		t.Fatal("bob list", l.Body.String())

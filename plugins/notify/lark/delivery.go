@@ -37,7 +37,7 @@ func (n *Notifier) reconcile(ctx context.Context, taskID string) error {
 	switch {
 	case err == nil:
 		title = t.Title
-		view, err := n.read(ctx, t.Owner, taskID)
+		view, err := n.d.Queries.ReadForNotification(ctx, tenant, taskID)
 		switch {
 		case err == nil:
 			owned = &view

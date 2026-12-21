@@ -55,6 +55,12 @@ type AgentDirectory interface {
 	AgentPrompt(context.Context, string, string) (az.AgentPrompt, error)
 }
 
+// NotificationQueries adds an owner-only read for background notifications.
+type NotificationQueries interface {
+	taskview.Queries
+	ReadForNotification(context.Context, string, string) (taskview.View, error)
+}
+
 // Deps are the capabilities the notifier reads and acts through.
 // Responsibilities include following events, reading as a person (vouch + queries), finding
 // Feishu members and their Agents, the task owner to start from, the dedup
@@ -83,7 +89,7 @@ type Deps struct {
 	Vouch      identity.Voucher      `json:"vouch"`
 	Members    Directory             `json:"members"`
 	Tasks      TaskFacts             `json:"tasks"`
-	Queries    taskview.Queries      `json:"queries"`
+	Queries    NotificationQueries   `json:"queries"`
 	Store      notify.Store          `json:"store"`
 	Executions execution.Commands    `json:"executions"`
 	Reviews    acceptance.Commands   `json:"reviews"`

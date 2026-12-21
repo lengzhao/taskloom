@@ -72,7 +72,7 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| GET /agents | 调用者名下全部 Agent（含已停用）`[{Subject, Name, Kind, OwnerID, Role, Active}]`；只对人类开放 |
+| GET /agents | 调用者名下全部 Agent（含已停用）`[{Subject, Name, Kind, OwnerID, Role, Active, DescriptionVersion?, Description?}]`（描述版本缺省为 0）；只对人类开放 |
 | POST /agents | 新建（Name）；返回 `{Subject}`，Subject 由服务端生成（`agent-` 加 12 位小写十六进制），客户端不传 ID 与所属人；所属人固定为调用者。有效 Agent 已满 10 个返回 409 `agent_limit`，停用的不计；同一键重放不重复建、不重复计数 |
 | POST /agents/{id}/credentials | 签发凭证（ExpiresAt，规则与 [`POST /admin/credentials`](#会话身份与管理)相同，最长 365 天）；返回 `{ID, Secret, ExpiresAt}`，明文只在首次响应出现，重放 `Secret` 为空。签发替换该 Agent 原有的凭证，旧执行端下次请求即被拒绝 |
 | POST /agents/{id}/credentials/revoke | 作废该 Agent 的凭证（请求体为 `{}`，空体按格式错误拒绝） |

@@ -2,12 +2,14 @@ package lark
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/lengzhao/taskloom/cap/catalog"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
+	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
@@ -45,7 +47,7 @@ func TestDirectTaskCards(t *testing.T) {
 	if len(replies) != 3 {
 		t.Fatal(replies)
 	}
-	mustContain(t, "menu", fmt.Sprint(replies[0].Body), "创建任务", "dm_create", "我的任务")
+	mustContain(t, "menu", fmt.Sprint(replies[0].Body), "创建任务", "dm_create", "我的任务", "column_set")
 	mustContain(t, "inbox", fmt.Sprint(replies[2].Body), "全部待办", "owner=me")
 	a := action{OperatorID: "u2", OpenMessageID: "card", EventID: "event", Value: cbValue{A: "dm_create", S: "lark:u1"}}
 	if kind, _ := n.act(ctx, a); kind != chat.ToastError || len(e.f.ops("send")) != 0 {
@@ -57,6 +59,38 @@ func TestDirectTaskCards(t *testing.T) {
 	}
 	form := fmt.Sprint(e.f.ops("send")[0].Body)
 	mustContain(t, "form", form, "我的项目", "dm_submit", "criteria", "assignee")
+	var payload struct {
+		Body struct {
+			Elements []struct {
+				Elements []struct {
+					Name     string
+					Type     string `json:"input_type"`
+					Required bool
+					Rows     int
+					Width    string
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(e.f.ops("send")[0].Body["content"].(string)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, block := range payload.Body.Elements {
+		for _, field := range block.Elements {
+			if field.Name == "goal" || field.Name == "criteria" {
+				count++
+				if field.Type != "multiline_text" || field.Width != "fill" || field.Rows < 2 || field.Required != (field.Name == "goal") {
+					t.Fatal(field)
+				}
+			} else if field.Type == "multiline_text" {
+				t.Fatal(field)
+			}
+		}
+	}
+	if count != 2 {
+		t.Fatal(count)
+	}
 	if strings.Contains(form, "已归档") || strings.Contains(form, "其他项目") {
 		t.Fatal(form)
 	}
@@ -64,14 +98,14 @@ func TestDirectTaskCards(t *testing.T) {
 	if kind, _ := n.act(ctx, a); kind != chat.ToastError || len(r.calls) > 0 {
 		t.Fatal("empty form accepted")
 	}
-	a.FormValue = map[string]any{"title": " 测试 ", "goal": "目标", "criteria": "标准", "assignee": "lark:u2", "project": "p"}
+	a.FormValue = map[string]any{"title": " 测试 ", "goal": "目标\n第二行", "criteria": "标准\n第二条", "assignee": "lark:u2", "project": "p"}
 	for _, event := range []string{"click1", "click2"} {
 		a.EventID = event
 		if kind, msg := n.act(ctx, a); kind != chat.ToastSuccess {
 			t.Fatal(msg)
 		}
 	}
-	if len(r.calls) != 2 || r.calls[0] != r.calls[1] || r.calls[0] != "tok:lark:u1|lark:dm_submit:card|p|测试|目标|标准|lark:u2|" {
+	if len(r.calls) != 2 || r.calls[0] != r.calls[1] || r.calls[0] != "tok:lark:u1|lark:dm_submit:card|p|测试|目标\n第二行|标准\n第二条|lark:u2|" {
 		t.Fatal(r.calls)
 	}
 	updates := e.f.ops("update")
@@ -118,4 +152,46 @@ func TestDirectAgentCard(t *testing.T) {
 	if len(r.calls) != 1 || strings.Contains(fmt.Sprint(e.f.ops("update")), "私密内容") {
 		t.Fatal("invalid receipt")
 	}
+}
+
+func TestInboxCardLayout(t *testing.T) {
+	n := &Notifier{}
+	rows := make([]taskview.Summary, 5)
+	for i, actor := range []taskview.Actor{taskview.ActorOwner, taskview.ActorAssignee, taskview.ActorAddressee, taskview.ActorReviewer, ""} {
+		rows[i].NextActor = actor
+		rows[i].ForMe = actor != ""
+		rows[i].Task.ID = fmt.Sprintf("t%d", i)
+		rows[i].Task.Title = strings.Repeat("长标题", 15) + "[完整结尾](链接)"
+	}
+	rows[4].Position.WaitingOnSubtasks = true
+	var payload struct {
+		Body struct {
+			Elements []struct {
+				Tag     string
+				Columns []struct {
+					Elements []struct {
+						Tag  string
+						Text struct{ Tag, Content string }
+					}
+				}
+			}
+		}
+	}
+	body := n.inboxCard(rows, false)
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "inbox", string(body), "我的待办 · 5 条", "#/task/t4")
+	for i, want := range []string{"去分配", "去处理", "去回答", "去验收", "看进度"} {
+		cols := payload.Body.Elements[i].Columns
+		title, action := cols[0].Elements[0], cols[1].Elements[0]
+		if title.Text.Tag != "plain_text" || title.Text.Content != rows[i].Task.Title || action.Tag != "button" || action.Text.Content != want {
+			t.Fatal(i, title, action)
+		}
+	}
+	if len(payload.Body.Elements[6].Columns) != 3 {
+		t.Fatal("missing navigation row")
+	}
+	mustContain(t, "paged", string(n.inboxCard(rows, true)), "前 5 条")
+	mustContain(t, "short", string(n.inboxCard(rows[:4], false)), "我的待办 · 4 条")
 }

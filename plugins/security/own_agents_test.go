@@ -297,7 +297,7 @@ func TestCreateOwnAgentProfile(t *testing.T) {
 		t.Fatal(role, err)
 	}
 	agents, err := v.Store.ListOwnedAgents(ctx, "t", "zs")
-	if err != nil || len(agents) != 1 || agents[0].DescriptionVersion != 1 {
+	if err != nil || len(agents) != 1 || agents[0].Description != profile.Description || agents[0].DescriptionVersion != 1 {
 		t.Fatal(agents, err)
 	}
 	people, err := v.Store.ListActiveMembers(ctx, "t", az.MemberQuery{Subject: id, Limit: 1})

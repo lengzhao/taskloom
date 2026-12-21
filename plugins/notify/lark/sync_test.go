@@ -46,6 +46,9 @@ func (e stubEvents) ReadEvents(_ context.Context, tenant string, after int64, _ 
 type stubVouch struct{}
 
 func (stubVouch) Vouch(_ context.Context, _, subject, _ string) (string, func(), error) {
+	if subject == "agent-atlas" {
+		return "", nil, az.ErrForbidden
+	}
 	return "tok:" + subject, func() {}, nil
 }
 
@@ -443,4 +446,8 @@ func TestSyncAccessChangeOnTaskReconcilesThatTask(t *testing.T) {
 			t.Fatalf("%s: t1 not reconciled: %v cursor %d", c.resource, st.rows, st.cursor)
 		}
 	}
+}
+
+func (q stubQueries) ReadForNotification(ctx context.Context, _ string, id string) (taskview.View, error) {
+	return q.Read(ctx, "tok:"+"lark:owner", id, taskview.TimelineFilter{Limit: 1})
 }

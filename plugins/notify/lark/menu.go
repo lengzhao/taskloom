@@ -82,13 +82,17 @@ func (n *Notifier) taskMenu(ctx context.Context, v taskview.View, root string) [
 	buttons = append(buttons, linkButton(n.link(v.Task.ID)))
 	var rows []any
 	for row := range slices.Chunk(buttons, 4) {
-		var columns []obj
-		for _, button := range row {
-			columns = append(columns, obj{"tag": "column", "width": "auto", "elements": []obj{button}})
-		}
-		rows = append(rows, obj{"tag": "column_set", "flex_mode": "flow", "columns": columns})
+		rows = append(rows, buttonRow(row...))
 	}
 	return card("["+status+"] "+v.Task.Title, topicTemplate(status), rows)
+}
+
+func buttonRow(buttons ...obj) obj {
+	var columns []obj
+	for _, button := range buttons {
+		columns = append(columns, obj{"tag": "column", "width": "auto", "elements": []obj{button}})
+	}
+	return obj{"tag": "column_set", "flex_mode": "flow", "columns": columns}
 }
 
 // A shortcut has no pinned action. A button must still match the exact

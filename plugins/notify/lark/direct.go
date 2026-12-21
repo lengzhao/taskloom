@@ -3,6 +3,7 @@ package lark
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -35,6 +36,11 @@ func pageButton(label, url string) obj {
 	return b
 }
 
+func taskTextArea(name, placeholder string, required bool, rows int) obj {
+	return obj{"tag": "input", "name": name, "placeholder": text(placeholder), "required": required,
+		"input_type": "multiline_text", "width": "fill", "rows": rows, "auto_resize": true, "max_rows": 10}
+}
+
 func optionalInput(name, label string) obj {
 	b := input(name, label)
 	b["required"] = false
@@ -46,16 +52,18 @@ func (n *Notifier) directCommand(ctx context.Context, in chat.Inbound) bool {
 	var body []byte
 	switch in.Text {
 	case "/help":
-		var items []any
+		var buttons []obj
 		if n.d.TaskCreator != nil {
-			items = append(items, directButton("创建任务", "dm_create", subject, false))
+			buttons = append(buttons, directButton("创建任务", "dm_create", subject, false))
 		}
-		items = append(items, directButton("我的任务", "dm_tasks", subject, false))
+		buttons = append(buttons, directButton("我的任务", "dm_tasks", subject, false))
 		if n.d.AgentProfiles != nil {
-			items = append(items, directButton("管理 Agent", "dm_agent", subject, false))
+			buttons = append(buttons, directButton("管理 Agent", "dm_agent", subject, false))
 		}
-		items = append(items, obj{"tag": "div", "text": text("引用任务卡片回复可留言，引用提问卡片可回答。")})
-		body = card("Taskloom · 私聊助手", "blue", items)
+		body = card("Taskloom · 私聊助手", "blue", []any{
+			buttonRow(buttons...),
+			obj{"tag": "div", "text": obj{"tag": "plain_text", "text_size": "notation", "text_color": "grey", "content": "引用任务卡片留言，引用提问卡片回答。"}},
+		})
 	case "/tasks", "/create", "/agent":
 		if in.Text == "/create" && n.d.TaskCreator == nil || in.Text == "/agent" && n.d.AgentProfiles == nil {
 			return false
@@ -101,19 +109,59 @@ func (n *Notifier) directPage(ctx context.Context, subject, action string) ([]by
 	if action == "dm_create" {
 		return n.taskForm(ctx, token, subject)
 	}
-	rows, _, err := n.d.Queries.List(ctx, token, taskview.ListFilter{Mine: true, Limit: 5})
+	rows, next, err := n.d.Queries.List(ctx, token, taskview.ListFilter{Mine: true, Limit: 5})
 	if err != nil {
 		return nil, err
 	}
-	var items []any
-	for _, row := range rows {
-		items = append(items, pageButton(truncate(row.Task.Title, 32), n.link(row.Task.ID)))
+	return n.inboxCard(rows, next != ""), nil
+}
+
+func inboxAction(row taskview.Summary) string {
+	if row.ForMe {
+		switch row.NextActor {
+		case taskview.ActorReviewer:
+			return "去验收"
+		case taskview.ActorOwner:
+			return "去分配"
+		case taskview.ActorAddressee:
+			return "去回答"
+		case taskview.ActorAssignee:
+			return "去处理"
+		}
 	}
+	if row.Position.WaitingOnSubtasks {
+		return "看进度"
+	}
+	return "查看"
+}
+
+func (n *Notifier) inboxCard(rows []taskview.Summary, more bool) []byte {
+	title := "我的待办"
+	var items []any
 	if len(rows) == 0 {
 		items = append(items, obj{"tag": "div", "text": text("目前没有待办任务。")})
+	} else if more {
+		title += fmt.Sprintf(" · 前 %d 条", len(rows))
+	} else {
+		title += fmt.Sprintf(" · %d 条", len(rows))
 	}
-	items = append(items, pageButton("全部待办", n.c.AppURL+"#/inbox"), pageButton("我负责的", n.c.AppURL+"#/tasks?owner=me"), pageButton("我处理的", n.c.AppURL+"#/tasks?assignee=me"))
-	return card("我的任务 · 待办前 5 条", "blue", items), nil
+	for _, row := range rows {
+		// Keep user titles as wrapping plain text. The button only opens the task.
+		items = append(items, obj{"tag": "column_set", "flex_mode": "none", "columns": []obj{
+			{"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center", "elements": []obj{
+				{"tag": "div", "text": text(row.Task.Title)},
+			}},
+			{"tag": "column", "width": "auto", "vertical_align": "center", "elements": []obj{
+				pageButton(inboxAction(row), n.link(row.Task.ID)),
+			}},
+		}})
+	}
+	items = append(items, obj{"tag": "hr"}, buttonRow(
+		pageButton("全部待办", n.c.AppURL+"#/inbox"),
+		pageButton("我负责的", n.c.AppURL+"#/tasks?owner=me"),
+		pageButton("我处理的", n.c.AppURL+"#/tasks?assignee=me"),
+	))
+	return card(title, "blue", items)
 }
 
 func (n *Notifier) taskForm(ctx context.Context, token, subject string) ([]byte, error) {
@@ -165,7 +213,9 @@ func (n *Notifier) taskForm(ctx context.Context, token, subject string) ([]byte,
 		obj{"tag": "div", "text": text("你是负责人。项目成员可查看任务，提交后标题、目标和验收标准不可修改。")},
 		obj{"tag": "form", "name": "new_task", "elements": []any{
 			obj{"tag": "select_static", "name": "project", "placeholder": text("选择项目"), "required": true, "options": opts},
-			input("title", "任务标题"), input("goal", "要达成什么目标？"), optionalInput("criteria", "验收标准（选填）"),
+			input("title", "任务标题"),
+			taskTextArea("goal", "任务内容和目标", true, 4),
+			taskTextArea("criteria", "验收标准（选填，可分行填写）", false, 3),
 			obj{"tag": "select_static", "name": "assignee", "placeholder": text("处理人（选填，默认不分配）"), "options": people},
 			directButton("确认创建", "dm_submit", subject, true),
 		}},

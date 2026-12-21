@@ -15,6 +15,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
 	capsecurity "github.com/lengzhao/taskloom/cap/security"
+	"github.com/lengzhao/taskloom/cap/task"
 	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	changes "github.com/lengzhao/taskloom/plugins/changes"
@@ -385,5 +386,41 @@ func TestReplayReturnsSameRefAndReceiptStoresNoFacts(t *testing.T) {
 				t.Fatal("receipt stores derivable facts", op, k)
 			}
 		}
+	}
+}
+
+func TestNotificationReadsCurrentAgentOwner(t *testing.T) {
+	ctx := t.Context()
+	svc, sec, admin, db := fixtureWithStore(t)
+	agent, err := sec.CreateOwnAgent(ctx, admin, "agent", "u", "Atlas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := flow.New(flow.Config{}, flow.Deps{Waits: db, Positions: db, Results: db, Reviews: db, Questions: db, Commits: db, Plan: db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk := task.Task{Tenant: "t", ID: "child", Owner: agent}
+	if err = db.Do(ctx, func(tx context.Context) error {
+		if err := db.CreateTask(tx, tk); err != nil {
+			return err
+		}
+		_, err := f.Initialize(tx, tk, "manual")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := svc.q.ReadForNotification(ctx, "t", tk.ID)
+	if err != nil || v.Viewer != agent {
+		t.Fatalf("viewer %q, error %v", v.Viewer, err)
+	}
+	if _, err = svc.q.ReadForNotification(ctx, "other", tk.ID); !errors.Is(err, fault.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if err = sec.SetMember(ctx, admin, "disable-agent", az.Member{Tenant: "t", Subject: agent, Role: "member", Active: false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.q.ReadForNotification(ctx, "t", tk.ID); !errors.Is(err, az.ErrForbidden) {
+		t.Fatal(err)
 	}
 }

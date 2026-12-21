@@ -195,7 +195,6 @@ function agentRow(a) {
   });
   const menu = moreMenu([
     rename,
-    ['角色 Prompt', () => editAgentPrompt(a)],
     ['作废凭证', async () => {
       if (!await confirmDialog('作废「' + label + '」的凭证？执行端会在下次请求时被拒绝。')) return;
       await api(path + '/credentials/revoke', 'POST', {});
@@ -206,7 +205,13 @@ function agentRow(a) {
       await api(path + '/active', 'POST', { Active: false }); issuedViews.delete(subject); await refreshOwnAgents();
     }, 'danger-link'],
   ]);
-  return setupRow(title, [state], [tasks, ...controls, menu], slot);
+  a.DescriptionVersion ??= 0;
+  const description = el('p', a.Description || '暂无描述', 'agent-description muted small');
+  const edit = button('编辑描述', () => editDescription(a, description), 'link');
+  const prompt = button('角色 Prompt', () => editAgentPrompt(a), 'link');
+  const row = setupRow(title, [state], [tasks, edit, prompt, ...controls, menu], slot);
+  slot.before(description);
+  return row;
 }
 async function renameAgent(a, path) {
   const name = await promptDialog({ title: '改名', label: '「' + a.Subject + '」的名称（最多 64 个字符）', value: a.Name || '', required: true, maxlength: 64 });

@@ -181,7 +181,7 @@ func (s *Store) ListOwnedAgents(ctx context.Context, tenant, owner string) ([]az
 		return out, nil
 	}
 	e := s.use(ctx, false, func(db *gorm.DB) error {
-		return db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.role, m.active, m.description_version").
+		return db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.role, m.active, m.description, m.description_version").
 			Joins("JOIN principal_rows AS p ON p.tenant = m.tenant AND p.subject = m.subject").
 			Where("m.tenant = ? AND m.role IN ? AND p.kind = ? AND p.owner_id = ?", tenant, []string{"member", "admin"}, "agent", owner).
 			Order("m.subject").Scan(&out).Error

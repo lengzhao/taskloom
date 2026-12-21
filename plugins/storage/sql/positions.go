@@ -6,6 +6,7 @@ import (
 
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/task"
 	"gorm.io/gorm"
 )
 
@@ -56,4 +57,37 @@ func (s *Store) SavePosition(ctx context.Context, p flow.Position) error {
 		}
 		return nil
 	})
+}
+
+// HandlesProject requires a live assignment and continuing participation.
+// Task and position share the tenant-scoped key. Neither stores derived grants.
+func (s *Store) HandlesProject(ctx context.Context, tenant, project, subject string) (bool, error) {
+	var rows []struct{ TaskData, PositionData []byte }
+	err := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.Table("assignment_rows a").Select("t.data AS task_data, p.data AS position_data").
+			Joins("JOIN task_rows t ON t.row_key=a.row_key").
+			Joins("JOIN position_rows p ON p.row_key=t.row_key").
+			Joins("JOIN participant_rows r ON r.tenant=t.tenant AND r.task_id=t.id AND r.subject=a.subject").
+			Where("t.tenant=? AND a.subject=?", tenant, subject).Scan(&rows).Error
+	})
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		var pos flow.Position
+		if err := json.Unmarshal(row.PositionData, &pos); err != nil {
+			return false, err
+		}
+		if pos.Status != flow.PhaseActive {
+			continue
+		}
+		var t task.Task
+		if err := decodeTask(row.TaskData, &t); err != nil {
+			return false, err
+		}
+		if project != "" && t.ProjectID == project {
+			return true, nil
+		}
+	}
+	return false, nil
 }

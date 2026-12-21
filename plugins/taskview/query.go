@@ -182,7 +182,10 @@ func (s *Query) Read(ctx context.Context, token, taskID string, filter taskview.
 			if e != nil {
 				return e
 			}
-			out.Viewer, out.ForMe = p.ID, waitsOn(p, t, *out)
+			out.Viewer = p.ID
+			if out.ForMe, e = s.forMe(tx, p, t, *out); e != nil {
+				return e
+			}
 			if out.Participants, e = s.d.Participants.ListParticipants(tx, t.Tenant, t.ID); e != nil {
 				return e
 			}

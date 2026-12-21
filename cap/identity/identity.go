@@ -13,7 +13,7 @@ type Principal struct {
 	Tenant  string
 	ID      string
 	Kind    string // human or agent
-	OwnerID string // attribution only, never inherited permissions
+	OwnerID string // attribution for explicit business rules, never blanket delegation
 	// Name is an optional display name; empty shows the ID. Business facts,
 	// audit and history use ID only.
 	Name string

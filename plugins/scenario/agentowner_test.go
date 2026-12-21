@@ -22,7 +22,7 @@ func TestOwnerFollowsAndTakesOverOwnAgentsWork(t *testing.T) {
 		t.Fatal(e)
 	}
 	create := func(key string) string {
-		leadProject := f.testProject(t, lead, "leadProject")
+		leadProject := f.testProject(t, lead, "leadProject"+key)
 		v, e := f.tasks.Create(f.ctx, lead, key, taskcommand.Create{ProjectID: leadProject, Title: key, Goal: "g", Assignee: "bot"})
 		if e != nil {
 			t.Fatal(e)
@@ -66,5 +66,39 @@ func TestOwnerFollowsAndTakesOverOwnAgentsWork(t *testing.T) {
 	}
 	if _, e = f.ex.Assign(f.ctx, boss, "late", execution.Assignment{TaskID: other, Subject: "boss"}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("owner reassigned through a deactivated Agent", e)
+	}
+}
+
+func TestTemporaryProjectReadDoesNotGrantWriteOrWake(t *testing.T) {
+	f := setup(t, nil)
+	lead := f.human(t, "external")
+	project := f.testProject(t, lead, "outside")
+	create := func(key, assignee string) string {
+		v, err := f.tasks.Create(f.ctx, lead, key, taskcommand.Create{ProjectID: project, Title: key, Goal: "g", Assignee: assignee})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Task.ID
+	}
+	sibling := create("sibling", "")
+	if f.visible(f.agent, sibling) {
+		t.Fatal("inherited admin access")
+	}
+	id := create("work", "agent")
+	if !f.visible(f.agent, sibling) {
+		t.Fatal("missing temporary read")
+	}
+	if err := f.comment(f.agent, "write", sibling); !errors.Is(err, az.ErrForbidden) {
+		t.Fatal("read granted write", err)
+	}
+	v, err := f.query.Read(f.ctx, f.agent, id, taskview.TimelineFilter{})
+	if err != nil || v.ForMe {
+		t.Fatal("external assignment triggered automatic work", err)
+	}
+	if _, err = f.ex.Assign(f.ctx, lead, "transfer", execution.Assignment{TaskID: id, Subject: "external"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.visible(f.agent, sibling) {
+		t.Fatal("grant survived reassignment")
 	}
 }

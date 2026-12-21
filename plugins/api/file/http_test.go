@@ -68,8 +68,11 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(e)
 	}
 	f := &fixture{t: t, srv: srv, dir: filepath.Join(dir, "files"), owner: issued.Secret}
+	if err := sec.CreateUser(ctx, f.owner, "external", capsecurity.UserInput{Tenant: "t", Username: "external", Password: "ExternalUser123!"}); err != nil {
+		t.Fatal(err)
+	}
 	for i, name := range []string{"agent", "other"} {
-		if e = sec.Create(ctx, f.owner, "create-"+name, identity.Principal{Tenant: "t", ID: name, Kind: "agent", OwnerID: "owner"}); e != nil {
+		if e = sec.Create(ctx, f.owner, "create-"+name, identity.Principal{Tenant: "t", ID: name, Kind: "agent", OwnerID: "external"}); e != nil {
 			t.Fatal(e)
 		}
 		c, e := sec.Issue(ctx, f.owner, "issue-"+name, capsecurity.IssueInput{Tenant: "t", Subject: name, ExpiresAt: time.Now().Add(time.Hour)})

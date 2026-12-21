@@ -103,25 +103,26 @@ func TestRequiredSubtaskGatesParentSubmission(t *testing.T) {
 
 func TestHiddenSubtaskRevealsNothing(t *testing.T) {
 	f := setup(t, nil)
+	guest := f.human(t, "guest")
 	parent := f.named(t, "parent")
 	child, err := f.tasks.Create(f.ctx, f.owner, "child", taskcommand.Create{Title: "child", Goal: "g", ParentID: parent.Task.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", taskcommand.Participation{TaskID: parent.Task.ID, Subject: "agent", Present: true}); e != nil {
+	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", taskcommand.Participation{TaskID: parent.Task.ID, Subject: "guest", Present: true}); e != nil {
 		t.Fatal(e)
 	}
 	if _, err := f.controls.Cancel(f.ctx, f.owner, "cancel-hidden", flow.Cancel{TaskID: child.Task.ID}); err != nil {
 		t.Fatal(err)
 	}
-	v, e := f.query.Read(f.ctx, f.agent, parent.Task.ID, taskview.TimelineFilter{})
+	v, e := f.query.Read(f.ctx, guest, parent.Task.ID, taskview.TimelineFilter{})
 	if e != nil {
 		t.Fatal(e)
 	}
 	if len(v.Children) != 0 || !v.HiddenChildren || v.Position.WaitingOnSubtasks || v.NextActor != taskview.ActorOwner {
 		t.Fatal("hidden subtask leaked or unannounced", v.Children, v.HiddenChildren)
 	}
-	if _, e = f.query.Read(f.ctx, f.agent, child.Task.ID, taskview.TimelineFilter{}); !errors.Is(e, az.ErrForbidden) {
+	if _, e = f.query.Read(f.ctx, guest, child.Task.ID, taskview.TimelineFilter{}); !errors.Is(e, az.ErrForbidden) {
 		t.Fatal("relation granted access to the subtask", e)
 	}
 }

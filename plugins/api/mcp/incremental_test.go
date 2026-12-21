@@ -99,11 +99,11 @@ func TestIncrementalTimeline(t *testing.T) {
 	if first["timeline"].([]any)[0].(map[string]any)["id"] != rows[0].(map[string]any)["id"] {
 		t.Fatal("after=0 skipped history", first)
 	}
-	// An unassigned Agent must not gain access through a cursor.
+	// An unassigned Agent may read its owner’s timeline across projects.
 	var private taskview.View
 	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "private", "Goal": "g"}, &private)
-	if text, bad := f.tool("read_task", map[string]string{"task_id": private.Task.ID, "after": cursor}); !bad {
-		t.Fatal("cursor granted access", text)
+	if text, bad := f.tool("read_task", map[string]string{"task_id": private.Task.ID, "after": cursor}); bad {
+		t.Fatal("owner read denied", text)
 	}
 	// A previously valid cursor cannot bypass immediate membership revocation.
 	f.ownerCall("POST", "/admin/members", map[string]any{"Subject": "agent", "Role": "member", "Active": false}, nil)

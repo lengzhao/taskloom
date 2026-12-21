@@ -154,6 +154,16 @@ func (s *Query) filterWait(ctx context.Context, p identity.Principal, v *taskvie
 	return nil
 }
 
+func (s *Query) forMe(ctx context.Context, p identity.Principal, t task.Task, v taskview.Snapshot) (bool, error) {
+	if !waitsOn(p, t, v) {
+		return false, nil
+	}
+	if p.Kind != "agent" || p.OwnerID == "" {
+		return true, nil
+	}
+	return s.allowed(ctx, p, "task.wake", t.ID)
+}
+
 // ChangeAction re-evaluates current eligibility even for replayed events.
 // Self-authored progress never starts another turn.
 func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event record.Event) (string, error) {
@@ -167,6 +177,15 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 	}
 	if v.Position.Status != flow.PhaseActive {
 		return "stop", nil
+	}
+	if p.Kind == "agent" && p.OwnerID != "" && (v.Assignee == p.ID || waitsOn(p, t, v)) {
+		ok, err := s.allowed(ctx, p, "task.wake", t.ID)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return "stop", nil
+		}
 	}
 	if v.Wait != nil && v.Assignee == p.ID && v.NextActor == "" {
 		if event.Subject == p.ID {

@@ -426,3 +426,34 @@ func TestAgentOwnerSelfService(t *testing.T) {
 		}
 	}
 }
+func (relations) HandlesProject(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+func (fixedRelations) HandlesProject(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+func (agentWorld) HandlesProject(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+
+func TestSiblingReadIsNeitherWriteNorWake(t *testing.T) {
+	ctx := context.Background()
+	p := identity.Principal{Tenant: "t", ID: "lean", Kind: "agent", OwnerID: "boss"}
+	w := agentWorld{participant: true, agents: []string{"bot", "lean"}}
+	s, err := access.New(access.Deps{Store: w, Tasks: taskLookup{}, Projects: projects{}, Principals: people{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Check(ctx, p, "task.read", "task"); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"commit.append", "result.review", "file.upload", "task.wake", "execution.assign", "task.cancel"} {
+		if err = s.Check(ctx, p, op, "task"); !errors.Is(err, az.ErrForbidden) {
+			t.Fatal(op, err)
+		}
+	}
+	p.OwnerID = "ls"
+	if err = s.Check(ctx, p, "task.read", "task"); !errors.Is(err, az.ErrForbidden) {
+		t.Fatal("other user's agent", err)
+	}
+}

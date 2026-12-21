@@ -129,7 +129,7 @@ func TestProjectScopeThroughMCP(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
-	if s, bad := other.tool("find_tasks", map[string]string{"project_id": project.ID}); bad || strings.Contains(s, id) {
+	if s, bad := other.tool("find_tasks", map[string]string{"project_id": project.ID}); bad || !strings.Contains(s, id) {
 		t.Fatal(s)
 	}
 	var second struct{ Task struct{ ID string } }
@@ -176,8 +176,8 @@ func TestProjectScopeThroughMCP(t *testing.T) {
 	}
 	f.ownerCall("PATCH", "/projects/"+project.ID, map[string]any{"Name": "实验", "Archived": true, "Members": []string{}, "ExpectedVersion": project.Version}, nil)
 	s, bad := f.tool("find_tasks", map[string]string{"project_id": project.ID})
-	if bad || strings.Contains(s, second.Task.ID) || !strings.Contains(s, id) {
-		t.Fatal("only independent participation should remain", s)
+	if bad || !strings.Contains(s, second.Task.ID) || !strings.Contains(s, id) {
+		t.Fatal("owner and active assignment still allow project reads", s)
 	}
 }
 

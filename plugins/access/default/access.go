@@ -115,13 +115,16 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
-	case "task.wait", "task.owner", "task.tag", "task.read", "commit.append", "file.upload", "participant.set", "execution.open", "execution.assign", "result.submit", "result.review", "task.cancel", "task.plan", "task.split":
+	case "task.wake", "task.wait", "task.owner", "task.tag", "task.read", "commit.append", "file.upload", "participant.set", "execution.open", "execution.assign", "result.submit", "result.review", "task.cancel", "task.plan", "task.split":
 		t, e := s.d.Tasks.GetTask(ctx, p.Tenant, resource)
 		if errors.Is(e, fault.ErrNotFound) {
 			return az.ErrForbidden
 		}
 		if e != nil {
 			return e
+		}
+		if op == "task.wake" {
+			return s.wake(ctx, p, t)
 		}
 		if op == "result.review" {
 			if p.ID == t.Owner {
@@ -163,8 +166,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		}
 		// Execution commands recheck explicit assignment and instance/generation in
 		// their own domain. Read access still requires task participation or
-		// membership of the task's project; for Agents both are explicit, and
-		// owner attribution grants nothing.
+		// membership for writes. Additional collaboration grants are read-only.
 		ok, e := s.d.Store.HasParticipant(ctx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: p.ID})
 		if e != nil {
 			return e
@@ -184,6 +186,17 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		}
 		if project != nil && project.Includes(p.ID) {
 			return nil
+		}
+		if op == "task.read" {
+			if project != nil {
+				ok, err := s.d.Store.HandlesProject(ctx, p.Tenant, t.ProjectID, p.ID)
+				if err != nil || ok {
+					return err
+				}
+			}
+			if p.Kind == "agent" && p.OwnerID != "" {
+				return s.ownerRead(ctx, p, t, project)
+			}
 		}
 		// A person acts for their own Agents: what a participant may do, on a
 		// task one of their active Agents may read. Execution stays with the
@@ -238,7 +251,7 @@ func (s *Service) mayReassign(ctx context.Context, p identity.Principal, t task.
 
 // agentReads reports whether one of p's active Agents may read t: as a
 // participant, or through the task's project (already read by the caller).
-// Only a person acts for Agents; an Agent gains nothing from its owner, and a
+// Only a person acts for Agents; a
 // deactivated Agent grants nothing.
 func (s *Service) agentReads(ctx context.Context, p identity.Principal, t task.Task, project *catalog.Project) (bool, error) {
 	if p.Kind != "human" {
@@ -297,6 +310,102 @@ func (s *Service) ownsAgent(ctx context.Context, p identity.Principal, admin boo
 	}
 	if target.Kind == "agent" && (admin || target.OwnerID == p.ID) {
 		return nil
+	}
+	return az.ErrForbidden
+}
+
+// ownerRead deliberately bypasses administrator privileges and never recurses.
+func (s *Service) ownerRead(ctx context.Context, p identity.Principal, t task.Task, project *catalog.Project) error {
+	owner, err := s.d.Principals.Resolve(ctx, p.Tenant, p.OwnerID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return az.ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	if owner.Kind != "human" {
+		return az.ErrForbidden
+	}
+	if err = s.Check(ctx, owner, az.OpTenantMember, p.Tenant); err != nil {
+		return err
+	}
+	if t.Owner == owner.ID || project != nil && project.Includes(owner.ID) {
+		return nil
+	}
+	ok, err := s.d.Store.HasParticipant(ctx, az.Participant{Tenant: p.Tenant, TaskID: t.ID, Subject: owner.ID})
+	if err != nil || ok {
+		return err
+	}
+	if project != nil {
+		ok, err = s.d.Store.HandlesProject(ctx, p.Tenant, t.ProjectID, owner.ID)
+		if err != nil || ok {
+			return err
+		}
+	}
+	ok, err = s.agentReads(ctx, owner, t, project)
+	if err != nil || ok {
+		return err
+	}
+	agents, err := s.d.Store.AgentsOf(ctx, p.Tenant, owner.ID)
+	if err != nil {
+		return err
+	}
+	for _, a := range agents {
+		if a.Subject == t.Owner {
+			return nil
+		}
+	}
+	return az.ErrForbidden
+}
+
+// wake checks trusted origin only. Task facts independently select the next actor.
+func (s *Service) wake(ctx context.Context, p identity.Principal, t task.Task) error {
+	if p.Kind != "agent" || p.OwnerID == "" {
+		return nil
+	}
+	owner, err := s.d.Principals.Resolve(ctx, p.Tenant, p.OwnerID)
+	if errors.Is(err, fault.ErrNotFound) {
+		return az.ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	if owner.Kind != "human" {
+		return az.ErrForbidden
+	}
+	if err = s.Check(ctx, owner, az.OpTenantMember, p.Tenant); err != nil {
+		return err
+	}
+	if t.Owner == owner.ID || t.Owner == p.ID {
+		return nil
+	}
+	agents, err := s.d.Store.AgentsOf(ctx, p.Tenant, owner.ID)
+	if err != nil {
+		return err
+	}
+	for _, a := range agents {
+		if a.Subject == t.Owner {
+			return nil
+		}
+	}
+	by, err := s.d.Store.AssignedBy(ctx, p.Tenant, t.ID)
+	if err != nil && !errors.Is(err, fault.ErrNotFound) {
+		return err
+	}
+	if by == owner.ID {
+		ok, err := s.d.Store.IsAssigned(ctx, p.Tenant, t.ID, p.ID)
+		if err != nil || ok {
+			return err
+		}
+	}
+	if t.ProjectID != "" {
+		project, err := s.d.Projects.GetProject(ctx, p.Tenant, t.ProjectID)
+		if err != nil && !errors.Is(err, fault.ErrNotFound) {
+			return err
+		}
+		if err == nil && project.Owner == owner.ID {
+			return nil
+		}
 	}
 	return az.ErrForbidden
 }

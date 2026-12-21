@@ -679,7 +679,10 @@ func TestResultHistoryAndReadBoundaries(t *testing.T) {
 			break
 		}
 	}
-	if err := f.security.Create(context.Background(), f.owner, "outsider", identity.Principal{Tenant: "t", ID: "outsider", Kind: "agent", OwnerID: "owner"}); err != nil {
+	if err := f.security.CreateUser(context.Background(), f.owner, "external", capsecurity.UserInput{Tenant: "t", Username: "external", Password: "ExternalUser123!"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.security.Create(context.Background(), f.owner, "outsider", identity.Principal{Tenant: "t", ID: "outsider", Kind: "agent", OwnerID: "external"}); err != nil {
 		t.Fatal(err)
 	}
 	issued, err := f.security.Issue(context.Background(), f.owner, "outsider-token", capsecurity.IssueInput{Tenant: "t", Subject: "outsider", ExpiresAt: time.Now().Add(time.Hour)})

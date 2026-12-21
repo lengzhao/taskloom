@@ -26,7 +26,12 @@ func TestExplicitWait(t *testing.T) {
 		}
 		return f.tasks.Wait(f.ctx, token, key, in)
 	}
-	if err := edit(f.agent, "hidden", a.Task.ID, 0, false, b.Task.ID); !errors.Is(err, az.ErrForbidden) {
+	guest := f.human(t, "guest")
+	hidden, err := f.tasks.Create(f.ctx, guest, "hidden", taskcommand.Create{ProjectID: f.testProject(t, guest, "external"), Title: "hidden", Goal: "hidden"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := edit(f.agent, "hidden", a.Task.ID, 0, false, hidden.Task.ID); !errors.Is(err, az.ErrForbidden) {
 		t.Fatal(err)
 	}
 	if err := edit(f.agent, "one", a.Task.ID, 0, false); err != nil {
@@ -42,7 +47,7 @@ func TestExplicitWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, e := f.query.Read(f.ctx, f.agent, a.Task.ID, taskview.TimelineFilter{})
-	if e != nil || v.ForMe || v.Wait == nil || v.Wait.Hidden != 2 || len(v.Wait.Tasks) != 0 {
+	if e != nil || v.ForMe || v.Wait == nil || v.Wait.Hidden != 0 || len(v.Wait.Tasks) != 2 {
 		t.Fatal(e, v.Wait)
 	}
 	f.finishTask(t, b.Task.ID)

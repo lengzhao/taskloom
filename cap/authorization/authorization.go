@@ -31,6 +31,7 @@ type MemberStore interface {
 
 // Relations is the read-only set consumed by business access checks.
 type Relations interface {
+	HandlesProject(ctx context.Context, tenant, project, subject string) (bool, error)
 	MemberReader
 	IsAssigned(ctx context.Context, tenant, taskID, subject string) (bool, error)
 	// AssignedBy is who made the task's current assignment; "" when unknown

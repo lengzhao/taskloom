@@ -58,6 +58,7 @@ var migrations = []migration{
 	{"membership/003", "member-description-v1", []any{&memberRecord{}}, nil},
 	{"membership/004", "agent-prompt-v1", []any{&promptRecord{}}, nil},
 	{"task/004", "explicit-waits-v1", []any{&waitRow{}, &waitEdge{}, &taskEventRow{}}, nil},
+	{"task/005", "release-empty-waits-v1", []any{&waitRow{}}, releaseEmptyWaits},
 }
 
 func migrate(ctx context.Context, db *gorm.DB, driver string) error {

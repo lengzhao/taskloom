@@ -54,7 +54,7 @@ func topicStatus(v taskview.View, name func(subject string) string) string {
 		return "已取消"
 	}
 	if v.Wait != nil && v.NextActor == "" {
-		return "等待：" + truncate(v.Wait.Reason, 60)
+		return "等待依赖任务：" + truncate(v.Wait.Reason, 60)
 	}
 	owner := name(v.Task.Owner)
 	switch v.NextActor {

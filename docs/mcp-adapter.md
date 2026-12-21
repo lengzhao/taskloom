@@ -58,7 +58,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | --- | --- | --- |
 | inbox | taskview.List（mine，每页 50） | 等你处理的任务，每行带 step 与 waiting（如“验收未通过，等待重新提交”）；还有下一页时返回 `{tasks, next_cursor}`，用 cursor 续读；不含阻塞任务（Agent 只看到现在能做的事，阻塞任务用 read_task 查看，其中 `waiting_on_subtasks` 为 true） |
 | list_projects | catalog.Projects | 当前空间的项目目录，返回 projects，含 project_id、name、description、owner、members 和 archived。目录可见不代表可读取所有任务 |
-| wait | taskcommand.Wait | 先 read_task 读取 wait_version。传 task_id、wait_version、reason、可选 tasks 设置或替换条件，成功后结束本轮。解除只传 task_id、wait_version、clear=true。见[显式等待](api.md#显式等待) |
+| wait | taskcommand.Wait | 先 read_task 读取 wait_version。传 task_id、wait_version、非空 tasks 和可选 reason 设置或替换条件。需要答复用 ask，直接子任务无需重复设置等待。依赖全部完成或任一取消后重新判断，成功后结束本轮。can_wait 表示可设置或修改，can_clear_wait 表示可解除。解除只传 task_id、wait_version、clear=true。见[显式等待](api.md#显式等待) |
 | create_project | catalog.SaveProject | 先匹配可归入的未归档项目，无合适项目时传 name 和可选 description 新建，返回 project_id。归属与权限见 [API](api.md#权限) |
 | find_tasks | taskview.List（每页 50） | query、project_id、status、owner、assignee、parent_task_id、unassigned 至少传一项，组合时取交集，见 [GET /tasks](api.md)。翻页保留条件。摘要另含 project_id、owner、parent_task_id、assignee、status、needs_claim、waiting_on_subtasks。按关键词在可读任务中查找：每个词都须出现在标题或期望结果中（不区分大小写），含已完成和已取消的任务；每行 task_id、title、step、waiting、next_actor、updated_at；分页同 inbox |
 | read_result | taskview.ReadResult | 传 task_id、result_id，按需完整读取正文；每页最多 2000 个 Unicode 字符（单页输出低于 8KB，宿主不必截断），返回 next_cursor 时原样作为 cursor 续读。旧结果同样可读，每页重新校验任务读权限；文件与 read_task 一样带文件名，另含链接 |

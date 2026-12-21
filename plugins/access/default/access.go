@@ -46,6 +46,10 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 	if !m.Active || (m.Role != "admin" && m.Role != "member") {
 		return az.ErrForbidden
 	}
+	// Clearing a wait follows the same authority as reassignment.
+	if op == "task.wait.clear" {
+		op = "execution.assign"
+	}
 	switch op {
 	case az.OpTenantMember:
 		if resource == p.Tenant {

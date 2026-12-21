@@ -18,6 +18,9 @@ import (
 
 func (s *Service) Wait(ctx context.Context, token, key string, in api.WaitEdit) error {
 	req := cmd.Request{Token: token, Key: key, Resource: in.TaskID, Operation: "task.wait"}
+	if in.Clear {
+		req.Operation = "task.wait.clear"
+	}
 	_, err := command.Run(ctx, s.d.Commands, req, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
 		t, e := s.d.Tasks.GetTask(tx, p.Tenant, in.TaskID)
 		if e != nil {
@@ -40,7 +43,7 @@ func (s *Service) Wait(ctx context.Context, token, key string, in api.WaitEdit) 
 		if handler == "" {
 			return nil, az.ErrForbidden
 		}
-		if p.Kind == "agent" {
+		if p.Kind == "agent" && !in.Clear {
 			if _, e = s.d.Executor.Hold(tx, p, p.Tenant, t.ID); e != nil {
 				return nil, e
 			}
@@ -78,11 +81,14 @@ func (s *Service) Wait(ctx context.Context, token, key string, in api.WaitEdit) 
 			kind, reason = "wait.cleared", "解除等待"
 			e = s.d.Waits.ClearWait(tx, p.Tenant, t.ID)
 		} else {
-			if reason == "" || len(reason) > 2000 {
+			if len(reason) > 2000 {
 				return nil, fault.Input(fault.CodeInvalid, "Reason")
 			}
 			if e = s.checkWait(tx, p, t.ID, in.Tasks); e != nil {
 				return nil, e
+			}
+			if reason == "" {
+				reason = "等待依赖任务结束"
 			}
 			e = s.d.Waits.ReplaceWait(tx, p.Tenant, t.ID, taskwait.Wait{Tasks: in.Tasks, Reason: reason, CreatedBy: p.ID, CreatedAt: time.Now().UTC()})
 		}
@@ -102,6 +108,9 @@ func (s *Service) Wait(ctx context.Context, token, key string, in api.WaitEdit) 
 // produces the same conflict as any other cycle.
 func (s *Service) checkWait(ctx context.Context, p identity.Principal, source string, ids []string) error {
 	invalid := fault.Input(fault.CodeInvalid, "Tasks")
+	if len(ids) == 0 {
+		return fault.Input(fault.CodeRequired, "Tasks")
+	}
 	if len(ids) > 100 {
 		return invalid
 	}
@@ -154,7 +163,7 @@ func (s *Service) checkWait(ctx context.Context, p identity.Principal, source st
 			pending = append(pending, child.ChildID)
 		}
 	}
-	if len(ids) > 0 && !anyActive {
+	if !anyActive {
 		return fault.Conflict("wait_target_ended")
 	}
 	return nil

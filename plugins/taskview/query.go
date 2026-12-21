@@ -136,6 +136,7 @@ func (s *Query) read(ctx context.Context, taskID string, filter taskview.Timelin
 			if out.CanAssign, e = s.allowed(tx, p, "execution.assign", taskID); e != nil {
 				return e
 			}
+			out.CanClearWait = out.CanAssign && out.Wait != nil && out.Assignee != "" && out.Position.Status == flow.PhaseActive && out.Position.State == flow.StepExecuting
 			if out.Assignee == "" && out.Position.Status == flow.PhaseActive {
 				if p.Kind == "agent" {
 					out.InitialAssignment, e = s.d.Initial.InitialScope(tx, p, t)

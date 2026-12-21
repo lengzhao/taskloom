@@ -61,7 +61,8 @@ type PlanTask struct {
 
 type Snapshot struct {
 	taskwait.State
-	CanWait bool `json:",omitempty"`
+	CanWait      bool `json:",omitempty"`
+	CanClearWait bool `json:",omitempty"`
 	// CanSplit says the viewer may create a child under this task.
 	CanSplit          bool
 	InitialAssignment string `json:",omitempty"` // any, self or empty

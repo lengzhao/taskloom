@@ -11,6 +11,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
@@ -34,7 +35,10 @@ func TestExplicitWait(t *testing.T) {
 	if err := edit(f.agent, "hidden", a.Task.ID, 0, false, hidden.Task.ID); !errors.Is(err, az.ErrForbidden) {
 		t.Fatal(err)
 	}
-	if err := edit(f.agent, "one", a.Task.ID, 0, false); err != nil {
+	if err := edit(f.agent, "empty", a.Task.ID, 0, false); err == nil {
+		t.Fatal("empty wait accepted")
+	}
+	if err := edit(f.agent, "one", a.Task.ID, 0, false, b.Task.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := edit(f.owner, "stale", a.Task.ID, 0, true); !errors.Is(err, fault.ErrConflict) {
@@ -100,11 +104,58 @@ func TestWaitCycleCancellationAndReassignment(t *testing.T) {
 	if v := f.read(t, a.Task.ID); v.Wait != nil || v.WaitVersion != 2 {
 		t.Fatal(v.State)
 	}
-	if err := edit(a.Task.ID, 2); err != nil {
+	if err := edit(a.Task.ID, 2, f.named(t, "extra").Task.ID); err != nil {
 		t.Fatal(err)
 	}
 	assign(a.Task.ID, "owner")
 	if v := f.read(t, a.Task.ID); v.Wait != nil || v.WaitVersion != 4 {
 		t.Fatal(v.State)
+	}
+}
+
+func TestWaitAndQuestionsRequireLastAnswer(t *testing.T) {
+	f := setup(t, nil)
+	a, b := f.named(t, "work"), f.named(t, "dep")
+	f.open(t, a)
+	id := a.Task.ID
+	var version int64
+	if err := f.tasks.Wait(f.ctx, f.agent, "wait", taskcommand.WaitEdit{TaskID: id, Tasks: []string{b.Task.ID}, ExpectedVersion: &version}); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{"first", "second"} {
+		if _, err := f.questions().Ask(f.ctx, f.agent, body, question.Ask{TaskID: id, Body: body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.finishTask(t, b.Task.ID)
+	feed, _ := build.GetByID[changes.Feed](f.graph, "changes")
+	page, err := feed.Changes(f.ctx, f.agent, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	questions := f.read(t, id).Questions
+	if len(questions) != 2 {
+		t.Fatal(questions)
+	}
+	for i, q := range questions {
+		if _, err = f.questions().Answer(f.ctx, f.owner, "answer"+q.ID, question.Answer{TaskID: id, QuestionID: q.ID, Body: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+		page, err = feed.Changes(f.ctx, f.agent, page.Cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := false
+		for _, x := range page.Changes {
+			if x.TaskID == id && x.Action == "ready" {
+				ready = true
+			}
+		}
+		if ready != (i == 1) {
+			t.Fatal(i, page)
+		}
+	}
+	if len(f.read(t, id).Questions) != 0 {
+		t.Fatal("unanswered")
 	}
 }

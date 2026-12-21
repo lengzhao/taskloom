@@ -73,7 +73,7 @@ func (n *Notifier) taskMenu(ctx context.Context, v taskview.View, root string) [
 		}
 		buttons = append(buttons, callbackButton(label, "show_"+m.Role, "default", action, false))
 	}
-	if v.Position.Status == flow.PhaseActive && v.CanWait && v.Wait != nil && n.d.Waits != nil {
+	if v.Position.Status == flow.PhaseActive && v.CanClearWait && v.Wait != nil && n.d.Waits != nil {
 		buttons = append(buttons, callbackButton("解除等待", "clear_wait", "default", cbValue{A: "clear_wait", T: v.Task.ID, C: strconv.FormatInt(v.WaitVersion, 10), Menu: &ref}, false))
 	}
 	if v.Position.Status == flow.PhaseActive && v.CanComment {

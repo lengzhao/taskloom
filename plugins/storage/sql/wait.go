@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/taskwait"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -75,5 +76,42 @@ func (s *Store) writeWait(ctx context.Context, tenant, id string, w *taskwait.Wa
 			}
 		}
 		return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&r).Error
+	})
+}
+
+// Use the persisted dependency list, never a viewer's permission-filtered list.
+func releaseEmptyWaits(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		var rows []waitRow
+		if err := tx.Where("data IS NOT NULL").Order("row_key").Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if len(r.Data) == 0 {
+				continue
+			}
+			var w taskwait.Wait
+			if err := json.Unmarshal(r.Data, &w); err != nil {
+				return err
+			}
+			if len(w.Tasks) > 0 {
+				continue
+			}
+			var t treeTask
+			if err := tx.Select("tenant", "id").Where("row_key = ?", r.Key).Take(&t).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&r).Updates(map[string]any{"version": r.Version + 1, "data": nil}).Error; err != nil {
+				return err
+			}
+			seq, err := nextSequence(tx)
+			if err != nil {
+				return err
+			}
+			if err := tx.Create(&taskEventRow{Tenant: t.Tenant, Resource: t.ID, Sequence: seq, Kind: record.EventTaskChanged, Operation: "wait.released"}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

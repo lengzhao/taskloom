@@ -780,29 +780,28 @@ function renderWait(main,d,id) {
       box.append(h('div',null,a));
     }
     if(w.Hidden) box.append(el('p','另有 '+w.Hidden+' 个无权查看的依赖'));
-    else if(!w.Tasks?.length) box.append(el('p','等待人工通知'));
   }
   const save=async body=> {
     const view=await api('/tasks/'+id+'/wait','PUT',{ExpectedVersion:d.WaitVersion,...body});
     await afterWrite(view,id);
   };
-  if(d.CanWait) {
+  if(d.CanWait || d.CanClearWait) {
     const actions=h('div','actions');
-    if(!w?.Hidden) actions.append(button(w?'修改等待条件':'设置等待',()=>{
-      const reason=textarea('Reason',true,'说明原因，等待期间暂停主动唤醒');
+    if(d.CanWait && !w?.Hidden) actions.append(button(w?'修改等待条件':'设置等待',()=>{
+      const reason=textarea('Reason',false,'可选，说明依赖原因');
       reason.value=w?.Reason||'';
-      const ids=textarea('Tasks',false,'输入任务 ID，多个用逗号或换行分隔，留空则等待人工通知');
+      const ids=textarea('Tasks',true,'至少输入一个依赖任务 ID，多个用逗号或换行分隔。需要答复请用提问');
       ids.value=(w?.Tasks||[]).join('\n');
       const error=el('p','','form-error');
-      const form=h('form',null,field('等待原因',reason),field('依赖任务（可选）',ids),error,el('button','保存等待条件','primary'));
+      const form=h('form',null,field('等待原因（可选）',reason),field('依赖任务（必填）',ids),error,el('button','保存等待条件','primary'));
       const dlg=openDialog('设置等待',form);
       form.onsubmit=handle(async()=>{
         try{await save({Reason:reason.value,Tasks:ids.value.split(/[\s,，]+/).filter(Boolean)});dlg.close()}
         catch(e){error.textContent=e.message}
       });
     },'link'));
-    if(w) actions.append(button('解除等待',()=>save({Clear:true}),'primary'),
-      button('留言并恢复执行',()=>{
+    if(w && d.CanClearWait) actions.append(button('解除等待',()=>save({Clear:true}),'primary'));
+    if(w && d.CanClearWait && d.CanComment) actions.append(button('留言并恢复执行',()=>{
         const body=textarea('Message',true,'向处理人说明下一步');
         const error=el('p','','form-error');
         const form=h('form',null,body,error,el('button','发送并解除等待','primary'));

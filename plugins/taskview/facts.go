@@ -193,7 +193,7 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 		}
 		return "update", nil
 	}
-	if event.Subject == p.ID && event.Operation != "task.wait" && event.Operation != "task.create" {
+	if event.Subject == p.ID && event.Operation != "task.wait" && event.Operation != "task.wait.clear" && event.Operation != "task.create" {
 		return "", nil
 	}
 	if waitsOn(p, t, v) {

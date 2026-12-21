@@ -123,6 +123,26 @@ func TestHumanCanDelegateButOldWorkCannotSubmit(t *testing.T) {
 		t.Fatal("agent claim", s)
 	}
 	// Reassigning a running agent fences it at once; nothing waits for it to stop.
+	version := int64(0)
+	edit := taskcommand.WaitEdit{TaskID: d.Task.ID, ExpectedVersion: &version, Tasks: []string{f.named(t, "dependency").Task.ID}}
+	if err := f.tasks.Wait(f.ctx, f.agent, "pause", edit); err != nil {
+		t.Fatal(err)
+	}
+	version++
+	view, err := f.query.Read(f.ctx, worker, d.Task.ID, taskview.TimelineFilter{})
+	if err != nil || view.CanWait || !view.CanClearWait {
+		t.Fatal("assigner should only be able to clear", err)
+	}
+	if err := f.tasks.Wait(f.ctx, worker, "replace", edit); !errors.Is(err, az.ErrForbidden) {
+		t.Fatal(err)
+	}
+	edit.Clear, edit.Tasks = true, nil
+	if err := f.tasks.Wait(f.ctx, other, "deny-clear", edit); !errors.Is(err, az.ErrForbidden) {
+		t.Fatal(err)
+	}
+	if err := f.tasks.Wait(f.ctx, worker, "resume", edit); err != nil {
+		t.Fatal(err)
+	}
 	agentRun := *s.Execution
 	if s, e = f.ex.Assign(f.ctx, f.owner, "reassign", execution.Assignment{TaskID: d.Task.ID, Subject: "worker"}); e != nil || s.Execution.ID == agentRun.ID || s.Execution.CredentialID != "" {
 		t.Fatal("reassign over a running agent", e)

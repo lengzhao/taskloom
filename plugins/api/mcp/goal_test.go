@@ -187,7 +187,12 @@ func TestWaitThroughMCP(t *testing.T) {
 	f.claim(id)
 	read := func() map[string]any { return f.ok("read_task", map[string]string{"task_id": id}) }
 	v := read()
-	args := map[string]any{"task_id": id, "wait_version": v["wait_version"], "reason": "pending review"}
+	args := map[string]any{"task_id": id, "wait_version": v["wait_version"]}
+	if _, bad := f.tool("wait", args); !bad {
+		t.Fatal("missing dependency accepted")
+	}
+	dep := f.ok("create_task", map[string]string{"project_id": "shared", "title": "dependency", "goal": "work", "assignee": "agent"})["task_id"].(string)
+	args["tasks"] = []string{dep}
 	if s, bad := f.tool("wait", args); bad {
 		t.Fatal(s)
 	}

@@ -77,7 +77,7 @@ notify-lark:
 server:
   deps:
     # Lists replace the base list whole.
-    components: [http, notify-lark]
+    components: [http, reminder, notify-lark]
 http:
   deps:
     # Lists replace the base list whole: keep every base module, the OAuth

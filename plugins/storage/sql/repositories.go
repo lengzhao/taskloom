@@ -138,7 +138,11 @@ func (s *Store) AppendEvent(ctx context.Context, e record.Event) error {
 			o := record.EventOrigin(ctx)
 			e.Subject, e.Operation = o.Subject, o.Operation
 		}
-		return db.Create(&taskEventRow{Subject: e.Subject, Operation: e.Operation, Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}).Error
+		row := taskEventRow{Subject: e.Subject, Operation: e.Operation, Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}
+		if err := db.Create(&row).Error; err != nil {
+			return err
+		}
+		return trackReminder(db, row)
 	})
 }
 func (s *Store) LastEventSequence(ctx context.Context, tenant string) (int64, error) {
@@ -158,7 +162,15 @@ func (s *Store) ReadEvents(ctx context.Context, tenant string, after int64, limi
 	})
 	out := make([]record.Event, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, record.Event{Subject: r.Subject, Operation: r.Operation, Sequence: r.Sequence, Tenant: r.Tenant, Resource: r.Resource, Kind: r.Kind})
+		stale := false
+		if r.Kind == record.EventAgentReminder || r.Kind == record.EventOwnerReminder {
+			current, e := s.currentReminder(ctx, r)
+			if e != nil {
+				return nil, e
+			}
+			stale = !current
+		}
+		out = append(out, record.Event{Superseded: stale, Subject: r.Subject, Operation: r.Operation, Sequence: r.Sequence, Tenant: r.Tenant, Resource: r.Resource, Kind: r.Kind})
 	}
 	return out, err
 }

@@ -1,9 +1,12 @@
 package lark
 
 import (
+	"context"
 	"encoding/json"
+	"github.com/lengzhao/taskloom/cap/taskwait"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/flow"
@@ -177,5 +180,34 @@ func TestWaitControlPinsRevision(t *testing.T) {
 	_, _, body = rootJSON(t, topicInput{TaskID: "a"})
 	if strings.Contains(body, "clear_wait") {
 		t.Fatal("unexpected clear control")
+	}
+}
+
+func TestWaitTopicReply(t *testing.T) {
+	n := Notifier{d: Deps{Tasks: worldTasks{&world{tasks: map[string]task.Task{
+		"1": {ProjectID: "p", Title: "接口设计"}, "2": {ProjectID: "other", Title: "机密"},
+	}}}}}
+	v := taskview.View{Task: task.Task{ID: "source"}}
+	v.Wait = &taskwait.Wait{Tasks: []string{"1", "2"}, Hidden: 1, Reason: "等评审", CreatedBy: "agent", CreatedAt: time.Now()}
+	c := commit.Commit{Kind: "wait.set", Body: v.Wait.Reason, Author: "agent", CreatedAt: v.Wait.CreatedAt}
+	render := func() string {
+		_, b := replyText(c, "Probe", "", nil, n.waitDetails(context.Background(), "p", v, c)...)
+		return string(b)
+	}
+	got := render()
+	for _, want := range []string{"Probe设置了等待", "等评审", "#1 接口设计", "#/task/1", "另有 2 个", "自动解除等待"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %s: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "机密") || strings.Contains(got, "#/task/2") || strings.Contains(got, "wait.set") {
+		t.Fatal(got)
+	}
+	c.CreatedAt = time.Time{}
+	if got = render(); strings.Contains(got, "接口设计") || !strings.Contains(got, "#/task/source") {
+		t.Fatal(got)
+	}
+	if line, _ := replyLine(commit.Commit{Kind: "wait.cleared"}, "Probe"); line != "Probe：已解除等待" {
+		t.Fatal(line)
 	}
 }

@@ -41,6 +41,7 @@ func WithOrigin(ctx context.Context, o Origin) context.Context {
 func EventOrigin(ctx context.Context) Origin { o, _ := ctx.Value(originKey{}).(Origin); return o }
 
 type Event struct {
+	Superseded             bool // internal only, a later reminder or business change replaced this one
 	Subject, Operation     string
 	Sequence               int64
 	Tenant, Resource, Kind string
@@ -50,7 +51,9 @@ type Event struct {
 // runtime writes none of its own.
 const (
 	// EventTaskChanged names a task whose facts changed; Resource is the task ID.
-	EventTaskChanged = "task.changed"
+	EventTaskChanged   = "task.changed"
+	EventAgentReminder = "task.reminder"
+	EventOwnerReminder = "task.owner_reminder"
 	// EventAccessChanged means memberships, participants or projects changed.
 	EventAccessChanged = "access.changed"
 )

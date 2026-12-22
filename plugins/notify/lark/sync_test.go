@@ -451,3 +451,7 @@ func TestSyncAccessChangeOnTaskReconcilesThatTask(t *testing.T) {
 func (q stubQueries) ReadForNotification(ctx context.Context, _ string, id string) (taskview.View, error) {
 	return q.Read(ctx, "tok:"+"lark:owner", id, taskview.TimelineFilter{Limit: 1})
 }
+
+func (*memStore) ClaimOwnerReminder(context.Context, string, string, int64) (bool, error) {
+	return true, nil
+}

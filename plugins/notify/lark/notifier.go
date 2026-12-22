@@ -85,7 +85,7 @@ type Deps struct {
 	// Optional like chat replies. Card controls share the normal command path.
 	Waits      WaitEditor            `json:"waits"`
 	Viewer     Viewer                `json:"viewer"`
-	Events     record.EventLog       `json:"events"`
+	Events     record.EventReader    `json:"events"`
 	Vouch      identity.Voucher      `json:"vouch"`
 	Members    Directory             `json:"members"`
 	Tasks      TaskFacts             `json:"tasks"`

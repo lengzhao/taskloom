@@ -3,15 +3,18 @@ package sql
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 	"github.com/lengzhao/taskloom/plugins/flow"
+	"github.com/lengzhao/taskloom/plugins/notify/reminder"
 	view "github.com/lengzhao/taskloom/plugins/taskview"
 	"gorm.io/gorm/logger"
 )
@@ -46,7 +49,7 @@ func pendingView(tb testing.TB) (*view.Query, *readCounter) {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { s.Close(ctx) })
-	fl, err := flow.New(flow.Config{}, flow.Deps{Waits: s, Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
+	fl, err := flow.New(flow.Config{}, flow.Deps{Events: s, Waits: s, Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -114,5 +117,57 @@ func BenchmarkPendingView(b *testing.B) {
 			}
 			b.ReportMetric(float64(total)/float64(b.N), "SQL/op")
 		})
+	}
+}
+
+func TestReminderPageReadBudget(t *testing.T) {
+	ctx := t.Context()
+	s, err := New(Config{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Open(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(context.Background())
+	log, err := reminder.NewEvents(reminder.EventDeps{Journal: s, Index: s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Do(ctx, func(tx context.Context) error {
+		for i := range 1000 {
+			id := strconv.Itoa(i)
+			if err := s.ResetActivity(tx, "t", id, 1); err != nil {
+				return err
+			}
+			if err := log.AppendEvent(tx, record.Event{Tenant: "t", Resource: id, Kind: record.EventAgentReminder}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	counter := &readCounter{Interface: s.rdb.Logger}
+	s.rdb.Logger = counter
+	if err = s.View(ctx, func(tx context.Context) error {
+		page, err := log.ReadEvents(tx, "t", 0, 1000)
+		if err != nil {
+			return err
+		}
+		if len(page) != 1000 {
+			t.Fatalf("page size %d", len(page))
+		}
+		for _, e := range page {
+			if e.Superseded {
+				t.Fatalf("stale event %d", e.Sequence)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if counter.count == 0 || counter.count > 4 {
+		t.Fatalf("1000 reminders: %d SQL statements", counter.count)
 	}
 }

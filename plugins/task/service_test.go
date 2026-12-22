@@ -87,7 +87,7 @@ func fixtureWithStore(t *testing.T) (readBack, *security.Service, string, *store
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f, e := flow.New(flow.Config{}, flow.Deps{Waits: s, Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
+	f, e := flow.New(flow.Config{}, flow.Deps{Events: s, Waits: s, Positions: s, Results: s, Reviews: s, Questions: s, Commits: s, Plan: s})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -396,7 +396,7 @@ func TestNotificationReadsCurrentAgentOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := flow.New(flow.Config{}, flow.Deps{Waits: db, Positions: db, Results: db, Reviews: db, Questions: db, Commits: db, Plan: db})
+	f, err := flow.New(flow.Config{}, flow.Deps{Events: db, Waits: db, Positions: db, Results: db, Reviews: db, Questions: db, Commits: db, Plan: db})
 	if err != nil {
 		t.Fatal(err)
 	}

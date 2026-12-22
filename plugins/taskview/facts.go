@@ -225,24 +225,24 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 }
 
 // ReminderTargets shares the same actor and wake checks as inbox reads.
-func (s *Query) ReminderTargets(ctx context.Context, tenant, id string) (string, string, error) {
+func (s *Query) ReminderTargets(ctx context.Context, tenant, id string) (string, string, bool, error) {
 	t, err := s.d.Tasks.GetTask(ctx, tenant, id)
 	if errors.Is(err, fault.ErrNotFound) {
-		return "", "", nil
+		return "", "", false, nil
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	v, err := s.readFacts(ctx, t, false)
 	if err != nil || v.NextActor != taskview.ActorAssignee {
-		return "", "", err
+		return "", "", false, err
 	}
 	p, err := s.d.Tasks.Resolve(ctx, tenant, v.Assignee)
 	if err != nil || p.Kind != "agent" {
-		return "", "", err
+		return "", "", false, err
 	}
 	if ok, err := s.allowed(ctx, p, "task.wake", id); !ok {
-		return "", "", err
+		return "", "", true, err
 	}
-	return p.ID, t.Owner, nil
+	return p.ID, t.Owner, false, nil
 }

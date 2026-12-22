@@ -40,7 +40,7 @@ func (c Config) Validate() error {
 }
 
 type Targets interface {
-	ReminderTargets(context.Context, string, string) (agent, owner string, err error)
+	ReminderTargets(context.Context, string, string) (agent, owner string, retry bool, err error)
 }
 type Deps struct {
 	Transactions unitofwork.Manager `json:"transactions"`
@@ -171,9 +171,13 @@ func (w *Worker) check(ctx context.Context, k string, now int64) error {
 	o, on := stage(age, w.c.Owner, w.c.Repeat)
 	next := c.ActivityMS + min(an, on)*minute
 	if a > c.AgentMinutes || o > c.OwnerMinutes {
-		agent, owner, err := w.d.Targets.ReminderTargets(ctx, c.Tenant, c.TaskID)
+		agent, owner, retry, err := w.d.Targets.ReminderTargets(ctx, c.Tenant, c.TaskID)
 		if err != nil {
 			return err
+		}
+		if retry {
+			// Access changes need not produce a task event. Preserve the original activity.
+			return w.d.Clocks.SaveClock(ctx, c, min(next, now+15*minute))
 		}
 		if agent == "" {
 			// A task change re-arms this clock, including releases and child completion.

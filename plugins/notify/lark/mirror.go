@@ -199,11 +199,11 @@ func timedOut(err error) bool {
 }
 
 // Wait targets are replaceable. Never attach a newer wait to an older
-// timeline entry. The wait is stored before its commit in the same command.
+// timeline entry. Legacy waits have no stable link.
 func (n *Notifier) waitDetails(ctx context.Context, project string, v taskview.View, c commit.Commit) []obj {
 	w := v.Wait
 	open := obj{"tag": "a", "text": "查看任务", "href": n.link(v.Task.ID)}
-	if w == nil || w.CreatedAt.After(c.CreatedAt) || w.CreatedBy != c.Author || w.Reason != c.Body {
+	if w == nil || w.CommitID == "" || w.CommitID != c.ID {
 		return []obj{{"tag": "text", "text": "\n"}, open}
 	}
 	nodes := []obj{{"tag": "text", "text": "\n等待以下任务："}}

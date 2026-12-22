@@ -15,7 +15,6 @@ import (
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
-	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskwait"
@@ -30,8 +29,9 @@ type ParticipantStore interface {
 type WaitStore interface {
 	taskwait.Store
 	Assignee(context.Context, string, string) (string, error)
-	Children(context.Context, string, string) ([]plan.Link, error)
-	GetPosition(context.Context, string, string) (flow.Position, error)
+	WaitChildren(context.Context, string, []string) ([]string, error)
+	WaitPhases(context.Context, string, []string) (map[string]flow.Phase, error)
+	WaitTargets(context.Context, string, []string) (map[string][]string, error)
 }
 type Deps struct {
 	Waits WaitStore `json:"waits"`

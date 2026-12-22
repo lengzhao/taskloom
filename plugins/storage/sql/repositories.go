@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"time"
 
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/identity"
@@ -129,7 +130,13 @@ func (s *Store) ListAudit(ctx context.Context, tenant string, limit int) ([]reco
 	return out, e
 }
 func (s *Store) AppendEvent(ctx context.Context, e record.Event) error {
-	return s.changeWrite(ctx, func(db *gorm.DB) error {
+	_, _, err := s.AppendStampedEvent(ctx, e)
+	return err
+}
+
+func (s *Store) AppendStampedEvent(ctx context.Context, e record.Event) (int64, time.Time, error) {
+	var row taskEventRow
+	err := s.changeWrite(ctx, func(db *gorm.DB) error {
 		seq, err := nextSequence(db)
 		if err != nil {
 			return err
@@ -138,12 +145,10 @@ func (s *Store) AppendEvent(ctx context.Context, e record.Event) error {
 			o := record.EventOrigin(ctx)
 			e.Subject, e.Operation = o.Subject, o.Operation
 		}
-		row := taskEventRow{Subject: e.Subject, Operation: e.Operation, Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}
-		if err := db.Create(&row).Error; err != nil {
-			return err
-		}
-		return trackReminder(db, row)
+		row = taskEventRow{Subject: e.Subject, Operation: e.Operation, Sequence: seq, Tenant: e.Tenant, Resource: e.Resource, Kind: e.Kind}
+		return db.Create(&row).Error
 	})
+	return row.Sequence, row.CreatedAt, err
 }
 func (s *Store) LastEventSequence(ctx context.Context, tenant string) (int64, error) {
 	var seq int64
@@ -162,15 +167,7 @@ func (s *Store) ReadEvents(ctx context.Context, tenant string, after int64, limi
 	})
 	out := make([]record.Event, 0, len(rows))
 	for _, r := range rows {
-		stale := false
-		if r.Kind == record.EventAgentReminder || r.Kind == record.EventOwnerReminder {
-			current, e := s.currentReminder(ctx, r)
-			if e != nil {
-				return nil, e
-			}
-			stale = !current
-		}
-		out = append(out, record.Event{Superseded: stale, Subject: r.Subject, Operation: r.Operation, Sequence: r.Sequence, Tenant: r.Tenant, Resource: r.Resource, Kind: r.Kind})
+		out = append(out, record.Event{Subject: r.Subject, Operation: r.Operation, Sequence: r.Sequence, Tenant: r.Tenant, Resource: r.Resource, Kind: r.Kind})
 	}
 	return out, err
 }

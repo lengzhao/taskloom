@@ -2,10 +2,11 @@ package sql
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/lengzhao/taskloom/cap/notify"
-	"github.com/lengzhao/taskloom/cap/record"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -42,19 +43,28 @@ func seedReminders(db *gorm.DB) error {
 	}
 }
 
-func trackReminder(db *gorm.DB, e taskEventRow) error {
-	k := key(e.Tenant, e.Resource)
-	switch e.Kind {
-	case record.EventTaskChanged:
-		return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&reminderRow{Key: k, Tenant: e.Tenant, TaskID: e.Resource, ActivityMS: e.CreatedAt.UnixMilli()}).Error
-	case record.EventAgentReminder, record.EventOwnerReminder:
-		column := "agent_seq"
-		if e.Kind == record.EventOwnerReminder {
-			column = "owner_seq"
+func (s *Store) ResetActivity(ctx context.Context, tenant, id string, ms int64) error {
+	return s.use(ctx, true, func(db *gorm.DB) error {
+		return db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&reminderRow{Key: key(tenant, id), Tenant: tenant, TaskID: id, ActivityMS: ms}).Error
+	})
+}
+func (s *Store) SetAgentSequence(ctx context.Context, tenant, id string, seq int64) error {
+	return s.setReminderSequence(ctx, tenant, id, "agent_seq", seq)
+}
+func (s *Store) SetOwnerSequence(ctx context.Context, tenant, id string, seq int64) error {
+	return s.setReminderSequence(ctx, tenant, id, "owner_seq", seq)
+}
+func (s *Store) setReminderSequence(ctx context.Context, tenant, id, column string, seq int64) error {
+	return s.use(ctx, true, func(db *gorm.DB) error {
+		r := db.Model(&reminderRow{}).Where("row_key = ?", key(tenant, id)).Update(column, seq)
+		if r.Error != nil {
+			return r.Error
 		}
-		return db.Model(&reminderRow{}).Where("row_key = ?", k).Update(column, e.Sequence).Error
-	}
-	return nil
+		if r.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
 }
 
 func (s *Store) DueClocks(ctx context.Context, beforeMS, inactiveByMS int64, after string, limit int) ([]string, error) {
@@ -77,11 +87,29 @@ func (s *Store) SaveClock(ctx context.Context, c notify.Clock, next int64) error
 	})
 }
 
-// Preserve cursor progress even for superseded reminders.
-func (s *Store) currentReminder(ctx context.Context, e taskEventRow) (bool, error) {
-	var r reminderRow
-	err := s.use(ctx, false, func(db *gorm.DB) error { return db.First(&r, "row_key = ?", key(e.Tenant, e.Resource)).Error })
-	return e.Sequence == r.AgentSeq || e.Sequence == r.OwnerSeq, err
+func (s *Store) ReminderSequences(ctx context.Context, tenant string, ids []string) (map[int64]bool, error) {
+	current := make(map[int64]bool, len(ids))
+	err := s.use(ctx, false, func(db *gorm.DB) error {
+		for batch := range slices.Chunk(ids, 400) {
+			keys := make([]string, 0, len(batch))
+			for _, id := range batch {
+				keys = append(keys, key(tenant, id))
+			}
+			var rows []reminderRow
+			if err := db.Select("agent_seq", "owner_seq").Where("row_key IN ?", keys).Find(&rows).Error; err != nil {
+				return err
+			}
+			if len(rows) != len(keys) {
+				return gorm.ErrRecordNotFound
+			}
+			for _, r := range rows {
+				current[r.AgentSeq] = true
+				current[r.OwnerSeq] = true
+			}
+		}
+		return nil
+	})
+	return current, err
 }
 
 func (s *Store) ClaimOwnerReminder(ctx context.Context, tenant, id string, seq int64) (bool, error) {

@@ -45,6 +45,8 @@ type TaskTopic struct {
 type ChatOrigin struct{ Tenant, Channel, TaskID, CommitID, MessageID string }
 
 type Store interface {
+	// ClaimOwnerReminder reserves one attempt only while the event is current.
+	ClaimOwnerReminder(ctx context.Context, tenant, taskID string, sequence int64) (bool, error)
 	Delivery(ctx context.Context, tenant, subject, taskID string) (Delivery, error) // fault.ErrNotFound
 	TaskDeliveries(ctx context.Context, tenant, taskID string) ([]Delivery, error)
 	DeliveryTasks(ctx context.Context, tenant string) ([]string, error) // distinct task IDs

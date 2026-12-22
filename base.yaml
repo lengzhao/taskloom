@@ -5,7 +5,19 @@ server:
     shutdownTimeout: 10s
   deps:
     resources: [sql, blobs]
-    components: [http]
+    components: [http, reminder]
+reminder:
+  use: notify/reminder
+  config:
+    enabled: true
+    agentAfterMinutes: [60, 360, 1440]
+    ownerAfterMinutes: [1440]
+    repeatMinutes: 1440
+  deps:
+    transactions: sql
+    clocks: sql
+    events: sql
+    targets: task-query
 http:
   use: transport/http
   config:

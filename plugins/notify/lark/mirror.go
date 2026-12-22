@@ -22,13 +22,14 @@ var replyBackoff = []time.Duration{1 * time.Second, 4 * time.Second, 16 * time.S
 
 // topicMirror only reads the timeline, sends replies and saves progress.
 type topicMirror struct {
-	tenant   string
-	commits  commit.Reader
-	files    TaskFiles
-	save     func(context.Context, notify.TaskTopic) error
-	fromChat func(context.Context, string, string) (bool, error)
-	name     func(string) string
-	reply    func(context.Context, notify.TaskTopic, string, []byte, bool) (bool, error)
+	waitDetails func(commit.Commit) []obj
+	tenant      string
+	commits     commit.Reader
+	files       TaskFiles
+	save        func(context.Context, notify.TaskTopic) error
+	fromChat    func(context.Context, string, string) (bool, error)
+	name        func(string) string
+	reply       func(context.Context, notify.TaskTopic, string, []byte, bool) (bool, error)
 }
 
 func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskview.View) (notify.TaskTopic, error) {
@@ -40,6 +41,7 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskvie
 		tenant: n.c.Tenant, commits: n.d.Commits, files: n.d.Files,
 		save: n.d.Store.SaveTaskTopic, fromChat: n.chat.FromChat,
 		name: n.name, reply: n.reply,
+		waitDetails: func(c commit.Commit) []obj { return n.waitDetails(ctx, tp.ProjectID, view, c) },
 	}
 	return m.run(ctx, tp, n.link(tp.TaskID), quiet)
 }
@@ -92,7 +94,11 @@ func (m topicMirror) run(ctx context.Context, tp notify.TaskTopic, link string, 
 				for _, id := range c.Files {
 					files = append(files, cmp.Or(fileNames[id], id))
 				}
-				msgType, content := replyText(c, m.name(c.Author), link, files)
+				var details []obj
+				if c.Kind == "wait.set" && m.waitDetails != nil {
+					details = m.waitDetails(c)
+				}
+				msgType, content := replyText(c, m.name(c.Author), link, files, details...)
 				sent, cerr = m.reply(ctx, tp, msgType, content, retry)
 			}
 			if !sent {
@@ -190,4 +196,33 @@ func (n *Notifier) reply(ctx context.Context, tp notify.TaskTopic, msgType strin
 func timedOut(err error) bool {
 	var ne net.Error
 	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
+// Wait targets are replaceable. Never attach a newer wait to an older
+// timeline entry. The wait is stored before its commit in the same command.
+func (n *Notifier) waitDetails(ctx context.Context, project string, v taskview.View, c commit.Commit) []obj {
+	w := v.Wait
+	open := obj{"tag": "a", "text": "查看任务", "href": n.link(v.Task.ID)}
+	if w == nil || w.CreatedAt.After(c.CreatedAt) || w.CreatedBy != c.Author || w.Reason != c.Body {
+		return []obj{{"tag": "text", "text": "\n"}, open}
+	}
+	nodes := []obj{{"tag": "text", "text": "\n等待以下任务："}}
+	hidden := w.Hidden
+	// The owner's view may include tasks outside the audience of this topic.
+	for i, id := range w.Tasks {
+		if i >= 10 {
+			hidden += len(w.Tasks) - i
+			break
+		}
+		t, err := n.d.Tasks.GetTask(ctx, n.c.Tenant, id)
+		if err != nil || project == "" || t.ProjectID != project {
+			hidden++
+			continue
+		}
+		nodes = append(nodes, obj{"tag": "text", "text": "\n• "}, obj{"tag": "a", "text": "#" + id + " " + truncate(t.Title, 100), "href": n.link(id)})
+	}
+	if hidden > 0 {
+		nodes = append(nodes, obj{"tag": "text", "text": "\n另有 " + strconv.Itoa(hidden) + " 个任务未在群内展示。"}, open)
+	}
+	return append(nodes, obj{"tag": "text", "text": "\n所有依赖任务完成或任一被取消时，系统会自动解除等待。"})
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
@@ -361,4 +362,27 @@ func (n *Notifier) agentsOf(ctx context.Context, owner string) []agentOption {
 		out = append(out, agentOption{Subject: a.Subject, Name: name})
 	}
 	return out
+}
+
+// Owner notices are private and never replace an actionable waiting card.
+func (n *Notifier) remindOwner(ctx context.Context, e record.Event) error {
+	v, err := n.d.Queries.ReadForNotification(ctx, n.c.Tenant, e.Resource)
+	if refused(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if v.NextActor != taskview.ActorAssignee || !n.isLark(v.Task.Owner) {
+		return nil
+	}
+	claimed, err := n.d.Store.ClaimOwnerReminder(ctx, e.Tenant, e.Resource, e.Sequence)
+	if err != nil || !claimed {
+		return err
+	}
+	body := card(v.Task.Title, "orange", []any{obj{"tag": "div", "text": text(e.Operation)}, linkButton(n.link(e.Resource))})
+	if _, err := n.api.send(ctx, n.feishuID(v.Task.Owner), body); err != nil {
+		slog.WarnContext(ctx, "lark owner reminder failed", "task", e.Resource, "error", err)
+	}
+	return nil
 }

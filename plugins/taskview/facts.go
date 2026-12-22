@@ -175,6 +175,22 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 	if e != nil {
 		return "", e
 	}
+	if event.Kind == record.EventAgentReminder || event.Kind == record.EventOwnerReminder {
+		if event.Superseded || p.Kind != "agent" || v.NextActor != taskview.ActorAssignee {
+			return "", nil
+		}
+		target := v.Assignee
+		if event.Kind == record.EventOwnerReminder {
+			target = t.Owner
+		}
+		if target != p.ID {
+			return "", nil
+		}
+		if ok, err := s.allowed(ctx, p, "task.wake", t.ID); !ok {
+			return "", err
+		}
+		return "ready", nil
+	}
 	if v.Position.Status != flow.PhaseActive {
 		return "stop", nil
 	}
@@ -206,4 +222,27 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 		return "update", nil
 	}
 	return "", nil
+}
+
+// ReminderTargets shares the same actor and wake checks as inbox reads.
+func (s *Query) ReminderTargets(ctx context.Context, tenant, id string) (string, string, error) {
+	t, err := s.d.Tasks.GetTask(ctx, tenant, id)
+	if errors.Is(err, fault.ErrNotFound) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	v, err := s.readFacts(ctx, t, false)
+	if err != nil || v.NextActor != taskview.ActorAssignee {
+		return "", "", err
+	}
+	p, err := s.d.Tasks.Resolve(ctx, tenant, v.Assignee)
+	if err != nil || p.Kind != "agent" {
+		return "", "", err
+	}
+	if ok, err := s.allowed(ctx, p, "task.wake", id); !ok {
+		return "", "", err
+	}
+	return p.ID, t.Owner, nil
 }

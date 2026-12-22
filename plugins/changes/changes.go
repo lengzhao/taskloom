@@ -92,7 +92,7 @@ func (m *Module) Changes(ctx context.Context, token, raw string) (api.Page, erro
 		for _, event := range es {
 			after = event.Sequence
 			switch event.Kind {
-			case record.EventTaskChanged:
+			case record.EventTaskChanged, record.EventAgentReminder, record.EventOwnerReminder:
 				if m.d.Authorization.Check(tx, p, "task.read", event.Resource) == nil {
 					change := api.Change{TaskID: event.Resource, Kind: event.Kind, Sequence: event.Sequence}
 					if m.d.Actions != nil {
@@ -105,7 +105,9 @@ func (m *Module) Changes(ctx context.Context, token, raw string) (api.Page, erro
 							change.Reason = event.Operation
 						}
 					}
-					out.Changes = append(out.Changes, change)
+					if event.Kind == record.EventTaskChanged || change.Action != "" {
+						out.Changes = append(out.Changes, change)
+					}
 				}
 			case record.EventAccessChanged:
 				out.Changes = append(out.Changes, api.Change{Kind: event.Kind, Sequence: event.Sequence})

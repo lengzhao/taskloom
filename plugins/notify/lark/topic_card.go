@@ -162,13 +162,13 @@ func escapeMarkdown(s string) string {
 }
 
 var replyLabels = map[string]string{
-	"comment": "留言", "question": "提问", "answer": "回答", "result": "提交结果",
+	"wait.set": "设置了等待", "comment": "留言", "question": "提问", "answer": "回答", "result": "提交结果",
 	"review.approved": "验收通过", "review.rejected": "验收退回", "question.closed": "关闭问题",
 }
 
 var systemKinds = map[string]string{
 	"task.created": "创建了任务", "task.project": "归入项目", "task.owner": "更换负责人",
-	"plan.changed": "新增了子任务",
+	"plan.changed": "新增了子任务", "wait.cleared": "已解除等待",
 }
 
 // replyLine is the one-line text of a timeline commit, its body cut to
@@ -176,8 +176,14 @@ var systemKinds = map[string]string{
 func replyLine(c commit.Commit, author string) (line string, truncated bool) {
 	if label, ok := replyLabels[c.Kind]; ok {
 		body := c.Body
+		if c.Kind == "wait.set" {
+			body = "\n等待原因：" + body
+		}
 		if r := []rune(body); len(r) > maxReplyRunes {
 			body, truncated = string(r[:maxReplyRunes]), true
+		}
+		if c.Kind == "wait.set" {
+			return author + label + body, truncated
 		}
 		return author + "（" + label + "）：" + body, truncated
 	}
@@ -193,12 +199,13 @@ func replyLine(c commit.Commit, author string) (line string, truncated bool) {
 // maxReplyRunes is cut and followed by a link to the full text. Attachments
 // follow on their own lines: the file names (files, in the commit's order) as
 // text, each http(s) link as a link titled by its title or URL.
-func replyText(c commit.Commit, author, link string, files []string) (msgType string, content []byte) {
+func replyText(c commit.Commit, author, link string, files []string, details ...obj) (msgType string, content []byte) {
 	line, truncated := replyLine(c, author)
 	para := []obj{{"tag": "text", "text": line}}
 	if truncated {
 		para = append(para, obj{"tag": "a", "text": "查看全文", "href": link})
 	}
+	para = append(para, details...)
 	if len(files) > 0 {
 		para = append(para, obj{"tag": "text", "text": "\n附件：" + strings.Join(files, "、")})
 	}

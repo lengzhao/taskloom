@@ -74,6 +74,12 @@ func (n *Notifier) syncEvents(ctx context.Context) error {
 		ids, projects, access, groups := map[string]bool{}, map[string]bool{}, false, false
 		for _, e := range events {
 			switch e.Kind {
+			case record.EventOwnerReminder:
+				if !e.Superseded {
+					if err := n.remindOwner(ctx, e); err != nil {
+						return err
+					}
+				}
 			case record.EventTaskChanged:
 				ids[e.Resource] = true
 			case record.EventAccessChanged:

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	cmd "github.com/lengzhao/taskloom/cap/command"
@@ -79,7 +78,6 @@ func (s *Service) Wait(ctx context.Context, token, key string, in api.WaitEdit) 
 				return nil, fault.Conflict(fault.CodeStepNotOpen)
 			}
 			kind, reason = "wait.cleared", "解除等待"
-			e = s.d.Waits.ClearWait(tx, p.Tenant, t.ID)
 		} else {
 			if len(reason) > 2000 {
 				return nil, fault.Input(fault.CodeInvalid, "Reason")
@@ -90,12 +88,17 @@ func (s *Service) Wait(ctx context.Context, token, key string, in api.WaitEdit) 
 			if reason == "" {
 				reason = "等待依赖任务结束"
 			}
-			e = s.d.Waits.ReplaceWait(tx, p.Tenant, t.ID, taskwait.Wait{Tasks: in.Tasks, Reason: reason, CreatedBy: p.ID, CreatedAt: time.Now().UTC()})
 		}
+		entry, e := s.append(tx, p, t, kind, reason, "")
 		if e != nil {
 			return nil, e
 		}
-		if _, e = s.append(tx, p, t, kind, reason, ""); e != nil {
+		if in.Clear {
+			e = s.d.Waits.ClearWait(tx, p.Tenant, t.ID)
+		} else {
+			e = s.d.Waits.ReplaceWait(tx, p.Tenant, t.ID, taskwait.Wait{CommitID: entry.ID, Tasks: in.Tasks, Reason: reason, CreatedBy: p.ID, CreatedAt: entry.CreatedAt})
+		}
+		if e != nil {
 			return nil, e
 		}
 		return []byte("{}"), s.event(tx, t)
@@ -128,40 +131,50 @@ func (s *Service) checkWait(ctx context.Context, p identity.Principal, source st
 	seen := map[string]bool{}
 	anyActive := false
 	for len(pending) > 0 {
-		id := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		if id == source {
-			return fault.Conflict("wait_cycle")
+		// Bound each frontier query and visit shared descendants once.
+		n := min(len(pending), 400)
+		batch := make([]string, 0, n)
+		for _, id := range pending[:n] {
+			if id == source {
+				return fault.Conflict("wait_cycle")
+			}
+			if !seen[id] {
+				seen[id] = true
+				batch = append(batch, id)
+			}
 		}
-		if seen[id] {
+		pending = pending[n:]
+		if len(batch) == 0 {
 			continue
 		}
-		seen[id] = true
-		pos, err := s.d.Waits.GetPosition(ctx, p.Tenant, id)
+		phases, err := s.d.Waits.WaitPhases(ctx, p.Tenant, batch)
 		if err != nil {
 			return err
 		}
-		if pos.Status != flow.PhaseActive {
-			if unique[id] && pos.Status != flow.PhaseCompleted {
+		active := batch[:0]
+		for _, id := range batch {
+			if phases[id] == flow.PhaseActive {
+				active = append(active, id)
+			} else if unique[id] && phases[id] != flow.PhaseCompleted {
 				return fault.Conflict("wait_target_ended")
 			}
+		}
+		if len(active) == 0 {
 			continue
 		}
 		anyActive = true
-		state, err := s.d.Waits.WaitState(ctx, p.Tenant, id)
+		waits, err := s.d.Waits.WaitTargets(ctx, p.Tenant, active)
 		if err != nil {
 			return err
 		}
-		if state.Wait != nil {
-			pending = append(pending, state.Wait.Tasks...)
-		}
-		children, err := s.d.Waits.Children(ctx, p.Tenant, id)
+		children, err := s.d.Waits.WaitChildren(ctx, p.Tenant, active)
 		if err != nil {
 			return err
 		}
-		for _, child := range children {
-			pending = append(pending, child.ChildID)
+		for _, id := range active {
+			pending = append(pending, waits[id]...)
 		}
+		pending = append(pending, children...)
 	}
 	if !anyActive {
 		return fault.Conflict("wait_target_ended")

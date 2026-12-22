@@ -18,7 +18,7 @@ import (
 	store "github.com/lengzhao/taskloom/plugins/storage/sql"
 )
 
-func open(t *testing.T, path string) *store.Store {
+func open(t testing.TB, path string) *store.Store {
 	t.Helper()
 	s, err := store.New(store.Config{Driver: "sqlite", DSN: path})
 	if err != nil {

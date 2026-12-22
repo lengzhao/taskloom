@@ -7,6 +7,7 @@ import (
 )
 
 type Wait struct {
+	CommitID          string `json:",omitempty"` // wait.set commit, absent on legacy waits
 	Reason, CreatedBy string
 	CreatedAt         time.Time
 	Tasks             []string

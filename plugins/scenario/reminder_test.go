@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/lengzhao/pluginkit/build"
+	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/changes"
 	"github.com/lengzhao/taskloom/cap/lifecycle"
 	"github.com/lengzhao/taskloom/cap/record"
@@ -120,4 +121,42 @@ func TestReminderOwnerCard(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestReminderRestoredAfterReactivation(t *testing.T) {
+	f := setup(t, nil)
+	d := f.create(t)
+	f.open(t, d)
+	w, _ := build.GetByID[*reminder.Worker](f.graph, "reminder")
+	log, _ := build.GetByID[record.EventReader](f.graph, "sql")
+	now := time.Now()
+	check := func(minutes, want int) {
+		t.Helper()
+		if err := w.Sync(f.ctx, now.Add(time.Duration(minutes)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		events, err := log.ReadEvents(f.ctx, "t", 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, e := range events {
+			if e.Kind == record.EventAgentReminder && e.Resource == d.Task.ID {
+				got++
+			}
+		}
+		if got != want {
+			t.Fatalf("minute %d: got %d reminders, want %d", minutes, got, want)
+		}
+	}
+	if err := f.deactivate(t, "agent"); err != nil {
+		t.Fatal(err)
+	}
+	check(61, 0)
+	if err := f.security.SetMember(f.ctx, f.owner, "restore", az.Member{Tenant: "t", Subject: "agent", Role: "member", Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	check(77, 1)
+	check(78, 1)
+	check(361, 2)
 }

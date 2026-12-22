@@ -60,10 +60,15 @@ var migrations = []migration{
 	{"task/004", "explicit-waits-v1", []any{&waitRow{}, &waitEdge{}, &taskEventRow{}}, nil},
 	{"task/005", "release-empty-waits-v1", []any{&waitRow{}}, releaseEmptyWaits},
 	{"notify/006", "task-reminder-clock-v1", []any{&reminderRow{}}, seedReminders},
+	{"task/006", "wait-source-index-v1", []any{&waitEdge{}}, waitSourceIndex},
 }
 
 func migrate(ctx context.Context, db *gorm.DB, driver string) error {
 	return db.WithContext(ctx).Connection(func(conn *gorm.DB) (result error) {
+		// Connection gives us a mutable statement. Start each chain from a
+		// reusable session on that same connection: a default write transaction
+		// otherwise resets the shared statement to the pool and self-blocks.
+		conn = conn.WithContext(ctx)
 		// Server dialect DDL may implicitly commit. A session-level migration lock
 		// survives that commit and is released on the same dedicated connection.
 		if driver == "postgres" {

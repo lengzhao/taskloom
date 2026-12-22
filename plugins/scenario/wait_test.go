@@ -54,6 +54,10 @@ func TestExplicitWait(t *testing.T) {
 	if e != nil || v.ForMe || v.Wait == nil || v.Wait.Hidden != 0 || len(v.Wait.Tasks) != 2 {
 		t.Fatal(e, v.Wait)
 	}
+	entry, err := f.commits.Get(f.ctx, "t", a.Task.ID, v.Wait.CommitID)
+	if err != nil || entry.Kind != "wait.set" || !entry.CreatedAt.Equal(v.Wait.CreatedAt) {
+		t.Fatal(entry, err)
+	}
 	f.finishTask(t, b.Task.ID)
 	if f.read(t, a.Task.ID).Wait == nil {
 		t.Fatal("released early")

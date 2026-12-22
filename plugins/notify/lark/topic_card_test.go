@@ -3,7 +3,6 @@ package lark
 import (
 	"context"
 	"encoding/json"
-	"github.com/lengzhao/taskloom/cap/taskwait"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/question"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
+	"github.com/lengzhao/taskloom/cap/taskwait"
 )
 
 func TestTopicStatusPerPosition(t *testing.T) {
@@ -188,8 +188,8 @@ func TestWaitTopicReply(t *testing.T) {
 		"1": {ProjectID: "p", Title: "接口设计"}, "2": {ProjectID: "other", Title: "机密"},
 	}}}}}
 	v := taskview.View{Task: task.Task{ID: "source"}}
-	v.Wait = &taskwait.Wait{Tasks: []string{"1", "2"}, Hidden: 1, Reason: "等评审", CreatedBy: "agent", CreatedAt: time.Now()}
-	c := commit.Commit{Kind: "wait.set", Body: v.Wait.Reason, Author: "agent", CreatedAt: v.Wait.CreatedAt}
+	v.Wait = &taskwait.Wait{CommitID: "current", Tasks: []string{"1", "2"}, Hidden: 1, Reason: "等评审", CreatedBy: "agent", CreatedAt: time.Now()}
+	c := commit.Commit{ID: "current", Kind: "wait.set", Body: v.Wait.Reason, Author: "agent", CreatedAt: v.Wait.CreatedAt}
 	render := func() string {
 		_, b := replyText(c, "Probe", "", nil, n.waitDetails(context.Background(), "p", v, c)...)
 		return string(b)
@@ -203,7 +203,12 @@ func TestWaitTopicReply(t *testing.T) {
 	if strings.Contains(got, "机密") || strings.Contains(got, "#/task/2") || strings.Contains(got, "wait.set") {
 		t.Fatal(got)
 	}
-	c.CreatedAt = time.Time{}
+	// Same author, reason and timestamp must not match a previous wait.
+	c.ID = "previous"
+	if got = render(); strings.Contains(got, "接口设计") {
+		t.Fatal(got)
+	}
+	v.Wait.CommitID = ""
 	if got = render(); strings.Contains(got, "接口设计") || !strings.Contains(got, "#/task/source") {
 		t.Fatal(got)
 	}

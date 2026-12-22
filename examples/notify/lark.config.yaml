@@ -53,7 +53,7 @@ notify-lark:
     appURL: https://taskloom.example.com/v1/app
     pollSeconds: 3
   deps:
-    events: sql
+    events: reminder-events
     viewer: directory
     agentProfiles: security
     agentDirectory: directory

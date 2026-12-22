@@ -43,17 +43,20 @@ func (c *Config) Validate() error {
 }
 
 // Deps are the facts completion depends on, plus the stored position.
-// Six fields, reviewed: Plan is one more real input to the same completion
+// Eight fields, reviewed: Plan is one more real input to the same completion
 // rule; a separate plugin would only move that rule, and the submit check reuses it.
 // WaitTransitions releases reverse edges synchronously on a terminal write.
+// Events stays explicit so wait releases use the same journal as other commands.
 // There is no background observer or second owner of phase transitions.
 type WaitTransitions interface {
-	taskwait.Reader
 	taskwait.Clearer
-	Dependents(context.Context, string, string) ([]string, error)
-	record.EventWriter
+	DependentPage(context.Context, string, string, string, int) ([]string, error)
+	WaitTargets(context.Context, string, []string) (map[string][]string, error)
+	WaitPhases(context.Context, string, []string) (map[string]capflow.Phase, error)
+	ClearActiveWaits(context.Context, string, []string) error
 }
 type Deps struct {
+	Events    record.EventWriter    `json:"events"`
 	Waits     WaitTransitions       `json:"waits"`
 	Positions capflow.PositionStore `json:"positions"`
 	Results   delivery.Reader       `json:"results"`
@@ -76,8 +79,8 @@ func New(c Config, d Deps) (*Controller, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	if d.Waits == nil || d.Positions == nil || d.Results == nil || d.Commits == nil || d.Reviews == nil || d.Questions == nil || d.Plan == nil {
-		return nil, errors.New("flow requires positions, results, commits, reviews, questions and plan")
+	if d.Events == nil || d.Waits == nil || d.Positions == nil || d.Results == nil || d.Commits == nil || d.Reviews == nil || d.Questions == nil || d.Plan == nil {
+		return nil, errors.New("flow requires events, waits, positions, results, commits, reviews, questions and plan")
 	}
 	return &Controller{c, d}, nil
 }
@@ -365,37 +368,70 @@ func (c *Controller) releaseWaits(ctx context.Context, p capflow.Position) error
 	if err := w.ClearWait(ctx, p.Tenant, p.TaskID); err != nil {
 		return err
 	}
-	ids, err := w.Dependents(ctx, p.Tenant, p.TaskID)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		state, err := w.WaitState(ctx, p.Tenant, id)
-		if err != nil {
+	const size = 200
+	after := ""
+	for {
+		ids, err := w.DependentPage(ctx, p.Tenant, p.TaskID, after, size)
+		if err != nil || len(ids) == 0 {
 			return err
 		}
-		ready := true
+		after = ids[len(ids)-1]
+		ready := ids
 		if p.Status == capflow.PhaseCompleted {
-			for _, dep := range state.Wait.Tasks {
-				pos, err := c.d.Positions.GetPosition(ctx, p.Tenant, dep)
-				if err != nil {
-					return err
-				}
-				if pos.Status == capflow.PhaseActive {
-					ready = false
-					break
-				}
+			ready, err = c.readyWaits(ctx, p.Tenant, ids)
+			if err != nil {
+				return err
 			}
 		}
-		if !ready {
-			continue
-		}
-		if err := w.ClearWait(ctx, p.Tenant, id); err != nil {
+		if err := w.ClearActiveWaits(ctx, p.Tenant, ready); err != nil {
 			return err
 		}
-		if err := w.AppendEvent(ctx, record.Event{Tenant: p.Tenant, Resource: id, Kind: record.EventTaskChanged, Operation: "wait.released"}); err != nil {
-			return err
+		for _, id := range ready {
+			if err := c.d.Events.AppendEvent(ctx, record.Event{Tenant: p.Tenant, Resource: id, Kind: record.EventTaskChanged, Operation: "wait.released"}); err != nil {
+				return err
+			}
+		}
+		if len(ids) < size {
+			return nil
 		}
 	}
-	return nil
+}
+
+// Resolve shared prerequisites once per page without retaining the entire graph.
+func (c *Controller) readyWaits(ctx context.Context, tenant string, ids []string) ([]string, error) {
+	targets, err := c.d.Waits.WaitTargets(ctx, tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var deps []string
+	for _, id := range ids {
+		if len(targets[id]) == 0 {
+			return nil, errors.New("dangling wait edge")
+		}
+		for _, dep := range targets[id] {
+			if !seen[dep] {
+				seen[dep] = true
+				deps = append(deps, dep)
+			}
+		}
+	}
+	phases, err := c.d.Waits.WaitPhases(ctx, tenant, deps)
+	if err != nil {
+		return nil, err
+	}
+	var ready []string
+	for _, id := range ids {
+		done := true
+		for _, dep := range targets[id] {
+			if phases[dep] != capflow.PhaseCompleted {
+				done = false
+				break
+			}
+		}
+		if done {
+			ready = append(ready, id)
+		}
+	}
+	return ready, nil
 }

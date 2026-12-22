@@ -6,6 +6,11 @@ server:
   deps:
     resources: [sql, blobs]
     components: [http, reminder]
+reminder-events:
+  use: notify/reminder-events
+  deps:
+    journal: sql
+    index: sql
 reminder:
   use: notify/reminder
   config:
@@ -16,7 +21,7 @@ reminder:
   deps:
     transactions: sql
     clocks: sql
-    events: sql
+    events: reminder-events
     targets: task-query
 http:
   use: transport/http
@@ -57,6 +62,7 @@ flow:
   config:
     acceptance: manual
   deps:
+    events: reminder-events
     waits: sql
     positions: sql
     results: sql
@@ -83,7 +89,7 @@ security:
     bootstrap: sql
     members: sql
     audit: sql
-    events: sql
+    events: reminder-events
     agents: sql
 catalog:
   use: catalog/projects
@@ -104,7 +110,7 @@ catalog:
     members: sql
     store: sql
     commands: command-runtime
-    events: sql
+    events: reminder-events
 task-commands:
   use: commands/task
   config:
@@ -121,7 +127,7 @@ task-commands:
     identity: identity
     authorization: access
     commands: command-runtime
-    events: sql
+    events: reminder-events
     executor: execution-commands
     assigner: execution-commands
 # Who the caller is and who else is in the tenant; read-only.
@@ -140,7 +146,7 @@ changes:
     transactions: sql
     identity: identity
     authorization: access
-    events: sql
+    events: reminder-events
 workspace-api:
   use: api/workspace
   deps:
@@ -175,7 +181,7 @@ execution-commands:
     tasks: sql
     flow: flow
     executions: sql
-    events: sql
+    events: reminder-events
 result-commands:
   use: commands/result
   deps:
@@ -186,7 +192,7 @@ result-commands:
     executions: execution-commands
     results: sql
     commits: sql
-    events: sql
+    events: reminder-events
     questions: question-commands
 question-commands:
   use: commands/question
@@ -199,7 +205,7 @@ question-commands:
     progress: execution-commands
     relations: sql
     participants: sql
-    events: sql
+    events: reminder-events
 flow-commands:
   use: commands/flow
   deps:
@@ -207,7 +213,7 @@ flow-commands:
     tasks: sql
     flow: flow
     executions: execution-commands
-    events: sql
+    events: reminder-events
 work-api:
   use: api/work
   deps:
@@ -235,7 +241,7 @@ ownership-commands:
     participants: sql
     commits: sql
     flow: flow
-    events: sql
+    events: reminder-events
 files:
   use: commands/file
   config:

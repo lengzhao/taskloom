@@ -94,3 +94,7 @@
 .goal-audit .dt-basis { white-space: pre-wrap; margin-bottom: 10px }
 .goal-reviews { margin-top: 14px; overflow-wrap: anywhere }
 .goal-reviews p { margin-top: 8px; white-space: pre-wrap }
+
+dialog.modal.attachment-view { width: min(960px, 95vw); overflow-wrap: anywhere }
+.attachment-body { max-height: 70vh; overflow: auto }
+.attachment-body > pre { margin: 0; white-space: pre-wrap }

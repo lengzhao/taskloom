@@ -482,16 +482,38 @@ function attachInputs() {
   };
 }
 function size(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB' }
-// attachmentsView lists a commit's files (downloads) and links (new tab, no referrer).
+// Read authenticated bytes without navigating to uploaded HTML.
+async function viewAttachment(file, url) {
+  const body = el('div', '正在加载…', 'attachment-body');
+  const dialog = openDialog(file.Name, body);
+  dialog.node.classList.add('attachment-view');
+  const controller = new AbortController();
+  dialog.closed.then(() => controller.abort());
+  try {
+    const response = await fetch(url, { signal: controller.signal, headers: { 'X-Taskloom-Request': '1' } });
+    if (!response.ok) return await answer(response);
+    const bytes = await response.arrayBuffer();
+    if (!dialog.node.open) return;
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (text.includes('\0')) throw new TypeError();
+    body.replaceChildren(/\.(md|markdown)$/i.test(file.Name) ? markdown(text) : el('pre', text));
+  } catch (error) {
+    body.textContent = error.status ? error.message : '无法预览该附件，请下载查看。';
+  }
+}
+
 function attachmentsView(c, files, path) {
   if (!c.Files?.length && !c.Links?.length) return null;
   const ul = el('ul', undefined, 'attachments');
   for (const id of c.Files || []) {
     const f = files?.get(id);
-    const a = el('a', f ? f.Name : id.slice(0, 8));
+    const a = el('a', '下载');
     a.href = prefix + path + '/files/' + encodeURIComponent(id);
     a.download = f ? f.Name : '';
-    ul.append(h('li', null, '📎 ', a, f ? el('span', ' ' + size(f.Size), 'muted small') : null));
+    const view = f && f.Size <= 1024 * 1024
+      ? button('查看', () => viewAttachment(f, a.href), 'link') : null;
+    ul.append(h('li', null, '📎 ', f ? f.Name : id.slice(0, 8),
+      f ? el('span', ' ' + size(f.Size), 'muted small') : null, ' ', view, ' ', a));
   }
   for (const l of c.Links || []) {
     const a = el('a', l.Title || l.URL);

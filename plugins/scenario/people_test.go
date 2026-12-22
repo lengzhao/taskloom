@@ -154,6 +154,15 @@ func TestApprovalWhileWaitingIsFinalForOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkReviewList := func(token string, want int) {
+		t.Helper()
+		rows, _, err := f.query.List(f.ctx, token, taskview.ListFilter{Reviewable: true, Limit: 1})
+		if err != nil || len(rows) != want || want > 0 && rows[0].Task.ID != id {
+			t.Fatal(rows, err)
+		}
+	}
+	checkReviewList(f.owner, 1)
+	checkReviewList(f.agent, 0)
 	assertSplit(t, f, f.owner, id, false)
 	decision := acceptance.Decision{TaskID: id, Verdict: acceptance.Verdict{CommitID: r.Result.CommitID, Outcome: acceptance.OutcomeApproved}}
 	for i := 0; i < 2; i++ {
@@ -163,6 +172,7 @@ func TestApprovalWhileWaitingIsFinalForOwner(t *testing.T) {
 		}
 	}
 	assertSplit(t, f, f.owner, id, false)
+	checkReviewList(f.owner, 0)
 	for _, outcome := range []string{acceptance.OutcomeApproved, acceptance.OutcomeRejected} {
 		stale := decision
 		stale.Outcome, stale.Reason = outcome, "stale"

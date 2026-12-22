@@ -143,9 +143,11 @@ type ListFilter struct {
 	ProjectID string
 	IDs       []string
 	Mine      bool
-	Limit     int
-	Cursor    string
-	Query     string
+	// Reviewable selects pending results the caller can review, even if a question takes priority.
+	Reviewable bool `json:"-"`
+	Limit      int
+	Cursor     string
+	Query      string
 }
 
 // MaxListLimit bounds one list page.

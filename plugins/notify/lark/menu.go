@@ -34,7 +34,7 @@ func menuActions(v taskview.View) []wait {
 	return out
 }
 
-func (n *Notifier) taskMenu(ctx context.Context, v taskview.View, root string) []byte {
+func taskStatus(v taskview.View) string {
 	status := "处理中"
 	switch {
 	case v.Position.Status == flow.PhaseCompleted:
@@ -52,6 +52,11 @@ func (n *Notifier) taskMenu(ctx context.Context, v taskview.View, root string) [
 	case v.Assignee == "":
 		status = "待分配"
 	}
+	return status
+}
+
+func (n *Notifier) taskMenu(ctx context.Context, v taskview.View, root string) []byte {
+	status := taskStatus(v)
 	ref := chat.MenuRef{Root: root, Subject: v.Viewer}
 	var buttons []obj
 	for _, w := range menuActions(v) {
@@ -105,7 +110,7 @@ func (n *Notifier) menuForm(ctx context.Context, v taskview.View, m chat.MenuRef
 		if !v.CanComment {
 			return nil
 		}
-		if form := n.askForm(ctx, v, m.Root); form != nil {
+		if form := n.askForm(ctx, v, m); form != nil {
 			return card("提问 · "+v.Task.Title, "blue", []any{form})
 		}
 		return nil
@@ -160,7 +165,7 @@ func topicHelp(mode, link string) []byte {
 }
 
 // Keep the shared card small. The workbench has the full searchable directory.
-func (n *Notifier) askForm(ctx context.Context, v taskview.View, root string) obj {
+func (n *Notifier) askForm(ctx context.Context, v taskview.View, ref chat.MenuRef) obj {
 	members, err := n.d.Members.ListActiveMembers(ctx, n.c.Tenant, az.MemberQuery{})
 	if err != nil {
 		n.warn("menu members unavailable", v.Task.ID, err)
@@ -209,6 +214,6 @@ func (n *Notifier) askForm(ctx context.Context, v taskview.View, root string) ob
 		obj{"tag": "select_static", "name": "addressee", "placeholder": text("向谁提问（人或 Agent）"), "required": true, "options": options},
 		input("question", "输入问题或协助请求"),
 		obj{"tag": "div", "text": obj{"tag": "plain_text", "content": hint, "text_size": "notation", "text_color": "grey"}},
-		callbackButton("发送提问", "ask_submit", "primary", cbValue{A: "ask", T: v.Task.ID, Menu: &chat.MenuRef{Root: root, Subject: v.Viewer}}, true),
+		callbackButton("发送提问", "ask_submit", "primary", cbValue{A: "ask", T: v.Task.ID, Menu: &ref}, true),
 	}}
 }

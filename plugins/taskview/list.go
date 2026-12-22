@@ -63,6 +63,9 @@ func (s *Query) List(ctx context.Context, token string, f taskview.ListFilter) (
 			if (f.Status != "" && v.Position.Status != f.Status) || (f.Assignee != "" && v.Assignee != f.Assignee) || (f.Unassigned != nil && *f.Unassigned != (v.Assignee == "")) {
 				return nil
 			}
+			if f.Reviewable && reviewBlock(p, t, v) != "" {
+				return nil
+			}
 			if e := s.filterWait(tx, p, &v); e != nil {
 				return e
 			}

@@ -42,12 +42,37 @@ func (h *Handler) Act(ctx context.Context, a Click) (string, string) {
 	subject := h.subject(a.Sender)
 	var d notify.Delivery
 	if menu := v.Menu; menu != nil {
-		if menu.Subject != subject || menu.Root == "" {
+		if menu.Subject != subject {
 			return ToastError, ToastForbidden
 		}
-		topic, err := h.D.Store.TaskTopicByRoot(ctx, h.Tenant, menu.Root)
-		if err != nil || topic.Frozen || topic.TaskID != v.T {
-			return ToastError, ToastStale
+		if menu.DirectTask != "" {
+			if menu.Root != "" || menu.DirectTask != v.T {
+				return ToastError, ToastStale
+			}
+			switch v.A {
+			case "ask":
+				if menu.Role != "" || menu.Object != "" {
+					return ToastError, ToastStale
+				}
+			case "approve", "reject":
+				if menu.Role != string(taskview.ActorReviewer) || v.C == "" || menu.Object != v.C {
+					return ToastError, ToastStale
+				}
+			case "answer":
+				if menu.Role != string(taskview.ActorAddressee) || v.Q == "" || menu.Object != v.Q {
+					return ToastError, ToastStale
+				}
+			default:
+				return ToastError, ToastStale
+			}
+		} else {
+			if menu.Root == "" {
+				return ToastError, ToastForbidden
+			}
+			topic, err := h.D.Store.TaskTopicByRoot(ctx, h.Tenant, menu.Root)
+			if err != nil || topic.Frozen || topic.TaskID != v.T {
+				return ToastError, ToastStale
+			}
 		}
 		d = notify.Delivery{Role: menu.Role, Object: menu.Object}
 	} else {

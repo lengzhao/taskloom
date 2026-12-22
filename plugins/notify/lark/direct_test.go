@@ -123,7 +123,7 @@ func TestDirectTaskCards(t *testing.T) {
 		t.Fatal(kind)
 	}
 	r.projects = nil
-	body, err := n.directPage(ctx, "lark:u1", "dm_create")
+	body, err := n.directView(ctx, cbValue{S: "lark:u1", A: "dm_create"})
 	if err != nil || !strings.Contains(string(body), "暂无可用项目") {
 		t.Fatal(err, string(body))
 	}
@@ -177,11 +177,11 @@ func TestInboxCardLayout(t *testing.T) {
 			}
 		}
 	}
-	body := n.inboxCard(rows, false)
+	body := n.inboxCard(cbValue{A: "dm_tasks", S: "lark:u1"}, "我的待办", rows, "")
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "inbox", string(body), "我的待办 · 5 条", "#/task/t4")
+	mustContain(t, "inbox", string(body), "我的待办 · 5 条", "dm_task", "t4", "dm_answer", "dm_review", "#/task/t0")
 	for i, want := range []string{"去分配", "去处理", "去回答", "去验收", "看进度"} {
 		cols := payload.Body.Elements[i].Columns
 		title, action := cols[0].Elements[0], cols[1].Elements[0]
@@ -192,6 +192,6 @@ func TestInboxCardLayout(t *testing.T) {
 	if len(payload.Body.Elements[6].Columns) != 3 {
 		t.Fatal("missing navigation row")
 	}
-	mustContain(t, "paged", string(n.inboxCard(rows, true)), "前 5 条")
-	mustContain(t, "short", string(n.inboxCard(rows[:4], false)), "我的待办 · 4 条")
+	mustContain(t, "paged", string(n.inboxCard(cbValue{A: "dm_tasks", S: "lark:u1"}, "我的待办", rows, "next")), "前 5 条")
+	mustContain(t, "short", string(n.inboxCard(cbValue{A: "dm_tasks", S: "lark:u1"}, "我的待办", rows[:4], "")), "我的待办 · 4 条")
 }

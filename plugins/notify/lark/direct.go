@@ -47,73 +47,21 @@ func optionalInput(name, label string) obj {
 	return b
 }
 
-func (n *Notifier) directCommand(ctx context.Context, in chat.Inbound) bool {
-	subject := n.c.Provider + ":" + in.Sender
-	var body []byte
-	switch in.Text {
-	case "/help":
-		var buttons []obj
-		if n.d.TaskCreator != nil {
-			buttons = append(buttons, directButton("创建任务", "dm_create", subject, false))
-		}
-		buttons = append(buttons, directButton("我的任务", "dm_tasks", subject, false))
-		if n.d.AgentProfiles != nil {
-			buttons = append(buttons, directButton("管理 Agent", "dm_agent", subject, false))
-		}
-		body = card("Taskloom · 私聊助手", "blue", []any{
-			buttonRow(buttons...),
-			obj{"tag": "div", "text": obj{"tag": "plain_text", "text_size": "notation", "text_color": "grey", "content": "引用任务卡片留言，引用提问卡片回答。"}},
-		})
-	case "/tasks", "/create", "/agent":
-		if in.Text == "/create" && n.d.TaskCreator == nil || in.Text == "/agent" && n.d.AgentProfiles == nil {
-			return false
-		}
-		var err error
-		body, err = n.directPage(ctx, subject, "dm_"+in.Text[1:])
-		if err != nil {
-			n.directNotice(ctx, in, directError(err))
-			return true
-		}
-	default:
-		return false
-	}
-	if _, err := n.api.replyTo(ctx, in.MessageID, "interactive", body, false); err != nil {
-		n.warn("direct card failed", in.MessageID, err)
-		n.directNotice(ctx, in, "卡片发送失败，请稍后重试。")
-	}
-	return true
-}
-
 func (n *Notifier) directNotice(ctx context.Context, in chat.Inbound, msg string) {
 	if err := n.chat.Port.Notice(ctx, in, msg); err != nil {
 		n.warn("direct notice failed", in.MessageID, err)
 	}
 }
 
-func (n *Notifier) directPage(ctx context.Context, subject, action string) ([]byte, error) {
-	if action == "dm_agent" {
-		return card("我的 Agent", "blue", []any{
-			obj{"tag": "form", "name": "new_agent", "elements": []any{
-				input("name", "Agent 名称"), input("description", "成员可见的描述"), optionalInput("prompt", "角色 Prompt（选填）"),
-				directButton("创建 Agent", "dm_agent_submit", subject, true),
-			}},
-			pageButton("管理已有 Agent", n.c.AppURL+"#/agent-setup"),
-			obj{"tag": "div", "text": text("也可发送文字指令：\n" + agentHelp)},
-		}), nil
-	}
-	token, release, err := n.d.Vouch.Vouch(ctx, n.c.Tenant, subject, via)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	if action == "dm_create" {
-		return n.taskForm(ctx, token, subject)
-	}
-	rows, next, err := n.d.Queries.List(ctx, token, taskview.ListFilter{Mine: true, Limit: 5})
-	if err != nil {
-		return nil, err
-	}
-	return n.inboxCard(rows, next != ""), nil
+func (n *Notifier) agentPage(subject string) []byte {
+	return card("我的 Agent", "blue", []any{
+		obj{"tag": "form", "name": "new_agent", "elements": []any{
+			input("name", "Agent 名称"), input("description", "成员可见的描述"), optionalInput("prompt", "角色 Prompt（选填）"),
+			directButton("创建 Agent", "dm_agent_submit", subject, true),
+		}},
+		pageButton("管理已有 Agent", n.c.AppURL+"#/agent-setup"),
+		obj{"tag": "div", "text": text("也可发送文字指令：\n" + agentHelp)},
+	})
 }
 
 func inboxAction(row taskview.Summary) string {
@@ -135,24 +83,43 @@ func inboxAction(row taskview.Summary) string {
 	return "查看"
 }
 
-func (n *Notifier) inboxCard(rows []taskview.Summary, more bool) []byte {
-	title := "我的待办"
+func (n *Notifier) inboxCard(req cbValue, title string, rows []taskview.Summary, next string) []byte {
 	var items []any
 	if len(rows) == 0 {
-		items = append(items, obj{"tag": "div", "text": text("目前没有待办任务。")})
-	} else if more {
+		items = append(items, obj{"tag": "div", "text": text("暂无匹配任务。")})
+	} else if next != "" && req.C == "" {
 		title += fmt.Sprintf(" · 前 %d 条", len(rows))
 	} else {
 		title += fmt.Sprintf(" · %d 条", len(rows))
 	}
-	for _, row := range rows {
-		// Keep user titles as wrapping plain text. The button only opens the task.
+	for i, row := range rows {
+		label, action := "查看", "dm_task"
+		switch req.A {
+		case "dm_ask":
+			label, action = "提问", "dm_ask"
+		case "dm_review":
+			label, action = "审批", "dm_review"
+		case "dm_tasks":
+			label = inboxAction(row)
+			if row.ForMe {
+				switch row.NextActor {
+				case taskview.ActorReviewer:
+					action = "dm_review"
+				case taskview.ActorAddressee:
+					action = "dm_answer"
+				}
+			}
+		}
+		open := callbackButton(label, fmt.Sprintf("open_%d", i), "default", cbValue{A: action, S: req.S, T: row.Task.ID}, false)
+		if req.A == "dm_tasks" && row.ForMe && (row.NextActor == taskview.ActorOwner || row.NextActor == taskview.ActorAssignee) {
+			open = pageButton(label, n.link(row.Task.ID))
+		}
 		items = append(items, obj{"tag": "column_set", "flex_mode": "none", "columns": []obj{
 			{"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center", "elements": []obj{
 				{"tag": "div", "text": text(row.Task.Title)},
 			}},
 			{"tag": "column", "width": "auto", "vertical_align": "center", "elements": []obj{
-				pageButton(inboxAction(row), n.link(row.Task.ID)),
+				open,
 			}},
 		}})
 	}
@@ -161,6 +128,10 @@ func (n *Notifier) inboxCard(rows []taskview.Summary, more bool) []byte {
 		pageButton("我负责的", n.c.AppURL+"#/tasks?owner=me"),
 		pageButton("我处理的", n.c.AppURL+"#/tasks?assignee=me"),
 	))
+	if next != "" {
+		req.C = next
+		items = append(items, buttonRow(callbackButton("下一页", "dm_next", "default", req, false)))
+	}
 	return card(title, "blue", items)
 }
 
@@ -261,9 +232,9 @@ func (n *Notifier) directAction(ctx context.Context, a action) (string, string) 
 		}
 	}
 	if a.Value.A != "dm_submit" && a.Value.A != "dm_agent_submit" {
-		body, err := n.directPage(ctx, subject, a.Value.A)
+		body, err := n.directView(ctx, a.Value)
 		if err != nil {
-			return chat.ToastError, directError(err)
+			return chat.ToastError, directReadError(a.Value, err)
 		}
 		if _, err = n.api.send(ctx, a.OperatorID, body); err != nil {
 			n.warn("direct page failed", a.OpenMessageID, err)

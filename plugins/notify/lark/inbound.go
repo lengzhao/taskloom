@@ -152,6 +152,11 @@ func (n *Notifier) receive(ctx context.Context, ev *larkim.P2MessageReceiveV1) {
 				return
 			}
 		}
+		// Ordinary unquoted DM text has no task context. Offer actions without writing.
+		if in.Text != "" {
+			n.replyDirect(ctx, in, n.directMenu(n.c.Provider+":"+in.Sender))
+			return
+		}
 	}
 	if !in.Direct && in.RootID != "" && in.Kind == chat.KindText && (in.Text == "/menu" || in.Text == "/help" || in.Text == "/ask" || in.Text == "/assign") {
 		if n.c.Topics && !in.SenderBot && in.Sender != "" && (in.Mentioned || n.chat.Replies == chat.RepliesAll) {

@@ -10,8 +10,10 @@ import (
 
 	larkdispatcher "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkcallback "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	larkapp "github.com/larksuite/oapi-sdk-go/v3/service/application/v6"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
+	"github.com/lengzhao/taskloom/runtime/chat"
 )
 
 // errNoOperator is a card action without the operator ID of the configured
@@ -69,6 +71,10 @@ func (n *Notifier) runWS(ctx context.Context) error {
 			}
 			return &larkcallback.CardActionTriggerResponse{Toast: &larkcallback.Toast{Type: kind, Content: text}}, nil
 		}).
+		OnP2BotMenuV6(func(ctx context.Context, ev *larkapp.P2BotMenuV6) error {
+			n.botMenu(ctx, ev)
+			return nil
+		}).
 		OnP2MessageReceiveV1(func(ctx context.Context, ev *larkim.P2MessageReceiveV1) error {
 			n.receive(ctx, ev)
 			return nil
@@ -89,3 +95,39 @@ func (b slogBridge) Debug(ctx context.Context, a ...interface{}) { b.log(ctx, sl
 func (b slogBridge) Info(ctx context.Context, a ...interface{})  { b.log(ctx, slog.LevelInfo, a) }
 func (b slogBridge) Warn(ctx context.Context, a ...interface{})  { b.log(ctx, slog.LevelWarn, a) }
 func (b slogBridge) Error(ctx context.Context, a ...interface{}) { b.log(ctx, slog.LevelError, a) }
+
+// Both transports deliver the same bot menu event. Keys open read-only cards.
+func (n *Notifier) botMenu(ctx context.Context, ev *larkapp.P2BotMenuV6) {
+	if n.chat.Replies == chat.RepliesOff || ev == nil || ev.Event == nil || ev.Event.Operator == nil || ev.Event.Operator.OperatorId == nil {
+		return
+	}
+	id := ev.Event.Operator.OperatorId
+	sender := str(id.UserId)
+	if n.c.IDType == "open_id" {
+		sender = str(id.OpenId)
+	}
+	if sender == "" {
+		return
+	}
+	subject := n.c.Provider + ":" + sender
+	ctx, cancel := context.WithTimeout(ctx, callbackBudget)
+	defer cancel()
+	var body []byte
+	key := str(ev.Event.EventKey)
+	switch key {
+	case "dm_menu":
+		body = n.directMenu(subject)
+	case "dm_tasks", "dm_ask", "dm_review", "dm_browse":
+		req := cbValue{S: subject, A: key}
+		var err error
+		body, err = n.directView(ctx, req)
+		if err != nil {
+			body = card("Taskloom", "orange", []any{obj{"tag": "div", "text": text(directReadError(req, err))}})
+		}
+	default:
+		return
+	}
+	if _, err := n.api.send(ctx, sender, body); err != nil {
+		n.warn("bot menu failed", key, err)
+	}
+}

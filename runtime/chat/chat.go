@@ -40,10 +40,11 @@ type Value struct {
 	O    string   `json:"o,omitempty"`
 }
 
-// MenuRef binds an on-demand card to the topic and the requester's
+// MenuRef binds an on-demand card to a topic or direct task and the requester's
 // pending action without replacing their original notification.
 type MenuRef struct {
 	Root, Subject, Role, Object string
+	DirectTask                  string `json:"direct_task,omitempty"`
 }
 
 // Click is one button click, however it arrived. Sender is the clicker's ID

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	larkapp "github.com/larksuite/oapi-sdk-go/v3/service/application/v6"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/flow"
@@ -48,7 +49,7 @@ func (n *Notifier) Routes() []httpapi.Route {
 }
 
 // callback is the decrypted body: either a url_verification or a schema 2.0
-// event; card.action.trigger and im.message.receive_v1 are acted on.
+// event for card clicks, bot menu clicks or incoming messages.
 type callback struct {
 	Type      string `json:"type"`
 	Challenge string `json:"challenge"`
@@ -128,6 +129,12 @@ func (n *Notifier) serveCallback(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		kind, text := n.act(ctx, cb.action(n.c.IDType))
 		reply(w, map[string]any{"toast": map[string]string{"type": kind, "content": text}})
+	case cb.Header.EventType == "application.bot.menu_v6":
+		var ev larkapp.P2BotMenuV6
+		if json.Unmarshal(cb.plain, &ev) == nil {
+			n.botMenu(r.Context(), &ev)
+		}
+		reply(w, map[string]any{})
 	case cb.Header.EventType == "im.message.receive_v1":
 		// Handled within the callback budget; if Feishu delivers it again
 		// anyway, the message's idempotency key absorbs the repeat.
@@ -167,10 +174,10 @@ func (n *Notifier) act(ctx context.Context, a action) (string, string) {
 		return "error", toastStale
 	}
 	switch a.Value.A {
-	case "dm_create", "dm_tasks", "dm_agent", "dm_submit", "dm_agent_submit":
+	case "dm_task", "dm_ask", "dm_review", "dm_answer", "dm_browse", "dm_create", "dm_tasks", "dm_agent", "dm_submit", "dm_agent_submit":
 		return n.directAction(ctx, a)
 	}
-	if a.Value.Menu != nil && (!n.c.Topics || n.chat.Replies == chat.RepliesOff) {
+	if a.Value.Menu != nil && ((a.Value.Menu.DirectTask == "" && !n.c.Topics) || n.chat.Replies == chat.RepliesOff) {
 		return chat.ToastError, toastStale
 	}
 	if a.Value.A == "show_form" {

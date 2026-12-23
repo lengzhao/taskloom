@@ -25,11 +25,12 @@ type Principal struct {
 	Via string
 }
 type Credential struct {
-	ID        string
-	Principal Principal
-	Digest    string
-	ExpiresAt time.Time
-	Revoked   bool
+	ParentCredentialID string
+	ID                 string
+	Principal          Principal
+	Digest             string
+	ExpiresAt          time.Time
+	Revoked            bool
 	// Session marks a credential created by password login. Changing a
 	// password revokes sessions only; issued credentials stay valid.
 	Session bool
@@ -63,6 +64,9 @@ type Principals interface {
 	RenamePrincipal(ctx context.Context, tenant, subject, name string) error
 }
 type Credentials interface {
+	// PersonalExpiry verifies an issued personal key, excluding browser sessions.
+	PersonalExpiry(context.Context, Principal) (time.Time, error)
+	RenewAgentSession(ctx context.Context, agent Principal, parentID, sessionID string, expiresAt time.Time) error
 	SaveCredential(ctx context.Context, value Credential) error
 	RevokeCredential(ctx context.Context, tenant, credentialID string) error
 	RevokeSubjectCredentials(ctx context.Context, tenant, subject string) error

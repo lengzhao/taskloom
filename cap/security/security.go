@@ -35,6 +35,8 @@ type Administration interface {
 	// and returns its server-generated subject. A person has at most 10
 	// active Agents (fault.Conflict "agent_limit").
 	CreateOwnAgent(ctx context.Context, credential, idempotencyKey, owner, name string) (string, error)
+	OpenAgentSession(ctx context.Context, credential, key, subject string) (Issued, error)
+	RenewAgentSession(ctx context.Context, credential, key, subject, sessionID string) (Issued, error)
 	// IssueOwnAgent issues a credential to an active Agent the caller owns
 	// (or, for an administrator, any Agent); a replay returns only the ID.
 	IssueOwnAgent(ctx context.Context, credential, idempotencyKey, subject string, expiresAt time.Time) (Issued, error)

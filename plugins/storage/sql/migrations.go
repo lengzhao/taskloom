@@ -60,6 +60,7 @@ var migrations = []migration{
 	{"task/004", "explicit-waits-v1", []any{&waitRow{}, &waitEdge{}, &taskEventRow{}}, nil},
 	{"task/005", "release-empty-waits-v1", []any{&waitRow{}}, releaseEmptyWaits},
 	{"notify/006", "task-reminder-clock-v1", []any{&reminderRow{}}, seedReminders},
+	{"identity/004", "credential-parent-v1", []any{&sessionRecord{}}, nil},
 	{"task/006", "wait-source-index-v1", []any{&waitEdge{}}, waitSourceIndex},
 }
 

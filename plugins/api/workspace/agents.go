@@ -34,6 +34,16 @@ func (m *Module) agents(w http.ResponseWriter, r *http.Request, token string) (a
 	}
 	id := r.PathValue("id")
 	switch {
+	case strings.HasSuffix(path, "/sessions"), r.PathValue("session") != "":
+		var in struct{}
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		if sid := r.PathValue("session"); sid != "" {
+			out, err := m.d.Security.RenewAgentSession(ctx, token, key, id, sid)
+			return map[string]any{"ExpiresAt": out.ExpiresAt}, err
+		}
+		return m.d.Security.OpenAgentSession(ctx, token, key, id)
 	case strings.HasSuffix(path, "/credentials/revoke"):
 		var in struct{}
 		if !httpx.Decode(w, r, &in) {

@@ -66,6 +66,7 @@ func (m *Module) Routes() []httpapi.Route {
 		{"POST", "/admin/identities", "identity.create"}, {"POST", "/admin/identities/rename", "identity.rename"},
 		{"POST", "/admin/users/password", "identity.password"},
 		{"GET", "/agents", "agents.list"}, {"POST", "/agents", "agent.create"},
+		{"POST", "/agents/{id}/sessions", "agent.session.open"}, {"POST", "/agents/{id}/sessions/{session}/renew", "agent.session.renew"},
 		{"POST", "/agents/{id}/credentials", "agent.issue"}, {"POST", "/agents/{id}/credentials/revoke", "agent.revoke"},
 		{"POST", "/agents/{id}/active", "agent.activate"}, {"POST", "/agents/{id}/rename", "agent.rename"},
 		{"POST", "/admin/credentials", "identity.issue"}, {"POST", "/admin/credentials/revoke", "identity.revoke"},

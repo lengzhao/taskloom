@@ -56,6 +56,20 @@ type credentialRecord struct {
 
 func (credentialRecord) TableName() string { return "credential_rows" }
 
+// credentialRecord remains frozen for identity/002.
+type sessionRecord struct {
+	ID                 string       `gorm:"primaryKey;size:128"`
+	PrincipalKey       string       `gorm:"size:64;not null;index"`
+	Principal          principalRow `gorm:"foreignKey:PrincipalKey;references:Key;constraint:OnDelete:RESTRICT"`
+	Digest             string       `gorm:"size:64;uniqueIndex;not null"`
+	ExpiresAt          time.Time
+	Revoked            bool
+	Session            bool   `gorm:"not null;default:false"`
+	ParentCredentialID string `gorm:"size:128;not null;default:'';index"`
+}
+
+func (sessionRecord) TableName() string { return "credential_rows" }
+
 type receiptRow struct {
 	Key    string `gorm:"primaryKey;size:64;column:row_key"`
 	Digest string `gorm:"size:64"`

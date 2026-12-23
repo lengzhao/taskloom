@@ -755,6 +755,25 @@ func TestOwnAgentRoutes(t *testing.T) {
 	}
 
 	expires := time.Now().Add(time.Hour)
+	sessions := "/agents/" + id + "/sessions"
+	must(request(alice.Secret, "POST", sessions, "no-login", struct{}{}), 403)
+	personal, err := sec.IssueOwnCredential(ctx, alice.Secret, "personal", "alice", expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := request(personal.Secret, "POST", sessions, "open", struct{}{})
+	must(open, 200)
+	var lease capsecurity.Issued
+	if json.Unmarshal(open.Body.Bytes(), &lease) != nil || lease.Secret == "" || lease.ID == "" {
+		t.Fatal("missing lease")
+	}
+	must(request(lease.Secret, "GET", "/me", "", nil), 200)
+	renew := request(personal.Secret, "POST", sessions+"/"+lease.ID+"/renew", "renew", struct{}{})
+	must(renew, 200)
+	if bytes.Contains(renew.Body.Bytes(), []byte("Secret")) {
+		t.Fatal("secret returned on renew")
+	}
+	must(request(lease.Secret, "POST", sessions, "no-chain", struct{}{}), 403)
 	issueResp := request(alice.Secret, "POST", "/agents/"+id+"/credentials", "a-issue", map[string]any{"ExpiresAt": expires})
 	must(issueResp, 200)
 	var issued capsecurity.Issued

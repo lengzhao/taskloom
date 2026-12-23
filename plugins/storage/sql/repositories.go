@@ -62,14 +62,29 @@ func (s *Store) RenamePrincipal(ctx context.Context, tenant, subject, name strin
 }
 func (s *Store) SaveCredential(ctx context.Context, c identity.Credential) error {
 	return s.use(ctx, true, func(db *gorm.DB) error {
-		return db.Create(&credentialRecord{ID: c.ID, PrincipalKey: key(c.Principal.Tenant, c.Principal.ID), Digest: c.Digest, ExpiresAt: c.ExpiresAt, Revoked: c.Revoked, Session: c.Session}).Error
+		return db.Create(&sessionRecord{ParentCredentialID: c.ParentCredentialID, ID: c.ID, PrincipalKey: key(c.Principal.Tenant, c.Principal.ID), Digest: c.Digest, ExpiresAt: c.ExpiresAt, Revoked: c.Revoked, Session: c.Session}).Error
 	})
 }
 func (s *Store) FindCredential(ctx context.Context, digest string) (identity.Credential, error) {
-	var row credentialRow
+	var row sessionRecord
 	err := s.use(ctx, false, func(db *gorm.DB) error { return db.Preload("Principal").First(&row, "digest = ?", digest).Error })
 	p := toPrincipal(row.Principal)
-	return identity.Credential{ID: row.ID, Principal: p, Digest: row.Digest, ExpiresAt: row.ExpiresAt, Revoked: row.Revoked}, err
+	if err == nil && row.ParentCredentialID != "" {
+		if p.Kind != "agent" || p.OwnerID == "" {
+			return identity.Credential{}, identity.ErrUnauthenticated
+		}
+		parent := identity.Principal{ID: p.OwnerID, Tenant: p.Tenant, CredentialID: row.ParentCredentialID}
+		if _, e := s.PersonalExpiry(ctx, parent); e != nil {
+			return identity.Credential{}, e
+		}
+		for _, subject := range []string{p.OwnerID, p.ID} {
+			m, e := s.GetMember(ctx, p.Tenant, subject)
+			if e != nil || !m.Active {
+				return identity.Credential{}, identity.ErrUnauthenticated
+			}
+		}
+	}
+	return identity.Credential{Session: row.Session, ParentCredentialID: row.ParentCredentialID, ID: row.ID, Principal: p, Digest: row.Digest, ExpiresAt: row.ExpiresAt, Revoked: row.Revoked}, err
 }
 func (s *Store) RevokeCredential(ctx context.Context, tenant, id string) error {
 	return s.changeWrite(ctx, func(db *gorm.DB) error {
@@ -188,7 +203,7 @@ func (s *Store) RevokeSubjectSessions(ctx context.Context, tenant, subject strin
 // RevokeSubjectIssued revokes only issued credentials of a subject; login sessions stay valid.
 func (s *Store) RevokeSubjectIssued(ctx context.Context, tenant, subject string) error {
 	return s.changeWrite(ctx, func(db *gorm.DB) error {
-		return db.Model(&credentialRecord{}).Where("principal_key = ? AND session = ?", key(tenant, subject), false).Update("revoked", true).Error
+		return db.Model(&credentialRecord{}).Where("principal_key = ? AND session = ? AND parent_credential_id = ?", key(tenant, subject), false, "").Update("revoked", true).Error
 	})
 }
 
@@ -202,4 +217,31 @@ func (s *Store) PrincipalNames(ctx context.Context, tenant, kind, owner, exclude
 		return q.Pluck("name", &names).Error
 	})
 	return names, err
+}
+
+func (s *Store) PersonalExpiry(ctx context.Context, p identity.Principal) (time.Time, error) {
+	var row sessionRecord
+	err := s.use(ctx, false, func(db *gorm.DB) error {
+		return db.Select("expires_at").Where("id = ? AND principal_key = ? AND session = ? AND parent_credential_id = ? AND revoked = ?", p.CredentialID, key(p.Tenant, p.ID), false, "", false).Take(&row).Error
+	})
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !row.ExpiresAt.After(time.Now()) {
+		return time.Time{}, identity.ErrUnauthenticated
+	}
+	return row.ExpiresAt, nil
+}
+
+func (s *Store) RenewAgentSession(ctx context.Context, p identity.Principal, parent, id string, until time.Time) error {
+	return s.changeWrite(ctx, func(db *gorm.DB) error {
+		var row sessionRecord
+		if err := db.Where("id = ? AND principal_key = ? AND parent_credential_id = ? AND revoked = ?", id, key(p.Tenant, p.ID), parent, false).Take(&row).Error; err != nil {
+			return err
+		}
+		if parent == "" || !row.ExpiresAt.After(time.Now()) {
+			return fault.ErrNotFound
+		}
+		return db.Model(&row).Update("expires_at", until).Error
+	})
 }

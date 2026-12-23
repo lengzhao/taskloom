@@ -74,14 +74,16 @@
 | --- | --- |
 | GET /agents | 调用者名下全部 Agent（含已停用）`[{Subject, Name, Kind, OwnerID, Role, Active, DescriptionVersion?, Description?}]`（描述版本缺省为 0）；只对人类开放 |
 | POST /agents | 新建（Name）；返回 `{Subject}`，Subject 由服务端生成（`agent-` 加 12 位小写十六进制），客户端不传 ID 与所属人；所属人固定为调用者。有效 Agent 已满 10 个返回 409 `agent_limit`，停用的不计；同一键重放不重复建、不重复计数 |
+| POST /agents/{id}/sessions | 仅所属人的个人 Bearer 凭证可申请，正文 `{}`。返回 `{ID, Secret, ExpiresAt}`，重放不返回明文。管理员无代办特权，登录会话、集成代理和 Agent 禁用。 |
+| POST /agents/{id}/sessions/{session}/renew | 同一张个人凭证为同一 Agent 的未过期会话续租，正文 `{}`，返回 `{ExpiresAt}`，不更换 Secret。授权和期限见[动态凭证](architecture.md#身份凭证与审计)。 |
 | POST /agents/{id}/credentials | 签发凭证（ExpiresAt，规则与 [`POST /admin/credentials`](#会话身份与管理)相同，最长 365 天）；返回 `{ID, Secret, ExpiresAt}`，明文只在首次响应出现，重放 `Secret` 为空。签发替换该 Agent 原有的凭证，旧执行端下次请求即被拒绝 |
-| POST /agents/{id}/credentials/revoke | 作废该 Agent 的凭证（请求体为 `{}`，空体按格式错误拒绝） |
+| POST /agents/{id}/credentials/revoke | 作废该 Agent 的长期凭证和全部动态会话（请求体为 `{}`，空体按格式错误拒绝） |
 | POST /agents/{id}/active | 停用或启用（Active）；重新启用时同样受 10 个有效 Agent 的上限，超限 409 `agent_limit` |
 | POST /agents/{id}/rename | 改名（Name，规则同[昵称](#会话身份与管理)） |
 
 所属人不能改 Agent 的所属人，也不能把它设为管理员。停用或作废后，执行端在下一次请求时被拒绝，进行中的工作不会被主动停止。
 
-所属人被停用后，其 Agent 不受影响：Agent 的认证只看自己的凭证，授权只看 Agent 自己的成员状态，没有随所属人停用的级联。它仍可认证、处理已参与的任务；但新建顶层任务时默认负责人（所属人）已无效，须指定 Owner，否则 400 `owner_ambiguous`；无人能再以所属人身份跟进、停用或作废它，只有管理员可以。
+所属人被停用后，使用独立长期凭证的 Agent 不受影响：Agent 的认证只看自己的凭证，授权只看 Agent 自己的成员状态，没有随所属人停用的级联。它仍可认证、处理已参与的任务；但新建顶层任务时默认负责人（所属人）已无效，须指定 Owner，否则 400 `owner_ambiguous`；无人能再以所属人身份跟进、停用或作废它，只有管理员可以。
 
 ## 空间、项目与任务
 

@@ -212,6 +212,14 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 	if event.Subject == p.ID && event.Operation != "task.wait" && event.Operation != "task.wait.clear" && event.Operation != "task.create" {
 		return "", nil
 	}
+	// A direct instruction from the Agent's human owner can require a
+	// response even while children block submission. Keep inbox and flow
+	// unchanged. Explicit waits and the wake authorization above still win.
+	if p.Kind == "agent" && p.OwnerID != "" && event.Subject == p.OwnerID &&
+		v.Assignee == p.ID && event.Operation == "commit.append" &&
+		v.Position.WaitingOnSubtasks && v.Wait == nil {
+		return "ready", nil
+	}
 	if waitsOn(p, t, v) {
 		return "ready", nil
 	}

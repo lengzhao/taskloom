@@ -163,3 +163,54 @@ func TestWaitAndQuestionsRequireLastAnswer(t *testing.T) {
 		t.Fatal("unanswered")
 	}
 }
+
+func TestOwnerInputWakesBlockedParent(t *testing.T) {
+	f := setup(t, nil)
+	a := f.named(t, "parent")
+	f.open(t, a)
+	id := a.Task.ID
+	if _, err := f.tasks.Create(f.ctx, f.owner, "child", taskcommand.Create{Title: "child", Goal: "g", ParentID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: id, Body: "which?"}); err != nil {
+		t.Fatal(err)
+	}
+	q := f.read(t, id).Questions[0]
+	feed, _ := build.GetByID[changes.Feed](f.graph, "changes")
+	page, err := feed.Changes(f.ctx, f.agent, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want bool) {
+		t.Helper()
+		page, err = feed.Changes(f.ctx, f.agent, page.Cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := false
+		for _, x := range page.Changes {
+			if x.TaskID == id && x.Action == "ready" {
+				got = true
+			}
+		}
+		if got != want {
+			t.Errorf("ready=%v: %+v", got, page)
+		}
+		v, e := f.query.Read(f.ctx, f.agent, id, taskview.TimelineFilter{})
+		if e != nil || v.ForMe || !v.Position.WaitingOnSubtasks {
+			t.Fatal(e, v.ForMe)
+		}
+	}
+	if _, err = f.questions().Answer(f.ctx, f.owner, "answer", question.Answer{TaskID: id, QuestionID: q.ID, Body: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if err = f.comment(f.owner, "status", id); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if err = f.comment(f.agent, "progress", id); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}

@@ -227,4 +227,4 @@ AgentKit 的 `platform/taskloom` 读取本节与 `/me`、`/tasks?mine=true`、`/
 
 ### Agent 自动唤醒
 
-Taskloom 根据当前下一处理人生成变化动作和待办 ForMe。有所属人的 Agent 还要求所属人为有效人类成员，并符合以下一项：任务由所属人、自己或同属有效 Agent 负责，所属人直接分派给自己，或项目归所属人负责。其他来源不自动启动。读取不产生执行资格。AgentKit 按序消费 ready、update、stop，恢复时读取待办。AgentDock 的 server 模式仅隔离账号和路由会话。
+Taskloom 根据当前下一处理人生成变化动作和待办 ForMe。有所属人的 Agent 还要求所属人为有效人类成员，并符合以下一项：任务由所属人、自己或同属有效 Agent 负责，所属人直接分派给自己，或项目归所属人负责。其他来源不自动启动。通过上述鉴权后，父任务等待子任务期间，当前处理 Agent 的人类所属人追加留言或回答也会触发一次 ready，方便 Agent 回复和协调。该动作不改变 ForMe、子任务提交限制或显式依赖等待。读取不产生执行资格。AgentKit 按序消费 ready、update、stop，恢复时读取待办。AgentDock 的 server 模式仅隔离账号和路由会话。

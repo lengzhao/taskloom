@@ -39,6 +39,7 @@ func (s *Store) Append(ctx context.Context, c commit.Commit) error {
 		if err != nil {
 			return err
 		}
+		c.TaskSequence = 0 // derived on timeline reads only
 		c.Sequence = seq
 		c.CreatedAt = time.Now().UTC()
 		data, err := json.Marshal(c)
@@ -71,20 +72,49 @@ func (s *Store) Last(ctx context.Context, tenant, taskID string) (commit.Commit,
 	return c, err
 }
 func (s *Store) List(ctx context.Context, tenant, taskID string, after int64, limit int) ([]commit.Commit, error) {
+	return s.listPage(ctx, tenant, taskID, after, 0, limit)
+}
+
+func (s *Store) AfterTask(ctx context.Context, tenant, taskID string, position int64, limit int) ([]commit.Commit, error) {
+	return s.listPage(ctx, tenant, taskID, 0, position, limit)
+}
+
+// A scalar subquery counts the immutable prefix once in the page snapshot.
+// Keep the count out of commitRow so it never becomes a stored column.
+type timelineRow struct {
+	Data   []byte
+	Prefix int64
+}
+
+func (s *Store) listPage(ctx context.Context, tenant, taskID string, after, position int64, limit int) ([]commit.Commit, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
 	out := []commit.Commit{}
 	err := s.use(ctx, false, func(db *gorm.DB) error {
-		var rows []commitRow
-		if err := db.Where("task_key = ? AND sequence > ?", key(tenant, taskID), after).Order("sequence ASC").Limit(limit).Find(&rows).Error; err != nil {
+		var rows []timelineRow
+		if int64(int(position)) != position {
+			return nil
+		}
+		k := key(tenant, taskID)
+		q := db.Model(&commitRow{}).Where("task_key = ? AND sequence > ?", k, after).Select("data")
+		if after > 0 {
+			prefix := db.Model(&commitRow{}).Where("task_key = ? AND sequence <= ?", k, after).Select("COUNT(*)")
+			q = q.Select("data, (?) AS prefix", prefix)
+		}
+		if err := q.Offset(int(position)).Order("sequence ASC").Limit(limit).Find(&rows).Error; err != nil {
 			return err
+		}
+		if after > 0 && len(rows) > 0 {
+			position = rows[0].Prefix
 		}
 		for _, row := range rows {
 			var c commit.Commit
 			if err := unmarshalCommit(row.Data, tenant, &c); err != nil {
 				return err
 			}
+			position++
+			c.TaskSequence = position
 			out = append(out, c)
 		}
 		return nil
@@ -100,12 +130,13 @@ func (s *Store) Before(ctx context.Context, tenant, taskID string, before int64,
 	}
 	out := []commit.Commit{}
 	err := s.use(ctx, false, func(db *gorm.DB) error {
-		q := db.Where("task_key = ?", key(tenant, taskID))
+		q := db.Model(&commitRow{}).Where("task_key = ?", key(tenant, taskID))
 		if before > 0 {
 			q = q.Where("sequence < ?", before)
 		}
-		var rows []commitRow
-		if err := q.Order("sequence DESC").Limit(limit).Find(&rows).Error; err != nil {
+		var rows []timelineRow
+		prefix := q.Session(&gorm.Session{}).Select("COUNT(*)")
+		if err := q.Select("data, (?) AS prefix", prefix).Order("sequence DESC").Limit(limit).Find(&rows).Error; err != nil {
 			return err
 		}
 		for i := len(rows) - 1; i >= 0; i-- {
@@ -113,6 +144,7 @@ func (s *Store) Before(ctx context.Context, tenant, taskID string, before int64,
 			if err := unmarshalCommit(rows[i].Data, tenant, &c); err != nil {
 				return err
 			}
+			c.TaskSequence = rows[i].Prefix - int64(i)
 			out = append(out, c)
 		}
 		return nil

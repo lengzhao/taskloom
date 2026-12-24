@@ -22,8 +22,9 @@ type Commit struct {
 	Options     []string `json:",omitempty"`
 	Recommended string   `json:",omitempty"`
 
-	CreatedAt time.Time
-	Sequence  int64
+	CreatedAt    time.Time
+	Sequence     int64
+	TaskSequence int64 `json:",omitempty"` // 1-based position on timeline pages only
 }
 
 // Link is an external reference. Its target may change or vanish; Taskloom

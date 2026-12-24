@@ -32,6 +32,7 @@ type TaskSource interface {
 // TimelineSource adds a grouped read to the existing timeline dependency.
 type TimelineSource interface {
 	commit.Reader
+	AfterTask(ctx context.Context, tenant, taskID string, position int64, limit int) ([]commit.Commit, error)
 	RejectedResults(ctx context.Context, tenant string, ids []string) (map[string]int, error)
 }
 
@@ -95,6 +96,9 @@ func (s *Query) ReadForNotification(ctx context.Context, tenant, taskID string) 
 
 func (s *Query) read(ctx context.Context, taskID string, filter taskview.TimelineFilter, viewer func(context.Context) (identity.Principal, error)) (taskview.View, error) {
 	var view taskview.View
+	if filter.AfterTask != nil && (*filter.AfterTask < 0 || filter.After != nil || filter.Before != 0) {
+		return view, fault.Input(fault.CodeInvalid, "after_task")
+	}
 	if filter.Before < 0 {
 		return view, fault.Input(fault.CodeInvalid, "before")
 	}
@@ -192,8 +196,12 @@ func (s *Query) read(ctx context.Context, taskID string, filter taskview.Timelin
 					return e
 				}
 			}
-			if filter.After != nil {
-				view.Commits, e = s.d.Commits.List(tx, t.Tenant, t.ID, *filter.After, limit+1)
+			if filter.After != nil || filter.AfterTask != nil {
+				if filter.AfterTask != nil {
+					view.Commits, e = s.d.Commits.AfterTask(tx, t.Tenant, t.ID, *filter.AfterTask, limit+1)
+				} else {
+					view.Commits, e = s.d.Commits.List(tx, t.Tenant, t.ID, *filter.After, limit+1)
+				}
 				if len(view.Commits) > limit {
 					view.Commits, view.More = view.Commits[:limit], true
 				}

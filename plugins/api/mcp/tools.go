@@ -185,7 +185,7 @@ func toolList() []tool {
 		{"create_project", "先用 list_projects 查找可归入的未归档项目。没有合适项目时新建，由你的所属人负责，你自动加入。返回 project_id 用于 create_task。", schema([]string{"name"}, map[string]any{"name": str("项目名称"), "description": str("用途说明（可选）")})},
 		{"list_projects", "列出当前空间项目、负责人、成员与归档标记。目录可见不代表可读项目内所有任务。", schema(nil, nil)},
 		{"find_tasks", "按项目、关键词、状态、负责人、处理人、父任务或未分配状态组合查找可读任务，至少传一项。包含已完成和已取消的任务。返回 next_cursor 时保留筛选条件并传 cursor 续读。", schema(nil, map[string]any{"owner": str("负责人 ID"), "assignee": str("处理人 ID"), "parent_task_id": str("只查该父任务的直接子任务"), "status": map[string]any{"type": "string", "enum": []string{"active", "completed", "cancelled"}}, "unassigned": map[string]any{"type": "boolean", "description": "true 仅未分配，false 仅已分配"}, "project_id": str("项目 ID，见 list_projects"), "query": str("关键词，每个词均须在标题或期望结果中出现"), "cursor": str("上一页返回的 next_cursor")})},
-		{"read_task", "读取任务：项目、期望结果、验收标准与方式、状态、下一步等谁、你能做哪些操作及不能做的原因、待回答问题、当前结果和最近时间线，并返回写操作所需的 basis。时间线只含最近 " + strconv.Itoa(timelineLimit) + " 条；返回 earlier_before 时，把它作为 before 读更早的记录；用 after 传入已读 sequence 增量读取，有 next_after 时继续读取。before 与 after 互斥。", schema([]string{"task_id"}, map[string]any{"task_id": task, "before": str("可选：上次返回的 earlier_before，读取更早的时间线"), "after": str("可选：已读的 sequence（0 从头开始）；返回 next_after 时继续传入，读取后续时间线")})},
+		{"read_task", "读取任务：项目、期望结果、验收标准与方式、状态、下一步等谁、你能做哪些操作及不能做的原因、待回答问题、当前结果和最近时间线，并返回写操作所需的 basis。时间线只含最近 " + strconv.Itoa(timelineLimit) + " 条；返回 earlier_before 时，把它作为 before 读更早的记录；用 after 传入已读 sequence 增量读取，有 next_after 时继续读取。任务动态 task_sequence 从 1 连续编号，按 after_task 补读，返回 next_after_task 时继续。三个游标互斥。", schema([]string{"task_id"}, map[string]any{"task_id": task, "after_task": str("已读的任务内连续序号，0 从头读取"), "before": str("可选：上次返回的 earlier_before，读取更早的时间线"), "after": str("可选：已读的 sequence（0 从头开始）；返回 next_after 时继续传入，读取后续时间线")})},
 		{"read_result", "按结果编号完整读取正式结果。read_task 的 current_result 只提供预览；引用时使用 result_id。返回 next_cursor 时原样传入 cursor 续读，直到不再返回。", schema([]string{"task_id", "result_id"}, map[string]any{"task_id": task, "result_id": str("正式结果编号"), "cursor": str("可选：上页返回的 next_cursor")})},
 		{"list_people", "查找空间内的有效成员（用户与 Agent，description 为可选的能力及适用场景，仅供选人），用于 ask 的 to 或 create_task 的 owner/assignee。按 ID 或昵称片段搜索（name 为昵称，未设置时为空），按 subject 排序分页：返回 next 时，把它作为 after 取下一页。", schema(nil, map[string]any{"query": str("可选：ID 或昵称中包含的文字"), "kind": map[string]any{"type": "string", "enum": []string{"human", "agent"}, "description": "可选：只列用户或只列 Agent"}, "after": str("可选：上一页返回的 next")})},
 		{"cancel_task", "不可逆地取消可管理的活跃任务，撤销当前执行写资格。先 read_task 确认 can.cancel_task 和任务内容。取消不保证外部工具已停止。原因将写入任务时间线。", schema([]string{"task_id", "basis", "reason"}, map[string]any{"task_id": task, "basis": basis, "reason": str("必填，说明取消原因")})},
@@ -409,10 +409,10 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return "", err
 		}
 		filter := taskview.TimelineFilter{Limit: timelineLimit}
-		if args.str("before") != "" && args.str("after") != "" {
-			return "", invalid("before 与 after 不能同时使用")
+		if args.str("before") != "" && args.str("after") != "" || args.str("after_task") != "" && (args.str("before") != "" || args.str("after") != "") {
+			return "", invalid("before、after、after_task 互斥")
 		}
-		for _, name := range []string{"before", "after"} {
+		for _, name := range []string{"before", "after", "after_task"} {
 			if raw := args.str(name); raw != "" {
 				n, err := strconv.ParseInt(raw, 10, 64)
 				if err != nil || n < 0 || (name == "before" && n == 0) {
@@ -420,6 +420,8 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 				}
 				if name == "before" {
 					filter.Before = n
+				} else if name == "after_task" {
+					filter.AfterTask = &n
 				} else {
 					filter.After = &n
 				}
@@ -724,7 +726,7 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, filter tas
 	}
 	timeline := []map[string]any{}
 	for _, cm := range commits {
-		entry := map[string]any{"id": cm.ID, "sequence": strconv.FormatInt(cm.Sequence, 10), "kind": cm.Kind, "author": cm.Author, "at": cm.CreatedAt.Format(time.RFC3339)}
+		entry := map[string]any{"id": cm.ID, "task_sequence": strconv.FormatInt(cm.TaskSequence, 10), "sequence": strconv.FormatInt(cm.Sequence, 10), "kind": cm.Kind, "author": cm.Author, "at": cm.CreatedAt.Format(time.RFC3339)}
 		if cm.Kind == delivery.KindResult {
 			entry["result_id"] = cm.ID
 		} else {
@@ -766,6 +768,7 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, filter tas
 		out["earlier_before"] = strconv.FormatInt(commits[0].Sequence, 10)
 	}
 	if w.More && len(commits) > 0 {
+		out["next_after_task"] = strconv.FormatInt(commits[len(commits)-1].TaskSequence, 10)
 		out["next_after"] = strconv.FormatInt(commits[len(commits)-1].Sequence, 10)
 	}
 	if e := w.Execution; e != nil {

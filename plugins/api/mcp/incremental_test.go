@@ -21,8 +21,28 @@ func TestIncrementalTimeline(t *testing.T) {
 	if !ok {
 		t.Fatal("timeline needs sequence for incremental reads", rows)
 	}
+	var other taskview.View
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "other", "Goal": "g"}, &other)
 	for i := 0; i < 125; i++ {
+		if i == 7 {
+			f.ownerCall("POST", "/tasks/"+other.Task.ID+"/commits", map[string]string{"Body": "unrelated"}, nil)
+		}
 		f.ownerCall("POST", "/tasks/"+id+"/commits", map[string]string{"Body": fmt.Sprintf("new-%03d", i)}, nil)
+	}
+	local := strconv.Itoa(len(rows))
+	delta := f.ok("read_task", map[string]string{"task_id": id, "after_task": local})
+	if delta["next_after_task"] != strconv.Itoa(len(rows)+20) || delta["timeline"].([]any)[0].(map[string]any)["text"] != "new-000" {
+		t.Fatal(delta)
+	}
+	var localPage taskview.View
+	f.ownerCall("GET", "/tasks/"+id+"?after_task="+local, nil, &localPage)
+	if len(localPage.Commits) != 100 || !localPage.More {
+		t.Fatal("local page")
+	}
+	for i, c := range localPage.Commits {
+		if c.TaskSequence != int64(len(rows)+i+1) {
+			t.Fatal(c)
+		}
 	}
 	// HTTP must return the first unseen page, not just the newest page.
 	var page taskview.View
@@ -42,7 +62,7 @@ func TestIncrementalTimeline(t *testing.T) {
 	// Default and backward pages retain latest-first selection, oldest-first presentation.
 	latest := f.ok("read_task", map[string]string{"task_id": id})
 	recent := latest["timeline"].([]any)
-	if len(recent) != 20 || recent[0].(map[string]any)["text"] != "new-105" {
+	if len(recent) != 20 || recent[0].(map[string]any)["task_sequence"] != strconv.Itoa(len(rows)+106) || recent[0].(map[string]any)["text"] != "new-105" {
 		t.Fatal("default page", latest)
 	}
 	older := f.ok("read_task", map[string]string{"task_id": id, "before": latest["earlier_before"].(string)})
@@ -54,7 +74,7 @@ func TestIncrementalTimeline(t *testing.T) {
 		out := f.ok("read_task", map[string]string{"task_id": id, "after": cursor})
 		for _, row := range out["timeline"].([]any) {
 			entry := row.(map[string]any)
-			if entry["text"] != fmt.Sprintf("new-%03d", count) {
+			if entry["task_sequence"] != strconv.Itoa(len(rows)+count+1) || entry["text"] != fmt.Sprintf("new-%03d", count) {
 				t.Fatal("gap or duplicate", count, entry)
 			}
 			cursor = entry["sequence"].(string)
@@ -75,14 +95,14 @@ func TestIncrementalTimeline(t *testing.T) {
 		t.Fatal("empty delta must retain snapshot", empty)
 	}
 	for _, args := range []map[string]string{
-		{"after": "-1"}, {"after": "bad"}, {"after": "1", "before": "1"}, {"after": "9223372036854775808"},
+		{"after_task": "-1"}, {"after_task": "0", "after": "0"}, {"after": "-1"}, {"after": "bad"}, {"after": "1", "before": "1"}, {"after": "9223372036854775808"},
 	} {
 		args["task_id"] = id
 		if text, bad := f.tool("read_task", args); !bad {
 			t.Fatal("accepted invalid cursor", args, text)
 		}
 	}
-	for _, query := range []string{"after=-1", "after=bad", "after=0&before=1", "after=9223372036854775808"} {
+	for _, query := range []string{"after_task=-1", "after_task=0&before=1", "after=-1", "after=bad", "after=0&before=1", "after=9223372036854775808"} {
 		req, _ := http.NewRequest("GET", f.srv.URL+"/v1/tasks/"+id+"?"+query, nil)
 		req.Header.Set("Authorization", "Bearer "+f.owner)
 		resp, err := http.DefaultClient.Do(req)

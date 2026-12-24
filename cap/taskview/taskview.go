@@ -173,9 +173,10 @@ type View struct {
 // returns the earliest commits strictly after that sequence. Before and After
 // are mutually exclusive. Limit defaults to TimelinePage and may not exceed it.
 type TimelineFilter struct {
-	Before int64
-	After  *int64
-	Limit  int
+	Before    int64
+	After     *int64
+	AfterTask *int64 // exclusive task-local position, mutually exclusive with Before and After
+	Limit     int
 }
 
 // TimelinePage is how many commits one View carries.

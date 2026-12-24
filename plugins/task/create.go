@@ -88,7 +88,7 @@ func (s *Service) Create(ctx context.Context, token, key string, in api.Create) 
 		}
 		childID := id()
 		if in.ParentID != "" {
-			if _, err := s.append(tx, p, parent, plan.KindChanged, "新增子任务 "+childID, ""); err != nil {
+			if _, err := s.append(tx, p, parent, plan.KindChanged, plan.ChildAddedPrefix+childID, ""); err != nil {
 				return nil, err
 			}
 			if err := s.event(tx, parent); err != nil {

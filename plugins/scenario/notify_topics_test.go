@@ -80,16 +80,16 @@ func TestTopicsEndToEnd(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	sub := func(title string) string {
+	sub := func(title, assignee string) string {
 		v, e := f.tasks.Create(f.ctx, lead, "sub-"+title, taskcommand.Create{Title: title, Goal: "goal", Criteria: "criteria",
-			ProjectID: project, ParentID: parent.Task.ID, Acceptance: flow.AcceptanceNone})
+			ProjectID: project, ParentID: parent.Task.ID, Assignee: assignee, Acceptance: flow.AcceptanceNone})
 		if e != nil {
 			t.Fatal(e)
 		}
 		return v.Task.ID
 	}
-	a := sub("A")
-	sub("B")
+	a := sub("A", "bot")
+	sub("B", "")
 	f.sync(t)
 
 	chats := f.lark.createdChats()
@@ -109,7 +109,6 @@ func TestTopicsEndToEnd(t *testing.T) {
 	}
 
 	// bot takes A, reports twice and asks the owner.
-	f.assign(t, lead, "a-bot", a, "bot")
 	s, e := f.ex.Open(f.ctx, bot, "a-open", execution.Open{TaskID: a})
 	if e != nil {
 		t.Fatal(e)
@@ -169,8 +168,8 @@ func TestTopicsEndToEnd(t *testing.T) {
 	// P was created after topics started: its topic carries its timeline
 	// from the first commit on (the two subtasks added), but not the
 	// task.created line the root card already stands for.
-	if len(parentLines) != 3 || !strings.Contains(parentLines[0], "新增了子任务") ||
-		!strings.Contains(parentLines[1], "新增了子任务") || !strings.Contains(parentLines[2], "子任务 [A] 已完成") {
+	if len(parentLines) != 3 || !strings.Contains(parentLines[0], "「A」 → bot（lark:owner）") ||
+		!strings.Contains(parentLines[1], "「B」 → 未分配") || !strings.Contains(parentLines[2], "子任务「A」已完成，由 bot（lark:owner） 处理") {
 		t.Fatal("parent topic", parentLines)
 	}
 

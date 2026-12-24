@@ -689,11 +689,34 @@ func TestTopicParentLineOnChildDone(t *testing.T) {
 			toParent = append(toParent, fmt.Sprint(r.Body["content"]))
 		}
 	}
-	if len(toParent) != 1 || !strings.Contains(toParent[0], "子任务 [title c] 已完成") {
+	if len(toParent) != 1 || !strings.Contains(toParent[0], "子任务「title c」已完成，由 小明 处理") {
 		t.Fatalf("parent lines %v", toParent)
 	}
 	if e.st.topics["c"].Status != "已完成" {
 		t.Fatal("status", e.st.topics["c"].Status)
+	}
+}
+
+func TestCompletedSubtaskUsesResultAuthor(t *testing.T) {
+	e := newTopicEnv(t)
+	e.w.addTask("p", "p1", 0)
+	n := e.notifier(t, true, stubEvents{})
+	mustTopic(t, n, "p")
+	child := taskview.View{Task: task.Task{ID: "c", Title: "独立复测", ProjectID: "p1"}}
+	child.Parent = &taskview.PlanTask{TaskID: "p"}
+	child.Assignee = "lark:u1"
+	child.ResultCommit = &commit.Commit{Author: "agent:a1"}
+	if err := n.parentLine(context.Background(), child, statusDone); err != nil {
+		t.Fatal(err)
+	}
+	child.Task.ProjectID = "p2"
+	if err := n.parentLine(context.Background(), child, statusDone); err != nil {
+		t.Fatal(err)
+	}
+	lines := e.f.replyLines()
+	if len(lines) != 2 || !strings.Contains(lines[0], "子任务「独立复测」已完成，由 助手 处理") ||
+		strings.Contains(lines[1], "独立复测") || strings.Contains(lines[1], "助手") {
+		t.Fatal(lines)
 	}
 }
 

@@ -183,6 +183,32 @@ func TestWaitControlPinsRevision(t *testing.T) {
 	}
 }
 
+func TestSubtaskReplyDetails(t *testing.T) {
+	w := &world{tasks: map[string]task.Task{
+		"child": {ProjectID: "p"}, "other": {ProjectID: "q"}, "hidden": {ProjectID: "p"},
+	}}
+	n := Notifier{d: Deps{Queries: worldQueries{w: w}}, names: map[string]string{"lark:u1": "小林"}}
+	v := taskview.View{Snapshot: taskview.Snapshot{Children: []taskview.PlanTask{
+		{TaskID: "other", Title: "跨项目"}, {TaskID: "child", Title: "独立复评"}, {TaskID: "missing", Title: "不可读"},
+	}, HiddenChildren: true}}
+	for _, tc := range []struct{ body, want string }{
+		{"新增子任务 child", "「独立复评」 → 小林"},
+		{"新增子任务 other", ""},
+		{"新增子任务 hidden", ""},
+		{"新增子任务 missing", ""},
+		{"child", ""},
+	} {
+		details := n.replyDetails(context.Background(), "p", v, commit.Commit{Kind: "plan.changed", Body: tc.body})
+		if tc.want == "" {
+			if len(details) != 0 {
+				t.Errorf("%q leaked details: %v", tc.body, details)
+			}
+		} else if len(details) != 1 || details[0]["tag"] != "text" || details[0]["text"] != tc.want {
+			t.Errorf("%q: %v, want %q", tc.body, details, tc.want)
+		}
+	}
+}
+
 func TestWaitTopicReply(t *testing.T) {
 	n := Notifier{d: Deps{Tasks: worldTasks{&world{tasks: map[string]task.Task{
 		"1": {ProjectID: "p", Title: "接口设计"}, "2": {ProjectID: "other", Title: "机密"},
@@ -191,7 +217,7 @@ func TestWaitTopicReply(t *testing.T) {
 	v.Wait = &taskwait.Wait{CommitID: "current", Tasks: []string{"1", "2"}, Hidden: 1, Reason: "等评审", CreatedBy: "agent", CreatedAt: time.Now()}
 	c := commit.Commit{ID: "current", Kind: "wait.set", Body: v.Wait.Reason, Author: "agent", CreatedAt: v.Wait.CreatedAt}
 	render := func() string {
-		_, b := replyText(c, "Probe", "", nil, n.waitDetails(context.Background(), "p", v, c)...)
+		_, b := replyText(c, "Probe", "", nil, n.replyDetails(context.Background(), "p", v, c)...)
 		return string(b)
 	}
 	got := render()

@@ -274,7 +274,23 @@ func (n *Notifier) parentLine(ctx context.Context, child taskview.View, status s
 	if closed, err := n.disbanded(ctx, ptp); err != nil || closed {
 		return err
 	}
-	b, _ := json.Marshal(obj{"text": "子任务 [" + child.Task.Title + "] " + status})
+	line := "子任务 [" + child.Task.Title + "] " + status
+	if status == statusDone {
+		line = "有子任务已完成"
+		if ptp.ProjectID != "" && child.Task.ProjectID == ptp.ProjectID {
+			line = "子任务「" + child.Task.Title + "」已完成"
+			// The final result identifies the handler even when the last
+			// timeline entry is someone else's approval.
+			handler := child.Assignee
+			if c := child.ResultCommit; c != nil && c.Author != "" {
+				handler = c.Author
+			}
+			if handler != "" {
+				line += "，由 " + n.name(handler) + " 处理"
+			}
+		}
+	}
+	b, _ := json.Marshal(obj{"text": line})
 	if _, err = n.api.replyInThread(ctx, ptp.RootMessageID, "text", b); err != nil {
 		n.warn("parent topic line failed", child.Task.ID, err)
 	}

@@ -172,19 +172,23 @@ function renderGoalAudit(main, d, commits, more) {
   if (more) main.append(el('p', '更早的记录可在时间线中加载。', 'muted small'));
 }
 
-// The breadcrumb names the parent task (or nothing for a top-level task), the
-// project and a short task number; the full number is in the title.
+// Project → direct parent (if visible) → current task.
 function renderCrumb({ d, w }, { back: withBack = true } = {}) {
   const back = withBack ? el('button', '← 返回', 'link') : null;
   if (back) { back.type = 'button'; back.onclick = goBack }
   const p = projects.find(p => p.ID === d.Task.ProjectID);
   const parts = [];
-  if (w.Parent) { const a = el('a', w.Parent.Title); a.href = formatRoute('task', w.Parent.TaskID); parts.push(a) }
   if (p) { const a = el('a', p.Name); a.href = formatRoute('project', p.ID); parts.push(a) } else parts.push(el('span', '未归属项目'));
-  const no = el('span', d.Task.ID.slice(0, 8), 'dt-id'); no.title = d.Task.ID; parts.push(no);
+  if (w.Parent) { const a = el('a', w.Parent.Title); a.href = formatRoute('task', w.Parent.TaskID); parts.push(a) }
+  const current = el('span', d.Task.Title, 'dt-current');
+  current.setAttribute('aria-current', 'page');
+  current.title = d.Task.Title;
+  parts.push(current);
+  const no = el('span', d.Task.ID.slice(0, 8), 'dt-id'); no.title = d.Task.ID;
   const crumb = h('nav', 'dt-crumb', back, back ? el('span', '/', 'muted') : null);
   crumb.setAttribute('aria-label', '位置');
   parts.forEach((x, i) => { if (i) crumb.append(el('span', '›', 'muted')); crumb.append(x) });
+  crumb.append(no);
   return crumb;
 }
 function renderTitle({ d, w }) {
@@ -671,10 +675,18 @@ function renderPlan(ctx) {
   if (!w.Parent && !w.Children?.length && !w.HiddenChildren && !manage) return null;
   const kids = w.Children || [];
   const req = kids.filter(c => c.Status !== 'cancelled');
-  const box = h('section', 'dt-plan', sec('子任务', req.length ? `完成 ${req.filter(c => c.Status === 'completed').length}/${req.length}` : ''));
   const open = id => () => openTask(id);
   const status = t => pill(stateOf({ Status: t.Status, State: t.State }, overview.get(t.TaskID)?.Assignee));
-  if (w.Parent) box.append(h('p', null, el('span', '子任务，属于 ', 'muted'), button(w.Parent.Title, open(w.Parent.TaskID), 'link'), ' ', status(w.Parent)));
+  const plan = document.createDocumentFragment();
+  if (w.Parent) {
+    const parent = w.Parent;
+    plan.append(h('section', 'dt-plan', sec('父任务'),
+      h('ul', 'dt-kids', h('li', null, button(parent.Title, open(parent.TaskID), 'link'), status(parent)))));
+  }
+  const box = h('section', 'dt-plan');
+  if (kids.length || w.HiddenChildren) {
+    box.append(sec('子任务', req.length ? `完成 ${req.filter(c => c.Status === 'completed').length}/${req.length}` : ''));
+  }
   const ul = el('ul', undefined, 'dt-kids');
   for (const c of kids) {
     const mode = ACCEPTANCE_LABEL[overview.get(c.TaskID)?.Position.Acceptance];
@@ -686,7 +698,8 @@ function renderPlan(ctx) {
   // chosen, assigns it, atomically; the new-task dialog carries the subtask fields.
   if (manage) box.append(h('div', 'actions', button('+ 新建子任务', () => openCreateTask({ parentID: d.Task.ID, projectID: d.Task.ProjectID || '' })),
     el('span', '子任务完成或取消后才能提交父任务结果。', 'muted small')));
-  return box;
+  if (box.children.length) plan.append(box);
+  return plan;
 }
 
 // ---------- Properties ----------

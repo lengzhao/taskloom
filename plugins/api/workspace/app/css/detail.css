@@ -6,6 +6,7 @@
 .dt-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) }
 .dt-crumb a { color: var(--muted); text-decoration: none; overflow-wrap: anywhere }
 .dt-crumb a:hover { color: var(--accent) }
+.dt-current { max-width: min(100%, 32ch); overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .dt-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace }
 .dt-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px }
 .dt-title h2 { font-size: 20px; font-weight: 600; overflow-wrap: anywhere }

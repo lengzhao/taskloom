@@ -795,7 +795,12 @@ function renderProps(ctx) {
 
   if (w.CanManage) {
     const controls = h('div', 'actions');
-    if (active) controls.append(button('取消任务', () => confirmThen('取消后处理人不能再提交结果；取消后不能重开。继续？', () => ctx.send('/cancel', {})), 'danger'));
+    if (active) controls.append(button('取消任务', async () => {
+      const reason = await promptDialog({title:'取消任务', label:'取消原因（必填，将写入时间线）', required:true});
+      if (reason === null) return;
+      if (!reason.trim()) throw new Error('请填写取消原因');
+      await confirmThen('取消后处理人不能再提交结果，任务不能重开。确认取消？', () => ctx.send('/cancel', {Reason:reason.trim()}));
+    }, 'danger'));
     if (controls.children.length) side.append(h('div', 'dt-prop dt-control', el('div', '任务控制', 'dt-prop-label'), controls));
   }
   return side;
@@ -817,7 +822,8 @@ function renderWait(main,d,id) {
     if(w.Hidden) box.append(el('p','另有 '+w.Hidden+' 个无权查看的依赖'));
   }
   const save=async body=> {
-    const view=await api('/tasks/'+id+'/wait','PUT',{ExpectedVersion:d.WaitVersion,...body});
+    const target=d.CanReview ? {ResultID:d.Result.CommitID} : {};
+    const view=await api('/tasks/'+id+'/wait','PUT',{ExpectedVersion:d.WaitVersion,...target,...body});
     await afterWrite(view,id);
   };
   if(d.CanWait || d.CanClearWait) {
@@ -836,7 +842,7 @@ function renderWait(main,d,id) {
       });
     },'link'));
     if(w && d.CanClearWait) actions.append(button('解除等待',()=>save({Clear:true}),'primary'));
-    if(w && d.CanClearWait && d.CanComment) actions.append(button('留言并恢复执行',()=>{
+    if(w && d.CanClearWait && d.CanComment) actions.append(button(d.CanReview?'留言并恢复验收':'留言并恢复执行',()=>{
         const body=textarea('Message',true,'向处理人说明下一步');
         const error=el('p','','form-error');
         const form=h('form',null,body,error,el('button','发送并解除等待','primary'));

@@ -77,6 +77,8 @@ type Participation struct {
 type InitialAssignment struct{ TaskID, Subject string }
 
 type WaitEdit struct {
+	// ResultID pins a reviewer wait to the current delivery. Execution waits omit it.
+	ResultID        string `json:",omitempty"`
 	Message         string `json:",omitempty"`
 	TaskID, Reason  string
 	Tasks           []string

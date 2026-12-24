@@ -58,7 +58,8 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | --- | --- | --- |
 | inbox | taskview.List（mine，每页 50） | 等你处理的任务，每行带 step 与 waiting（如“验收未通过，等待重新提交”）；还有下一页时返回 `{tasks, next_cursor}`，用 cursor 续读；不含阻塞任务（Agent 只看到现在能做的事，阻塞任务用 read_task 查看，其中 `waiting_on_subtasks` 为 true） |
 | list_projects | catalog.Projects | 当前空间的项目目录，返回 projects，含 project_id、name、description、owner、members 和 archived。目录可见不代表可读取所有任务 |
-| wait | taskcommand.Wait | 先 read_task 读取 wait_version。传 task_id、wait_version、非空 tasks 和可选 reason 设置或替换条件。需要答复用 ask，直接子任务无需重复设置等待。依赖全部完成或任一取消后重新判断，成功后结束本轮。can_wait 表示可设置或修改，can_clear_wait 表示可解除。解除只传 task_id、wait_version、clear=true。见[显式等待](api.md#显式等待) |
+| cancel_task | flow.Commands.Cancel | 先核对 can.cancel_task。传 task_id、basis 和必填 reason，返回 status 和 commit_id。取消不可逆，原因写入时间线，见 [API](api.md)。 |
+| wait | taskcommand.Wait | 先 read_task 读取 wait_version。传 task_id、wait_version、非空 tasks 和可选 reason 设置或替换条件。需要答复用 ask，直接子任务无需重复设置等待。依赖全部完成或任一取消后重新判断，成功后结束本轮。can_wait 表示可设置或修改，can_clear_wait 表示可解除。解除传 task_id、wait_version、clear=true。验收阶段的设置、修改和解除都须额外传当前 result_id。见[显式等待](api.md#显式等待) |
 | create_project | catalog.SaveProject | 先匹配可归入的未归档项目，无合适项目时传 name 和可选 description 新建，返回 project_id。归属与权限见 [API](api.md#权限) |
 | find_tasks | taskview.List（每页 50） | query、project_id、status、owner、assignee、parent_task_id、unassigned 至少传一项，组合时取交集，见 [GET /tasks](api.md)。翻页保留条件。摘要另含 project_id、owner、parent_task_id、assignee、status、needs_claim、waiting_on_subtasks。按关键词在可读任务中查找：每个词都须出现在标题或期望结果中（不区分大小写），含已完成和已取消的任务；每行 task_id、title、step、waiting、next_actor、updated_at；分页同 inbox |
 | read_result | taskview.ReadResult | 传 task_id、result_id，按需完整读取正文；每页最多 2000 个 Unicode 字符（单页输出低于 8KB，宿主不必截断），返回 next_cursor 时原样作为 cursor 续读。旧结果同样可读，每页重新校验任务读权限；文件与 read_task 一样带文件名，另含链接 |
@@ -87,7 +88,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | find_skills | skills.Queries.Search（只取 approved，关闭审核时未审核即视为 approved，每页 50）+ skills.Links.Grant | 返回 `base_url`（按本次请求到达的地址推导：scheme 取 TLS 或 `X-Forwarded-Proto`，加 Host 与 API 前缀）、`expires_at` 与 `skills`：每项 name、version、description、sha256、size、url（签名路径，拼在 base_url 之后），规则见[签名下载](skills.md#签名下载)。query 为空按名字浏览，一个字用 name，否则用 bm25（部署未启用时用 lexical）；next_cursor/cursor 翻页。可见性照常：私有 skill 只列给拥有者与协作者 |
 | read_skill_file | skills.Queries.Resolve + Open | 按名字读当前版本（须为 approved）包内的一个文本文件，path 默认 `SKILL.md` 并列出包内文件（最多 200 个）；path 只接受包内相对路径；超过 512KB 或非 UTF-8 只返回元数据，提示改用下载地址。供没有 shell 或网络的 Agent 使用 |
 
-read_task 的 can 按当前身份、执行和任务事实给出 split、start_work、submit_result、review_result、assign_task、reassign、post_message、upload_file、ask、answer_question、close_question。回答和关闭表示至少有一个适用问题。assignment_scope 为 any（任一有效成员）、self（仅自己）或空（不可首次分配）。命令写入时重新校验。MCP 不提供取消工具。
+read_task 的 can 按当前身份、执行和任务事实给出 split、cancel_task、start_work、submit_result、review_result、assign_task、reassign、post_message、upload_file、ask、answer_question、close_question。回答和关闭表示至少有一个适用问题。assignment_scope 为 any（任一有效成员）、self（仅自己）或空（不可首次分配）。命令写入时重新校验。
 
 ## 约束
 
@@ -105,7 +106,7 @@ read_task 的 can 按当前身份、执行和任务事实给出 split、start_wo
 
 常驻执行 Agent 由 AgentKit 提供（v0.4.49 起，含截断输出续读工具 `read_tool_output`）：平台插件 `platform/taskloom`（AgentKit 仓库 `runtime/platform/taskloom`）与 preset `presets/taskloom.yaml`，用 AgentKit 自带的 `cmd/agent` 运行，本仓库不再包含 Agent 代码。Agent 所属人还可以在「我的 Agent」中编辑[角色 Prompt](api.md)，支持此功能的 Taskloom 平台会将它放在每个任务的首条派发消息中，ACP 无需额外配置。该 preset 只开放 Taskloom MCP 工具与 todo/finish，没有 shell、文件或网络工具，所有写入仍由 Taskloom 鉴权；提示词与模型在 preset 中，可用自己的 overlay 覆盖。
 
-`platform/taskloom` 是 Agent 层的适配，不是 Taskloom 服务端插件，也不新增 Taskloom 接口：它用该 Agent 自己的业务凭证只读 `GET /v1/me`、`/v1/changes`、`/v1/tasks?mine=true` 与 `/v1/tasks/{id}`，决定何时唤醒或 steer 会话；唤醒、退避与重启行为以 AgentKit 文档为准。这几个接口的字段与语义、以及 MCP 工具名（preset 提示词引用 `read_task`、`finish` 等）是跨仓库契约，变更时须同步 AgentKit。适配插件不主动停止 turn：取消或改派后旧执行的写入被拒，由 Agent 读任务后结束；给 Agent 开放外部工具时须重新评估。
+`platform/taskloom` 是 Agent 层的适配，不是 Taskloom 服务端插件，也不新增 Taskloom 接口：它用该 Agent 自己的业务凭证只读 `GET /v1/me`、`/v1/changes`、`/v1/tasks?mine=true` 与 `/v1/tasks/{id}`，决定何时唤醒或 steer 会话；唤醒、退避与重启行为以 AgentKit 文档为准。这几个接口的字段与语义、以及 MCP 工具名（preset 提示词引用 `read_task`、`finish` 等）是跨仓库契约，变更时须同步 AgentKit。取消后的 stop 动作要求运行时停止本轮，原执行写入被拒，外部工具仍可能运行。
 
 ```sh
 # 1. 为 Agent 签发业务凭证（一张凭证即一个运行实例，30 天；重跑会作废旧凭证），不打印；

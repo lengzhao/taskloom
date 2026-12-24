@@ -143,6 +143,11 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 		if !reviewrule.Pending(facts.Position, facts.Review) {
 			return flow.Ref{}, fault.Conflict(fault.CodeStepNotOpen)
 		}
+		// A verdict supersedes a review wait, including rejection and approval
+		// with outstanding questions. Do not leave a dependency on the next round.
+		if e = m.d.Waits.ClearWait(tx, t.Tenant, t.ID); e != nil {
+			return flow.Ref{}, e
+		}
 		// The verdict is stored once, as an immutable commit referring to the result.
 		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: acceptance.Kind(in.Outcome), Body: in.Reason, RefID: v.CommitID, Author: p.ID, OwnerID: p.OwnerID}
 		if e = m.d.Commits.Append(tx, c); e != nil {

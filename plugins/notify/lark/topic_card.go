@@ -167,7 +167,8 @@ var replyLabels = map[string]string{
 }
 
 var systemKinds = map[string]string{
-	"task.created": "创建了任务", "task.project": "归入项目", "task.owner": "更换负责人",
+	"task.cancelled": "取消了任务",
+	"task.created":   "创建了任务", "task.project": "归入项目", "task.owner": "更换负责人",
 	"plan.changed": "新增了子任务", "wait.cleared": "已解除等待",
 }
 

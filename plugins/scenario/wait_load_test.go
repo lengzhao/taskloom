@@ -215,7 +215,7 @@ func TestWaitReleaseSkipsBlockedPage(t *testing.T) {
 	check("t", "source-250", false)
 	check("t", "source-404", true)
 	check("other", "source-250", true)
-	if _, err := f.controls.Cancel(f.ctx, f.owner, "cancel-other", flow.Cancel{TaskID: other}); err != nil {
+	if _, err := f.controls.Cancel(f.ctx, f.owner, "cancel-other", flow.Cancel{Reason: "不再需要", TaskID: other}); err != nil {
 		t.Fatal(err)
 	}
 	check("t", "source-000", false)

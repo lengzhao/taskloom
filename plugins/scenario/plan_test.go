@@ -112,7 +112,7 @@ func TestHiddenSubtaskRevealsNothing(t *testing.T) {
 	if e := f.tasks.Commands.SetParticipant(f.ctx, f.owner, "join", taskcommand.Participation{TaskID: parent.Task.ID, Subject: "guest", Present: true}); e != nil {
 		t.Fatal(e)
 	}
-	if _, err := f.controls.Cancel(f.ctx, f.owner, "cancel-hidden", flow.Cancel{TaskID: child.Task.ID}); err != nil {
+	if _, err := f.controls.Cancel(f.ctx, f.owner, "cancel-hidden", flow.Cancel{Reason: "不再需要", TaskID: child.Task.ID}); err != nil {
 		t.Fatal(err)
 	}
 	v, e := f.query.Read(f.ctx, guest, parent.Task.ID, taskview.TimelineFilter{})
@@ -208,7 +208,7 @@ func TestCreateUnderParentIsAtomic(t *testing.T) {
 	}
 
 	// A frozen parent rejects the placement, and the task is not created either.
-	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: parent.Task.ID}); e != nil {
+	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: parent.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	before, _, _ := f.query.List(f.ctx, f.owner, taskview.ListFilter{})
@@ -343,7 +343,7 @@ func TestSplitAfterRejectionAndCancelUnblocks(t *testing.T) {
 	if _, err = f.results.Submit(f.ctx, f.agent, "early", in); !errors.Is(err, fault.ErrConflict) {
 		t.Fatal("early", err)
 	}
-	if _, err = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: c.Task.ID}); err != nil {
+	if _, err = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: c.Task.ID}); err != nil {
 		t.Fatal(err)
 	}
 	assertSplit(t, f, f.owner, c.Task.ID, false)

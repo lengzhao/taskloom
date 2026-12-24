@@ -349,7 +349,7 @@ func TestNotifyPushesOncePerRoleAndExpires(t *testing.T) {
 		t.Fatal("delivery not replaced", d)
 	}
 
-	if _, e = f.controls.Cancel(f.ctx, u1, "cancel", flow.Cancel{TaskID: id}); e != nil {
+	if _, e = f.controls.Cancel(f.ctx, u1, "cancel", flow.Cancel{Reason: "不再需要", TaskID: id}); e != nil {
 		t.Fatal(e)
 	}
 	f.sync(t)
@@ -884,7 +884,7 @@ func TestCallbackConflictAfterTaskChanged(t *testing.T) {
 	owned := v.Task.ID
 	f.sync(t)
 	card = f.lastCard(t, "u1")
-	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel-owned", flow.Cancel{TaskID: owned}); e != nil {
+	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel-owned", flow.Cancel{Reason: "不再需要", TaskID: owned}); e != nil {
 		t.Fatal(e)
 	}
 	if got := f.click(t, "ev-owned", "u1", card.ID, buttons(t, card.Content)["assign_0"], nil); got.Type != "warning" || got.Content != "任务已变化，请打开查看" {
@@ -895,7 +895,7 @@ func TestCallbackConflictAfterTaskChanged(t *testing.T) {
 	reviewed := f.submitted(t, u1, "review")
 	f.sync(t)
 	card = f.lastCard(t, "u1")
-	if _, e = f.controls.Cancel(f.ctx, u1, "cancel", flow.Cancel{TaskID: reviewed}); e != nil {
+	if _, e = f.controls.Cancel(f.ctx, u1, "cancel", flow.Cancel{Reason: "不再需要", TaskID: reviewed}); e != nil {
 		t.Fatal(e)
 	}
 	count := f.commitCount(t, reviewed)

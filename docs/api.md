@@ -119,7 +119,7 @@
 | GET /results/{result_id} | 按稳定结果 commit ID 读取正文分页；可用 `cursor` 续读，见下文 |
 | POST /results | ExecutionID、Body、可选 Files、Links（三者至少一项，见[文件](#文件)） |
 | POST /review | CommitID（当前结果 commit）、Outcome（approved/rejected）、Reason（退回必填）。只允许验收待审结果。已有结论时，即使任务仍因问题保持活跃，对同一结果重复作出结论也会返回 409 `step_not_open` |
-| POST /cancel | 无字段 |
+| POST /cancel | Reason 必填，去除首尾空白后不能为空，原文最多 20000 字节。旧调用方须补传原因。成功时在同一事务追加 task.cancelled 动态，记录原因和实际操作者，撤销当前执行写资格。 |
 | POST /questions | Body、可选 Addressee（空为负责人；可为任一有效成员，不在任务中时同事务加为参与者，使其可读任务并回答）、可选 Options（2–5 个互不相同、各不超过 100 字的候选答案）与 Recommended（须等于其中一项）；选项随提问 commit 不可变保存，任务视图的 `Questions` 带出，工作台和飞书卡片显示为一键作答按钮（推荐项在前并高亮），点选即以该选项文本作为回答 Body，仍可自由回答；已失效执行的 Agent 实例返回 409，同评论 |
 | POST /questions/{qid}/answer | Body；仅被提问人回答活跃任务问题 |
 | POST /questions/{qid}/close | Reason（必填）；提问人或负责人关闭活跃任务未答问题，写 `question.closed` commit 并视同已结，不再阻止完成；被提问人用回答，不能关闭 |
@@ -176,9 +176,11 @@
 
 ## 显式等待
 
-任务列表与详情返回 WaitVersion 和可选 Wait（Reason、CreatedBy、CreatedAt、Tasks，隐藏依赖只返回 Hidden 数量）。新等待另带对应 wait.set 动态的 CommitID，飞书话题仅在 ID 匹配时展示同项目可见依赖，旧等待缺少 ID 时只附任务入口。详情 CanWait 表示可设置或修改，CanClearWait 表示可解除。具备当前任务改派权限的主体可以解除等待，无需持有执行。附带留言仍需留言权限。普通留言不会解除等待。等待不改变阶段、处理人或执行资格。等待期间仍可留言，提问和验收使用原规则。
+任务列表与详情返回 WaitVersion 和可选 Wait（Reason、CreatedBy、CreatedAt、Tasks，隐藏依赖只返回 Hidden 数量）。新等待另带对应 wait.set 动态的 CommitID，飞书话题仅在 ID 匹配时展示同项目可见依赖，旧等待缺少 ID 时只附任务入口。详情 CanWait 表示可设置或修改，CanClearWait 表示可解除。执行阶段具备当前任务改派权限的主体可以解除等待，无需持有执行。附带留言仍需留言权限。普通留言不会解除等待。等待不改变阶段、处理人或执行资格。等待期间仍可留言，提问和验收使用原规则。
 
 `PUT /v1/tasks/{id}/wait` 使用普通写入凭证和幂等键。当前处理人、任务负责人或人类管理员可设置或整体替换执行中任务的等待，Agent 还需持有当前执行。传 ExpectedVersion（从读视图取得）、必填 Tasks（1–100 个其他任务 ID）和可选 Reason。依赖须可读，禁止自环、重复及与子任务阻塞形成的循环。需要答复使用提问。升级到 task/005 时清除历史无依赖等待并发出 wait.released 事件，按剩余条件重新判断是否唤醒。升级前停用旧写入实例。已全部完成或已有取消的条件拒绝新建。等待期间全部完成或任一取消时解除并提示重新判断。改派、交付、终态清除等待。解除传 ExpectedVersion 和 Clear=true，可另传 Message 原子追加普通留言。请勿在共享原因中包含未授权的依赖内容。
+
+人工验收阶段仅当前验收人可设置、修改或解除等待，三种操作均须另传 ResultID（当前 Result.CommitID），无需持有处理人的执行。版本或结果不匹配时拒绝。等待期间暂停验收待办，独立评审任务仍各自处理。依赖全部完成或任一取消后恢复待办，仍需核对报告并作出验收决定。等待不禁止显式验收，退回、通过或新交付会清除原等待。
 
 ## 变化补拉
 

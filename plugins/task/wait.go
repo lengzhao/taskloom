@@ -12,39 +12,56 @@ import (
 	"github.com/lengzhao/taskloom/cap/identity"
 	api "github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskwait"
+	reviewrule "github.com/lengzhao/taskloom/domain/acceptance"
 	"github.com/lengzhao/taskloom/runtime/command"
 )
 
 func (s *Service) Wait(ctx context.Context, token, key string, in api.WaitEdit) error {
 	req := cmd.Request{Token: token, Key: key, Resource: in.TaskID, Operation: "task.wait"}
+	if in.ResultID != "" {
+		req.Operation = "task.wait.review"
+	}
 	if in.Clear {
-		req.Operation = "task.wait.clear"
+		req.Operation += ".clear"
 	}
 	_, err := command.Run(ctx, s.d.Commands, req, in, func(tx context.Context, p identity.Principal) ([]byte, error) {
 		t, e := s.d.Tasks.GetTask(tx, p.Tenant, in.TaskID)
 		if e != nil {
 			return nil, e
 		}
-		pos, e := s.d.Flow.Read(tx, t)
-		if e != nil {
-			return nil, e
-		}
-		if pos.Status != flow.PhaseActive || pos.State != flow.StepExecuting {
-			return nil, fault.Conflict(fault.CodeStepNotOpen)
-		}
-		handler, e := s.d.Waits.Assignee(tx, p.Tenant, t.ID)
-		if errors.Is(e, fault.ErrNotFound) {
-			return nil, fault.Conflict(fault.CodeStepNotOpen)
-		}
-		if e != nil {
-			return nil, e
-		}
-		if handler == "" {
-			return nil, az.ErrForbidden
-		}
-		if p.Kind == "agent" && !in.Clear {
-			if _, e = s.d.Executor.Hold(tx, p, p.Tenant, t.ID); e != nil {
+		if in.ResultID != "" {
+			facts, err := s.d.Flow.ReadFacts(tx, t, true)
+			if err != nil {
+				return nil, err
+			}
+			if reviewrule.ReviewerBlock(p, t, facts.Position) != "" || !reviewrule.Pending(facts.Position, facts.Review) || facts.Result == nil {
+				return nil, fault.Conflict(fault.CodeStepNotOpen)
+			}
+			if facts.Result.CommitID != in.ResultID {
+				return nil, fault.Conflict("result_changed")
+			}
+		} else {
+			pos, e := s.d.Flow.Read(tx, t)
+			if e != nil {
 				return nil, e
+			}
+			if pos.Status != flow.PhaseActive || pos.State != flow.StepExecuting {
+				return nil, fault.Conflict(fault.CodeStepNotOpen)
+			}
+			handler, e := s.d.Waits.Assignee(tx, p.Tenant, t.ID)
+			if errors.Is(e, fault.ErrNotFound) {
+				return nil, fault.Conflict(fault.CodeStepNotOpen)
+			}
+			if e != nil {
+				return nil, e
+			}
+			if handler == "" {
+				return nil, az.ErrForbidden
+			}
+			if p.Kind == "agent" && !in.Clear {
+				if _, e = s.d.Executor.Hold(tx, p, p.Tenant, t.ID); e != nil {
+					return nil, e
+				}
 			}
 		}
 		prev, e := s.d.Waits.WaitState(tx, p.Tenant, t.ID)

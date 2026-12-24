@@ -98,11 +98,11 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 func (m *Module) get(w http.ResponseWriter, r *http.Request) {
 	filter := taskview.TimelineFilter{}
 	q := r.URL.Query()
-	if q.Has("before") && q.Has("after") {
+	if q.Has("before") && q.Has("after") || q.Has("after_task") && (q.Has("before") || q.Has("after")) {
 		httpx.Fail(w, fault.Input(fault.CodeInvalid, "after"))
 		return
 	}
-	for _, name := range []string{"before", "after"} {
+	for _, name := range []string{"before", "after", "after_task"} {
 		if q.Has(name) {
 			n, err := strconv.ParseInt(q.Get(name), 10, 64)
 			if err != nil || n < 0 {
@@ -111,6 +111,8 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request) {
 			}
 			if name == "before" {
 				filter.Before = n
+			} else if name == "after_task" {
+				filter.AfterTask = &n
 			} else {
 				filter.After = &n
 			}

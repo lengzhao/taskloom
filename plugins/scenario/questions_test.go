@@ -99,7 +99,7 @@ func TestCancelledTaskRejectsAnswers(t *testing.T) {
 		t.Fatal(e)
 	}
 	q := s.Questions[0]
-	s, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID})
+	s, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: d.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}

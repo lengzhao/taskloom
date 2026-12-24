@@ -202,7 +202,7 @@ func TestCancelFencesWritesImmediately(t *testing.T) {
 	s := f.open(t, d)
 	old := *s.Execution
 	var e error
-	s, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID})
+	s, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: d.Task.ID})
 	if e != nil {
 		t.Fatal(e)
 	}

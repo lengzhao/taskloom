@@ -94,3 +94,100 @@ func TestHandoverPendingReviewToAgent(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestReviewerWaitAndCancellation(t *testing.T) {
+	worker := setup(t)
+	reviewer := worker.colleague("auditor")
+	human := &fixture{t: t, srv: worker.srv, agent: worker.owner}
+	create := func(title string) string {
+		id := human.ok("create_task", map[string]any{"project_id": "private", "title": title, "goal": "g", "owner": "auditor", "acceptance": "manual"})["task_id"].(string)
+		reviewer.ok("assign_task", map[string]string{"task_id": id, "to": "agent"})
+		return id
+	}
+	id, dep := create("implementation"), create("review")
+	read := func(id string) map[string]any { return reviewer.ok("read_task", map[string]string{"task_id": id}) }
+	result := worker.ok("submit_result", map[string]any{"task_id": id, "basis": worker.claim(id), "result": "v1"})["result_id"]
+	v := read(id)
+	if v["can_wait"] != true || v["next_actor"] != "reviewer" {
+		t.Fatal(v)
+	}
+	wait := map[string]any{"task_id": id, "tasks": []string{dep}, "wait_version": v["wait_version"]}
+	if _, bad := reviewer.tool("wait", wait); !bad {
+		t.Fatal("missing result")
+	}
+	wait["result_id"] = "old"
+	if _, bad := reviewer.tool("wait", wait); !bad {
+		t.Fatal("stale result")
+	}
+	wait["result_id"] = result
+	if _, bad := worker.tool("wait", wait); !bad {
+		t.Fatal("assignee paused review")
+	}
+	if msg, bad := reviewer.tool("wait", wait); bad {
+		t.Fatal(msg)
+	}
+	if _, bad := reviewer.tool("wait", wait); !bad {
+		t.Fatal("stale version")
+	}
+	v = read(id)
+	if v["can_clear_wait"] != true || v["wait"] == nil || v["next_actor"] != "" {
+		t.Fatal(v)
+	}
+	if msg, bad := reviewer.tool("inbox", nil); bad || strings.Contains(msg, id) {
+		t.Fatal(msg)
+	}
+	basis := worker.claim(dep)
+	if _, bad := worker.tool("cancel_task", map[string]any{"task_id": dep, "basis": basis, "reason": "unauthorized"}); !bad {
+		t.Fatal("assignee cancelled")
+	}
+	if _, bad := reviewer.tool("cancel_task", map[string]any{"task_id": dep, "basis": v["basis"], "reason": "wrong task"}); !bad {
+		t.Fatal("wrong basis")
+	}
+	target := read(dep)
+	if target["can"].(map[string]any)["cancel_task"] != true {
+		t.Fatal(target)
+	}
+	args := map[string]any{"task_id": dep, "basis": target["basis"]}
+	if _, bad := reviewer.tool("cancel_task", args); !bad {
+		t.Fatal("missing reason")
+	}
+	args["reason"] = "已由新版复测替代"
+	if r := reviewer.ok("cancel_task", args); r["status"] != "cancelled" {
+		t.Fatal(r)
+	}
+	if r := reviewer.rpcID(reviewer.seq, "tools/call", map[string]any{"name": "cancel_task", "arguments": args}); r["isError"] == true {
+		t.Fatal(r)
+	}
+	if _, bad := worker.tool("submit_result", map[string]any{"task_id": dep, "basis": basis, "result": "late"}); !bad {
+		t.Fatal("late result")
+	}
+	var cancellations int
+	for _, entry := range read(dep)["timeline"].([]any) {
+		row := entry.(map[string]any)
+		if row["kind"] == "task.cancelled" {
+			cancellations++
+			if row["text"] != args["reason"] || row["author"] != "auditor" {
+				t.Fatal(row)
+			}
+		}
+	}
+	if cancellations != 1 {
+		t.Fatalf("cancellations=%d", cancellations)
+	}
+	if read(dep)["can"].(map[string]any)["cancel_task"] != false {
+		t.Fatal("terminal cancel advertised")
+	}
+	if v = read(id); v["next_actor"] != "reviewer" || v["wait"] != nil || v["status"] != "active" {
+		t.Fatal(v)
+	}
+	dep = create("second review")
+	wait["tasks"] = []string{dep}
+	wait["wait_version"] = v["wait_version"]
+	if msg, bad := reviewer.tool("wait", wait); bad {
+		t.Fatal(msg)
+	}
+	reviewer.ok("review_result", map[string]any{"task_id": id, "result_id": result, "outcome": "rejected", "reason": "fix"})
+	if v = read(id); v["wait"] != nil || v["next_actor"] != "assignee" {
+		t.Fatal(v)
+	}
+}

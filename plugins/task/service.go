@@ -14,6 +14,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/flow"
+	"github.com/lengzhao/taskloom/cap/flowfacts"
 	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
@@ -142,6 +143,7 @@ func (s *Service) actor(ctx context.Context, token string) (identity.Principal, 
 
 // TaskFlow limits flow access to the operations used here.
 type TaskFlow interface {
+	ReadFacts(context.Context, task.Task, bool) (flowfacts.Snapshot, error)
 	Read(context.Context, task.Task) (flow.Position, error)
 	flow.Initializer
 	flow.Refresher

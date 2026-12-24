@@ -212,16 +212,18 @@ func TestCancelIsFinal(t *testing.T) {
 	id, old := v.Task.ID, v.Execution.ID
 
 	// Only the owner or an administrator cancels.
-	f.fail(f.bob, "POST", "/tasks/"+id+"/cancel", map[string]any{}, 403, "forbidden")
-	f.fail(f.agent, "POST", "/tasks/"+id+"/cancel", map[string]any{}, 403, "forbidden")
+	f.fail(f.bob, "POST", "/tasks/"+id+"/cancel", map[string]any{"Reason": "计划变更"}, 403, "forbidden")
+	f.fail(f.agent, "POST", "/tasks/"+id+"/cancel", map[string]any{"Reason": "计划变更"}, 403, "forbidden")
 
-	v = f.ok(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{})
+	f.fail(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{}, 400, "field_required")
+	f.fail(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{"Reason": "   "}, 400, "field_required")
+	v = f.ok(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{"Reason": "计划变更"})
 	if v.Position.Status != "cancelled" || v.Position.Waiting != "任务已取消" || v.NextActor != "" || v.Execution == nil || v.Execution.Writable {
 		t.Fatalf("cancelled view %+v", v)
 	}
 	// The old execution can no longer deliver; a second cancel conflicts.
 	f.fail(f.agent, "POST", "/tasks/"+id+"/results", map[string]any{"ExecutionID": old, "Body": "late"}, 409, "task_not_active")
-	f.fail(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{}, 409, "task_not_active")
+	f.fail(f.owner, "POST", "/tasks/"+id+"/cancel", map[string]any{"Reason": "计划变更"}, 409, "task_not_active")
 	f.fail(f.agent, "POST", "/tasks/"+id+"/start", map[string]any{}, 409, "task_not_active")
 }
 
@@ -277,7 +279,7 @@ func TestParentPlacement(t *testing.T) {
 	if len(p.Questions) != 0 || p.NextActor != "" || !p.Position.WaitingOnSubtasks {
 		t.Fatalf("after answer %+v %q", p.Position, p.NextActor)
 	}
-	f.ok(f.owner, "POST", "/tasks/"+v.Task.ID+"/cancel", map[string]any{})
+	f.ok(f.owner, "POST", "/tasks/"+v.Task.ID+"/cancel", map[string]any{"Reason": "计划变更"})
 	if p = f.ok(f.owner, "GET", "/tasks/"+parent.Task.ID, nil); p.Position.WaitingOnSubtasks {
 		t.Fatalf("parent still waits %+v", p.Position)
 	}
@@ -316,7 +318,7 @@ func TestForeignTenantCannotReachTask(t *testing.T) {
 		denied(token, "POST", "/tasks/"+id+"/results", map[string]any{"ExecutionID": exec, "Body": "foreign"})
 		denied(token, "POST", "/tasks/"+id+"/review", map[string]any{"CommitID": commitID, "Outcome": "approved", "Reason": "ok"})
 		denied(token, "POST", "/tasks/"+id+"/questions", map[string]any{"Body": "?"})
-		denied(token, "POST", "/tasks/"+id+"/cancel", map[string]any{})
+		denied(token, "POST", "/tasks/"+id+"/cancel", map[string]any{"Reason": "计划变更"})
 		denied(token, "POST", "/tasks/"+id+"/owner", map[string]any{"Owner": "owner", "SeenOwner": "owner"})
 		// A foreign task answers exactly like a missing one, so existence does not leak.
 		hidden, hiddenRaw := f.call(token, "GET", "/tasks/"+id, nil)

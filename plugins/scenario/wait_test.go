@@ -8,6 +8,7 @@ import (
 	"github.com/lengzhao/pluginkit/build"
 	az "github.com/lengzhao/taskloom/cap/authorization"
 	"github.com/lengzhao/taskloom/cap/changes"
+	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
@@ -102,7 +103,7 @@ func TestWaitCycleCancellationAndReassignment(t *testing.T) {
 	if err := edit(b.Task.ID, 0, a.Task.ID); !errors.Is(err, fault.ErrConflict) {
 		t.Fatal("cycle accepted", err)
 	}
-	if _, err := f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: b.Task.ID}); err != nil {
+	if _, err := f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: b.Task.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if v := f.read(t, a.Task.ID); v.Wait != nil || v.WaitVersion != 2 {
@@ -213,4 +214,45 @@ func TestOwnerInputWakesBlockedParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false)
+}
+
+func TestReviewerWakesOnlyAfterBothReports(t *testing.T) {
+	f := setup(t, nil)
+	impl, review, retest := f.named(t, "implementation"), f.named(t, "review"), f.named(t, "retest")
+	id := impl.Task.ID
+	work := f.open(t, impl)
+	s, err := f.results.Submit(f.ctx, f.agent, "submit", delivery.Submit{TaskID: id, ExecutionID: work.Execution.ID, Body: "candidate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := s.WaitVersion
+	edit := taskcommand.WaitEdit{TaskID: id, ResultID: s.Result.CommitID, ExpectedVersion: &version, Tasks: []string{review.Task.ID, retest.Task.ID}}
+	if err = f.tasks.Wait(f.ctx, f.owner, "review-wait", edit); err != nil {
+		t.Fatal(err)
+	}
+	feed, _ := build.GetByID[changes.Feed](f.graph, "changes")
+	page, err := feed.Changes(f.ctx, f.owner, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, dep := range edit.Tasks {
+		f.finishTask(t, dep)
+		page, err = feed.Changes(f.ctx, f.owner, page.Cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := 0
+		for _, x := range page.Changes {
+			if x.TaskID == id && x.Action == "ready" {
+				if x.Reason != "wait.released" {
+					t.Fatal(x)
+				}
+				ready++
+			}
+		}
+		v := f.read(t, id)
+		if ready != i || (v.Wait == nil) != (i == 1) || (v.NextActor == taskview.ActorReviewer) != (i == 1) || v.Position.Status != flow.PhaseActive || v.Result.CommitID != edit.ResultID {
+			t.Fatalf("after report %d: ready=%d, state=%+v", i+1, ready, v)
+		}
+	}
 }

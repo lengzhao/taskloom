@@ -54,7 +54,7 @@ func TestCancelledExecutionCannotComment(t *testing.T) {
 	f := setup(t, nil)
 	d := f.create(t)
 	f.open(t, d)
-	if _, e := f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID}); e != nil {
+	if _, e := f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: d.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	before := f.commitCount(t, d.Task.ID)
@@ -184,7 +184,7 @@ func TestSubmitPinsTheNamedExecution(t *testing.T) {
 		t.Fatal("result recorded no progress", before.ProgressAt, after.ProgressAt, e)
 	}
 	// Cancelling fences it: the same execution can no longer deliver.
-	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID}); e != nil {
+	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: d.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	if v, e := f.exStore.Current(f.ctx, "t", d.Task.ID); e != nil || v.Writable {

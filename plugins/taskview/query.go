@@ -162,6 +162,10 @@ func (s *Query) read(ctx context.Context, taskID string, filter taskview.Timelin
 			}
 			worker := p.Kind == "agent" || out.Assignee == p.ID
 			out.CanReview = why(taskview.ActionReview, reviewBlock(p, t, *out), out.Review != nil)
+			if out.CanReview {
+				out.CanWait = true
+				out.CanClearWait = out.Wait != nil
+			}
 			out.CanOpen = why(taskview.ActionOpen, claim.OpenBlock(p, out.Position, out.Assignee, out.Execution), worker)
 			if out.Execution != nil {
 				code := claim.SubmitBlock(p, out.Position, *out.Execution)

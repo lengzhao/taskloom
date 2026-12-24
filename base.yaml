@@ -209,6 +209,7 @@ question-commands:
 flow-commands:
   use: commands/flow
   deps:
+    commits: sql
     commands: command-runtime
     tasks: sql
     flow: flow
@@ -262,6 +263,7 @@ file-api:
 mcp-api:
   use: api/mcp
   deps:
+    controls: flow-commands
     comments: task-commands
     views: task-query
     executions: execution-commands

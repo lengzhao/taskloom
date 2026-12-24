@@ -46,7 +46,11 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 	if !m.Active || (m.Role != "admin" && m.Role != "member") {
 		return az.ErrForbidden
 	}
-	// Clearing a wait follows the same authority as reassignment.
+	// Reviewer edits reauthorize the current owner even on idempotent replay.
+	if op == "task.wait.review" || op == "task.wait.review.clear" {
+		op = "result.review"
+	}
+	// Clearing an execution wait follows the same authority as reassignment.
 	if op == "task.wait.clear" {
 		op = "execution.assign"
 	}

@@ -55,7 +55,7 @@ func TestSnapshotExplainsBlockedActionsAndNextActor(t *testing.T) {
 	if a = asAgent(); a.CanReview || a.Blocked[taskview.ActionReview].Code != fault.CodeNotReviewer {
 		t.Fatal("agent cannot review", a.Blocked)
 	}
-	if s, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID}); e != nil {
+	if s, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: d.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	// The run is fenced and nothing waits on anyone.
@@ -107,7 +107,7 @@ func TestInboxListsOnlyTasksWaitingOnCaller(t *testing.T) {
 		t.Fatal("agent waits while review is pending", got)
 	}
 	s = f.read(t, d.Task.ID)
-	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{TaskID: d.Task.ID}); e != nil {
+	if _, e = f.controls.Cancel(f.ctx, f.owner, "cancel", flow.Cancel{Reason: "不再需要", TaskID: d.Task.ID}); e != nil {
 		t.Fatal(e)
 	}
 	if got := inbox(f.agent); len(got) != 0 {

@@ -188,8 +188,9 @@ func toolList() []tool {
 		{"read_task", "读取任务：项目、期望结果、验收标准与方式、状态、下一步等谁、你能做哪些操作及不能做的原因、待回答问题、当前结果和最近时间线，并返回写操作所需的 basis。时间线只含最近 " + strconv.Itoa(timelineLimit) + " 条；返回 earlier_before 时，把它作为 before 读更早的记录；用 after 传入已读 sequence 增量读取，有 next_after 时继续读取。before 与 after 互斥。", schema([]string{"task_id"}, map[string]any{"task_id": task, "before": str("可选：上次返回的 earlier_before，读取更早的时间线"), "after": str("可选：已读的 sequence（0 从头开始）；返回 next_after 时继续传入，读取后续时间线")})},
 		{"read_result", "按结果编号完整读取正式结果。read_task 的 current_result 只提供预览；引用时使用 result_id。返回 next_cursor 时原样传入 cursor 续读，直到不再返回。", schema([]string{"task_id", "result_id"}, map[string]any{"task_id": task, "result_id": str("正式结果编号"), "cursor": str("可选：上页返回的 next_cursor")})},
 		{"list_people", "查找空间内的有效成员（用户与 Agent，description 为可选的能力及适用场景，仅供选人），用于 ask 的 to 或 create_task 的 owner/assignee。按 ID 或昵称片段搜索（name 为昵称，未设置时为空），按 subject 排序分页：返回 next 时，把它作为 after 取下一页。", schema(nil, map[string]any{"query": str("可选：ID 或昵称中包含的文字"), "kind": map[string]any{"type": "string", "enum": []string{"human", "agent"}, "description": "可选：只列用户或只列 Agent"}, "after": str("可选：上一页返回的 next")})},
+		{"cancel_task", "不可逆地取消可管理的活跃任务，撤销当前执行写资格。先 read_task 确认 can.cancel_task 和任务内容。取消不保证外部工具已停止。原因将写入任务时间线。", schema([]string{"task_id", "basis", "reason"}, map[string]any{"task_id": task, "basis": basis, "reason": str("必填，说明取消原因")})},
 		{"start_work", "认领并开始执行任务。", schema([]string{"task_id", "basis"}, map[string]any{"task_id": task, "basis": basis})},
-		{"wait", "设置或整体替换等待条件，成功后结束本轮。先 read_task 获取 wait_version。所有依赖完成或任一取消后重新判断。设置时 tasks 必须含 1–100 个任务 ID。需要答复请用 ask。clear=true 解除等待。", schema([]string{"task_id", "wait_version"}, map[string]any{"task_id": task, "wait_version": prop("integer", "read_task 返回的 wait_version"), "tasks": map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": str("可读取的依赖任务 ID")}, "reason": str("可选的依赖说明"), "clear": prop("boolean", "解除等待时为 true，不传原因和任务")})},
+		{"wait", "设置或整体替换等待条件，成功后结束本轮。先 read_task 获取 wait_version。验收人等待或解除等待时还须传 current_result.result_id。所有依赖完成或任一取消后重新判断。设置时 tasks 必须含 1–100 个任务 ID。需要答复请用 ask。clear=true 解除等待。", schema([]string{"task_id", "wait_version"}, map[string]any{"task_id": task, "result_id": str("仅验收阶段必填，当前待验收结果 ID"), "wait_version": prop("integer", "read_task 返回的 wait_version"), "tasks": map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": str("可读取的依赖任务 ID")}, "reason": str("可选的依赖说明"), "clear": prop("boolean", "解除等待时为 true，不传原因和任务")})},
 		{"post_message", "在任务时间线留言：汇报进度、回复人的引导，可附文件和链接。留言会更新你的最近进展时间，但不算交付结果。text、files、links 至少一项。", schema([]string{"task_id"}, map[string]any{"task_id": task, "text": str("留言内容"), "files": filesProp, "links": linksProp})},
 		{"ask", "提问或请求协助（说明问题、为何卡住）。需要对方做选择时，用 options 给出 2-" + strconv.Itoa(question.MaxOptions) + " 个可直接作答的选项，并用 recommended 标出你推荐的一项（在 question 里简述推荐理由），对方点一下即可回答，也可以自由回答。默认问任务负责人；需要别人协助时用 to 指定空间内任一有效成员（用 list_people 查找）；对方不在任务中时会自动加为参与者。问题未回答前任务不能完成；回答会出现在 read_task 的时间线中。", schema([]string{"task_id", "basis", "question"}, map[string]any{"task_id": task, "basis": basis, "question": str("问题内容"),
 			"options":     map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": question.MaxOptionRunes}, "minItems": question.MinOptions, "maxItems": question.MaxOptions, "description": "可选但建议：互不相同的候选答案，每项不超过 " + strconv.Itoa(question.MaxOptionRunes) + " 字，被提问人可直接点选"},
@@ -435,7 +436,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return "", invalid("请用 read_task 获取 wait_version")
 		}
 		clear, _ := args["clear"].(bool)
-		in := taskcommand.WaitEdit{TaskID: args.str("task_id"), Reason: args.str("reason"), Clear: clear, ExpectedVersion: &v}
+		in := taskcommand.WaitEdit{ResultID: args.str("result_id"), TaskID: args.str("task_id"), Reason: args.str("reason"), Clear: clear, ExpectedVersion: &v}
 		tasks, _ := args["tasks"].([]any)
 		if !clear && len(tasks) == 0 {
 			return "", invalid("等待必须指定依赖任务 tasks，需要答复请用 ask")
@@ -563,7 +564,7 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 			return "", err
 		}
 		return m.readSkillFile(ctx, c, args.str("name"), args.str("path"))
-	case "start_work", "ask", "submit_result":
+	case "cancel_task", "start_work", "ask", "submit_result":
 	default:
 		return "", invalid("未知工具 " + name)
 	}
@@ -576,6 +577,12 @@ func (m *Module) call(ctx context.Context, c call, name string, rawArgs json.Raw
 	}
 	key := c.key(name, args)
 	switch name {
+	case "cancel_task":
+		ref, err := m.d.Controls.Cancel(ctx, c.token, key, flow.Cancel{TaskID: b.TaskID, Reason: args.str("reason")})
+		if err != nil {
+			return "", err
+		}
+		return pretty(map[string]any{"task_id": ref.TaskID, "commit_id": ref.CommitID, "status": flow.PhaseCancelled}), nil
 	case "start_work":
 		s, err := m.d.Executions.Open(ctx, c.token, key, execution.Open{TaskID: b.TaskID})
 		if err != nil {
@@ -690,6 +697,7 @@ func (m *Module) readTask(ctx context.Context, c call, taskID string, filter tas
 	questions := []map[string]any{}
 	active := w.Position.Status == flow.PhaseActive
 	can := map[string]bool{
+		"cancel_task":     active && w.CanManage,
 		"split":           w.CanSplit,
 		"start_work":      w.CanOpen,
 		"submit_result":   w.CanSubmit,

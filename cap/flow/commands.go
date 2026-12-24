@@ -3,7 +3,10 @@ package flow
 import "context"
 
 // Cancel ends an active task.
-type Cancel struct{ TaskID string }
+type Cancel struct {
+	TaskID string
+	Reason string `json:",omitempty"`
+}
 
 // Ref is what a task command fixed: the task
 // and, when it opened one, the execution, or the result it submitted. Its
@@ -15,7 +18,7 @@ type Cancel struct{ TaskID string }
 // no client-side version; a fenced or superseded target is a conflict.
 type Ref struct {
 	TaskID      string
-	CommitID    string `json:",omitempty"` // answer or assignment comment
+	CommitID    string `json:",omitempty"` // answer, assignment or cancellation
 	ResultID    string `json:",omitempty"`
 	ExecutionID string `json:",omitempty"`
 }

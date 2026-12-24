@@ -15,4 +15,8 @@ type Reader interface {
 	Children(ctx context.Context, tenant, parentID string) ([]Link, error)
 }
 
-const KindChanged = "plan.changed"
+const (
+	KindChanged = "plan.changed"
+	// ChildAddedPrefix precedes the child ID in the parent timeline.
+	ChildAddedPrefix = "新增子任务 "
+)

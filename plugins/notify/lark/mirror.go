@@ -7,11 +7,13 @@ import (
 	"errors"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lengzhao/taskloom/cap/commit"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/notify"
+	"github.com/lengzhao/taskloom/cap/plan"
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
 
@@ -22,14 +24,14 @@ var replyBackoff = []time.Duration{1 * time.Second, 4 * time.Second, 16 * time.S
 
 // topicMirror only reads the timeline, sends replies and saves progress.
 type topicMirror struct {
-	waitDetails func(commit.Commit) []obj
-	tenant      string
-	commits     commit.Reader
-	files       TaskFiles
-	save        func(context.Context, notify.TaskTopic) error
-	fromChat    func(context.Context, string, string) (bool, error)
-	name        func(string) string
-	reply       func(context.Context, notify.TaskTopic, string, []byte, bool) (bool, error)
+	details  func(commit.Commit) []obj
+	tenant   string
+	commits  commit.Reader
+	files    TaskFiles
+	save     func(context.Context, notify.TaskTopic) error
+	fromChat func(context.Context, string, string) (bool, error)
+	name     func(string) string
+	reply    func(context.Context, notify.TaskTopic, string, []byte, bool) (bool, error)
 }
 
 func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskview.View) (notify.TaskTopic, error) {
@@ -41,7 +43,7 @@ func (n *Notifier) mirror(ctx context.Context, tp notify.TaskTopic, view taskvie
 		tenant: n.c.Tenant, commits: n.d.Commits, files: n.d.Files,
 		save: n.d.Store.SaveTaskTopic, fromChat: n.chat.FromChat,
 		name: n.name, reply: n.reply,
-		waitDetails: func(c commit.Commit) []obj { return n.waitDetails(ctx, tp.ProjectID, view, c) },
+		details: func(c commit.Commit) []obj { return n.replyDetails(ctx, tp.ProjectID, view, c) },
 	}
 	return m.run(ctx, tp, n.link(tp.TaskID), quiet)
 }
@@ -94,11 +96,7 @@ func (m topicMirror) run(ctx context.Context, tp notify.TaskTopic, link string, 
 				for _, id := range c.Files {
 					files = append(files, cmp.Or(fileNames[id], id))
 				}
-				var details []obj
-				if c.Kind == "wait.set" && m.waitDetails != nil {
-					details = m.waitDetails(c)
-				}
-				msgType, content := replyText(c, m.name(c.Author), link, files, details...)
+				msgType, content := replyText(c, m.name(c.Author), link, files, m.details(c)...)
 				sent, cerr = m.reply(ctx, tp, msgType, content, retry)
 			}
 			if !sent {
@@ -196,6 +194,35 @@ func (n *Notifier) reply(ctx context.Context, tp notify.TaskTopic, msgType strin
 func timedOut(err error) bool {
 	var ne net.Error
 	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
+func (n *Notifier) replyDetails(ctx context.Context, project string, v taskview.View, c commit.Commit) []obj {
+	switch c.Kind {
+	case "wait.set":
+		return n.waitDetails(ctx, project, v, c)
+	case plan.KindChanged:
+		id, ok := strings.CutPrefix(c.Body, plan.ChildAddedPrefix)
+		if !ok || id == "" || project == "" {
+			return nil
+		}
+		// Only enrich a direct child visible to the parent owner and in
+		// the topic's project. The timeline stores no assignment snapshot.
+		for _, child := range v.Children {
+			if child.TaskID != id {
+				continue
+			}
+			view, err := n.d.Queries.ReadForNotification(ctx, n.c.Tenant, id)
+			if err != nil || view.Task.ProjectID != project {
+				return nil
+			}
+			assignee := "未分配"
+			if view.Assignee != "" {
+				assignee = n.name(view.Assignee)
+			}
+			return []obj{{"tag": "text", "text": "「" + child.Title + "」 → " + assignee}}
+		}
+	}
+	return nil
 }
 
 // Wait targets are replaceable. Never attach a newer wait to an older

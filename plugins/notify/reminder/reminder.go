@@ -40,7 +40,7 @@ func (c Config) Validate() error {
 }
 
 type Targets interface {
-	ReminderTargets(context.Context, string, string) (agent, owner string, retry bool, err error)
+	ReminderTargets(context.Context, string, string) (notify.ReminderTargets, error)
 }
 type Deps struct {
 	Transactions unitofwork.Manager `json:"transactions"`
@@ -127,6 +127,9 @@ func stage(age int64, steps []int64, repeat int64) (last, next int64) {
 		}
 		last = v
 	}
+	if repeat == 0 {
+		return last, 0
+	}
 	last += (age - last) / repeat * repeat
 	return last, last + repeat
 }
@@ -167,37 +170,38 @@ func (w *Worker) check(ctx context.Context, k string, now int64) error {
 		return err
 	}
 	age := (now - c.ActivityMS) / minute
-	a, an := stage(age, w.c.Agent, w.c.Repeat)
+	a, an := stage(age, w.c.Agent, 0)
 	o, on := stage(age, w.c.Owner, w.c.Repeat)
-	next := c.ActivityMS + min(an, on)*minute
-	if a > c.AgentMinutes || o > c.OwnerMinutes {
-		agent, owner, retry, err := w.d.Targets.ReminderTargets(ctx, c.Tenant, c.TaskID)
-		if err != nil {
+	targets, err := w.d.Targets.ReminderTargets(ctx, c.Tenant, c.TaskID)
+	if err != nil {
+		return err
+	}
+	next := int64(math.MaxInt64)
+	if an != 0 {
+		next = c.ActivityMS + an*minute
+	}
+	if targets.Retry {
+		// Permission changes do not necessarily reset task activity.
+		return w.d.Clocks.SaveClock(ctx, c, min(next, now+15*minute))
+	}
+	if !targets.Agent {
+		// A new business event re-arms the clock.
+		return w.d.Clocks.SaveClock(ctx, c, math.MaxInt64)
+	}
+	emit := func(kind string) error {
+		return w.d.Events.AppendEvent(ctx, record.Event{Tenant: c.Tenant, Resource: c.TaskID, Kind: kind, Operation: fmt.Sprintf("任务已有 %d 分钟无业务动态，请自行判断是否跟进，正常处理中可忽略", age)})
+	}
+	if a > c.AgentMinutes {
+		if err := emit(record.EventAgentReminder); err != nil {
 			return err
 		}
-		if retry {
-			// Access changes need not produce a task event. Preserve the original activity.
-			return w.d.Clocks.SaveClock(ctx, c, min(next, now+15*minute))
-		}
-		if agent == "" {
-			// A task change re-arms this clock, including releases and child completion.
-			return w.d.Clocks.SaveClock(ctx, c, math.MaxInt64)
-		}
-		emit := func(kind string) error {
-			return w.d.Events.AppendEvent(ctx, record.Event{Tenant: c.Tenant, Resource: c.TaskID, Kind: kind, Operation: fmt.Sprintf("任务已有 %d 分钟无业务动态，请自行判断是否跟进，正常处理中可忽略", age)})
-		}
-		sent := a > c.AgentMinutes
-		if sent {
-			if err := emit(record.EventAgentReminder); err != nil {
-				return err
-			}
-			c.AgentMinutes = a
-		}
+		c.AgentMinutes = a
+	}
+	if targets.Owner {
+		next = min(next, c.ActivityMS+on*minute)
 		if o > c.OwnerMinutes {
-			if !sent || owner != agent {
-				if err := emit(record.EventOwnerReminder); err != nil {
-					return err
-				}
+			if err := emit(record.EventOwnerReminder); err != nil {
+				return err
 			}
 			c.OwnerMinutes = o
 		}

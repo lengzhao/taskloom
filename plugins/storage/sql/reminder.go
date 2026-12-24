@@ -2,9 +2,12 @@ package sql
 
 import (
 	"context"
+	"encoding/json"
+	"math"
 	"slices"
 	"time"
 
+	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/notify"
 
 	"gorm.io/gorm"
@@ -39,6 +42,38 @@ func seedReminders(db *gorm.DB) error {
 		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
 			return err
+		}
+	}
+}
+
+// Before notify/007, tasks waiting for questions, review or assignment were
+// parked until their next change. Recheck active ones once, without resetting
+// activity, delivery sequences or previously recorded thresholds.
+func recheckActorReminders(db *gorm.DB) error {
+	after := ""
+	for {
+		var rows []positionRow
+		if err := db.Where("row_key > ?", after).Order("row_key").Limit(200).Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		var keys []string
+		for _, r := range rows {
+			after = r.Key
+			var p flow.Position
+			if err := json.Unmarshal(r.Data, &p); err != nil {
+				return err
+			}
+			if p.Status == flow.PhaseActive {
+				keys = append(keys, r.Key)
+			}
+		}
+		if len(keys) > 0 {
+			if err := db.Model(&reminderRow{}).Where("row_key IN ? AND next_ms = ?", keys, int64(math.MaxInt64)).Update("next_ms", 0).Error; err != nil {
+				return err
+			}
 		}
 	}
 }

@@ -15,7 +15,7 @@ reminder:
   use: notify/reminder
   config:
     enabled: true
-    agentAfterMinutes: [60, 360, 1440]
+    agentAfterMinutes: [60, 360, 1440, 4320]
     ownerAfterMinutes: [1440]
     repeatMinutes: 1440
   deps:

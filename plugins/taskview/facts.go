@@ -3,11 +3,13 @@ package taskview
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/lengzhao/taskloom/cap/acceptance"
 	"github.com/lengzhao/taskloom/cap/fault"
 	"github.com/lengzhao/taskloom/cap/flow"
 	"github.com/lengzhao/taskloom/cap/identity"
+	"github.com/lengzhao/taskloom/cap/notify"
 	"github.com/lengzhao/taskloom/cap/record"
 	"github.com/lengzhao/taskloom/cap/task"
 	"github.com/lengzhao/taskloom/cap/taskview"
@@ -82,22 +84,29 @@ func (s *Query) readFacts(ctx context.Context, t task.Task, detail bool) (taskvi
 // WaitingAssignee is the wait text of an active task nobody handles yet.
 const WaitingAssignee = "等待负责人分配处理人"
 
-func waitsOn(p identity.Principal, t task.Task, v taskview.Snapshot) bool {
+// actorIDs is shared by inbox, reminder scans and change replay.
+func actorIDs(t task.Task, v taskview.Snapshot) []string {
 	switch v.NextActor {
 	case taskview.ActorOwner:
-		return p.ID == t.Owner
+		return []string{t.Owner}
 	case taskview.ActorReviewer:
-		return v.Review != nil && p.ID == v.Review.Reviewer
-	case taskview.ActorAssignee:
-		return v.Assignee == p.ID
-	case taskview.ActorAddressee:
-		for _, q := range v.Questions {
-			if q.Addressee == p.ID {
-				return true
-			}
+		if v.Review != nil {
+			return []string{v.Review.Reviewer}
 		}
+	case taskview.ActorAssignee:
+		return []string{v.Assignee}
+	case taskview.ActorAddressee:
+		ids := make([]string, 0, len(v.Questions))
+		for _, q := range v.Questions {
+			ids = append(ids, q.Addressee)
+		}
+		return ids
 	}
-	return false
+	return nil
+}
+
+func waitsOn(p identity.Principal, t task.Task, v taskview.Snapshot) bool {
+	return slices.Contains(actorIDs(t, v), p.ID)
 }
 
 // Each *Block returns the first reason an action is unavailable, or "" when the
@@ -176,14 +185,14 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 		return "", e
 	}
 	if event.Kind == record.EventAgentReminder || event.Kind == record.EventOwnerReminder {
-		if event.Superseded || p.Kind != "agent" || v.NextActor != taskview.ActorAssignee {
+		if event.Superseded || p.Kind != "agent" {
 			return "", nil
 		}
-		target := v.Assignee
 		if event.Kind == record.EventOwnerReminder {
-			target = t.Owner
-		}
-		if target != p.ID {
+			if v.NextActor != taskview.ActorAssignee || t.Owner != p.ID || v.Assignee == p.ID {
+				return "", nil
+			}
+		} else if !waitsOn(p, t, v) {
 			return "", nil
 		}
 		if ok, err := s.allowed(ctx, p, "task.wake", t.ID); !ok {
@@ -232,25 +241,43 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 	return "", nil
 }
 
-// ReminderTargets shares the same actor and wake checks as inbox reads.
-func (s *Query) ReminderTargets(ctx context.Context, tenant, id string) (string, string, bool, error) {
+// One task event reaches all eligible actors. An unavailable addressee
+// must not prevent another Agent from answering their own question.
+func (s *Query) ReminderTargets(ctx context.Context, tenant, id string) (notify.ReminderTargets, error) {
+	var out notify.ReminderTargets
 	t, err := s.d.Tasks.GetTask(ctx, tenant, id)
 	if errors.Is(err, fault.ErrNotFound) {
-		return "", "", false, nil
+		return out, nil
 	}
 	if err != nil {
-		return "", "", false, err
+		return out, err
 	}
 	v, err := s.readFacts(ctx, t, false)
-	if err != nil || v.NextActor != taskview.ActorAssignee {
-		return "", "", false, err
+	if err != nil {
+		return out, err
 	}
-	p, err := s.d.Tasks.Resolve(ctx, tenant, v.Assignee)
-	if err != nil || p.Kind != "agent" {
-		return "", "", false, err
+	seen := map[string]bool{}
+	for _, subject := range actorIDs(t, v) {
+		if seen[subject] {
+			continue
+		}
+		seen[subject] = true
+		p, err := s.d.Tasks.Resolve(ctx, tenant, subject)
+		if err != nil {
+			return out, err
+		}
+		if p.Kind != "agent" {
+			continue
+		}
+		ok, err := s.allowed(ctx, p, "task.wake", id)
+		if err != nil {
+			return out, err
+		}
+		if !ok {
+			out.Retry = true
+			continue
+		}
+		return notify.ReminderTargets{Agent: true, Owner: v.NextActor == taskview.ActorAssignee && t.Owner != p.ID}, nil
 	}
-	if ok, err := s.allowed(ctx, p, "task.wake", id); !ok {
-		return "", "", true, err
-	}
-	return p.ID, t.Owner, false, nil
+	return out, nil
 }

@@ -548,7 +548,17 @@ function ownerText(c) {
 
 
 // ---------- Timeline and composer ----------
+// Match historical plan entries only against children visible in this view.
+function childAddedLine(commit, children) {
+  const child = children.get(commit.Body);
+  if (!child) return el('p', '子任务详情不可见', 'muted');
+  const task = overview.get(child.TaskID);
+  return h('p', null, button(child.Title, () => openTask(child.TaskID), 'link'),
+    task ? el('span', task.Assignee ? ' · 当前处理人：' + personText(task.Assignee) : ' · 待分配', 'muted small') : null);
+}
+
 function renderTimeline({ d, w, path, files, more, correct }, commits) {
+  const children = new Map((w.Children || []).map(child => ['新增子任务 ' + child.TaskID, child]));
   const box = h('section', 'dt-timeline', sec('时间线'));
   const byID = new Map(commits.map(c => [c.ID, c]));
   const ul = el('ul', undefined, 'timeline');
@@ -558,6 +568,7 @@ function renderTimeline({ d, w, path, files, more, correct }, commits) {
     const li = h('li', c.Kind === 'result' ? 'result' : '',
       h('div', 'who', (KIND_LABEL[c.Kind] || c.Kind) + ' · ' + who(c.Author) + ' · ' + time(c.CreatedAt), c.Kind === 'result' ? ' · ' : null, c.Kind === 'result' ? resultLink(d.Task.ID, c.ID) : null),
       (c.Kind === 'answer' || c.Kind === 'question.closed') && byID.has(c.RefID) ? el('div', (c.Kind === 'answer' ? '回答：' : '关闭的问题：') + byID.get(c.RefID).Body, 'muted small') : null,
+      c.Kind === 'plan.changed' ? childAddedLine(c, children) :
       c.Kind === 'result' ? (c.Body ? folded(c.Body) : null) : c.Body || c.Kind !== 'comment' ? el('p', c.Kind === 'task.owner' ? ownerText(c) : c.Body) : null,
       attachmentsView(c, files, path),
       c.RefID && c.Kind === 'comment' ? el('div', '更正：' + (byID.get(c.RefID)?.Body || '').slice(0, 80), 'muted small') : null);

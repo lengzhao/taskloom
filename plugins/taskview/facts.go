@@ -212,6 +212,13 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 			return "stop", nil
 		}
 	}
+	// Owner input can require coordination even during an explicit wait.
+	// Wake only after authorization, without changing dependencies or inbox.
+	if p.Kind == "agent" && p.OwnerID != "" && event.Subject == p.OwnerID &&
+		v.Assignee == p.ID && event.Operation == "commit.append" &&
+		(v.Position.WaitingOnSubtasks || v.Wait != nil) {
+		return "ready", nil
+	}
 	if v.Wait != nil && v.Assignee == p.ID && v.NextActor == "" {
 		if event.Subject == p.ID {
 			return "", nil
@@ -220,14 +227,6 @@ func (s *Query) ChangeAction(ctx context.Context, p identity.Principal, event re
 	}
 	if event.Subject == p.ID && event.Operation != "task.wait" && event.Operation != "task.wait.clear" && event.Operation != "task.wait.review.clear" && event.Operation != "task.create" {
 		return "", nil
-	}
-	// A direct instruction from the Agent's human owner can require a
-	// response even while children block submission. Keep inbox and flow
-	// unchanged. Explicit waits and the wake authorization above still win.
-	if p.Kind == "agent" && p.OwnerID != "" && event.Subject == p.OwnerID &&
-		v.Assignee == p.ID && event.Operation == "commit.append" &&
-		v.Position.WaitingOnSubtasks && v.Wait == nil {
-		return "ready", nil
 	}
 	if waitsOn(p, t, v) {
 		return "ready", nil

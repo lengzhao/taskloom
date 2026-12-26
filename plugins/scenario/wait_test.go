@@ -166,12 +166,25 @@ func TestWaitAndQuestionsRequireLastAnswer(t *testing.T) {
 }
 
 func TestOwnerInputWakesBlockedParent(t *testing.T) {
+	t.Run("child", func(t *testing.T) { checkOwnerWake(t, false) })
+	t.Run("explicit", func(t *testing.T) { checkOwnerWake(t, true) })
+}
+
+func checkOwnerWake(t *testing.T, explicit bool) {
+	t.Helper()
 	f := setup(t, nil)
 	a := f.named(t, "parent")
 	f.open(t, a)
 	id := a.Task.ID
-	if _, err := f.tasks.Create(f.ctx, f.owner, "child", taskcommand.Create{Title: "child", Goal: "g", ParentID: id}); err != nil {
+	child, err := f.tasks.Create(f.ctx, f.owner, "child", taskcommand.Create{Title: "child", Goal: "g", ParentID: id})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if explicit {
+		var version int64
+		if err := f.tasks.Wait(f.ctx, f.agent, "wait", taskcommand.WaitEdit{TaskID: id, Tasks: []string{child.Task.ID}, ExpectedVersion: &version}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := f.questions().Ask(f.ctx, f.agent, "ask", question.Ask{TaskID: id, Body: "which?"}); err != nil {
 		t.Fatal(err)
@@ -198,7 +211,7 @@ func TestOwnerInputWakesBlockedParent(t *testing.T) {
 			t.Errorf("ready=%v: %+v", got, page)
 		}
 		v, e := f.query.Read(f.ctx, f.agent, id, taskview.TimelineFilter{})
-		if e != nil || v.ForMe || !v.Position.WaitingOnSubtasks {
+		if e != nil || v.ForMe || !v.Position.WaitingOnSubtasks || (v.Wait != nil) != explicit || v.NextActor != "" {
 			t.Fatal(e, v.ForMe)
 		}
 	}

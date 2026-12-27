@@ -255,7 +255,7 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     form.onsubmit = handle(async () => { await ctx.send('/results', { ...ctx.ref, Body: body.value, ...await extra.collect(ctx.path, body.value) }); });
     panel.append(replacing ? h('details', null, el('summary', '替换已提交的结果'), form) : compact ? h('details', null, el('summary', '提交处理结果'), form) : form);
   }
-  // Review is the owner’s decision; it lives here, next to the result summary.
+  // Review is the current reviewer’s decision; it lives here, next to the result summary.
   if (w.CanReview && w.Result && w.Review?.Outcome === 'pending') {
     panel.classList.add('mine');
     const reason = el('input');
@@ -269,6 +269,20 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     // The owner's own result completes on submit, so a pending result is always someone else's.
     panel.append(h('div', 'next-review', el('label', '验收当前结果'), reason));
     actions.append(button('验收通过', () => verdict('approved'), 'primary'), button('不通过，退回修改', () => verdict('rejected'), 'danger'));
+    const reviewers = w.Viewer === d.Task.Owner ? myAgents().filter(a => a.Subject !== w.ResultCommit?.Author) : [];
+    if (reviewers.length) {
+      const pick = agentPicker(reviewers, '转交 Agent 验收');
+      pick.onchange = handle(() => {
+        const agent = reviewers[pick.selectedIndex - 1];
+        pick.selectedIndex = 0;
+        if (!agent) return;
+        return confirmThen('将本次验收交给 ' + displayMember(agent) + '？该 Agent 可通过或退回当前结果。你仍是负责人，新结果由你验收。', async () => {
+          await ctx.send('/review/delegate', { CommitID: res.CommitID, Agent: agent.Subject });
+          notice('已将本次验收交给 ' + displayMember(agent), { ok: true });
+        });
+      });
+      actions.append(pick);
+    }
   }
   // Assigning an executor is the owner's next step when nobody is assigned yet.
   // Assigning stays open while blocked on subtasks: only delivery waits, the work may start.
@@ -399,6 +413,7 @@ function renderResultCard(container, view) {
       h('div', 'meta muted small', c ? el('span', who(c.Author) + ' · ' + time(c.CreatedAt)) : null, el('span', outcome, 'pill' + (w.Review?.Outcome === 'approved' ? ' done' : w.Review?.Outcome === 'pending' ? ' review' : '')), c ? resultLink(view.Task.ID, c.ID) : null),
       c?.Body ? folded(c.Body) : null,
       c ? attachmentsView(c, files, path) : null,
+      w.Review?.Reviewer ? el('span', '验收人：' + who(w.Review.Reviewer), 'muted small') : null,
       w.Review?.Reason ? el('p', '验收意见：' + w.Review.Reason, 'dt-reason') : null].filter(Boolean));
   };
   draw();
@@ -674,7 +689,7 @@ function renderComposer(ctx) {
 function renderBasisView(container, d) {
   const box = h('div', 'dt-basis',
     el('p', d.Task.Goal || '未填写', d.Task.Goal ? '' : 'muted'),
-    el('p', '验收标准：' + (d.Task.Criteria || '未填写：由负责人验收时判断'), 'muted small'));
+    el('p', '验收标准：' + (d.Task.Criteria || '未填写：由验收人判断'), 'muted small'));
   container.append(box);
   return box;
 }

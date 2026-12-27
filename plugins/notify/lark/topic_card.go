@@ -63,6 +63,9 @@ func topicStatus(v taskview.View, name func(subject string) string) string {
 			return "等 " + name(v.Questions[0].Addressee) + " 回答"
 		}
 	case taskview.ActorReviewer:
+		if v.Review != nil {
+			return "等 " + name(v.Review.Reviewer) + " 验收"
+		}
 		return "等 " + owner + " 验收"
 	case taskview.ActorOwner:
 		if v.Position.WaitingOnSubtasks {

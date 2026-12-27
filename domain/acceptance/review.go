@@ -16,7 +16,7 @@ func ReviewerBlock(p identity.Principal, t task.Task, pos flow.Position) string 
 		return fault.CodeTaskNotActive
 	case pos.Acceptance != flow.AcceptanceManual:
 		return fault.CodeStepNotOpen
-	case p.ID != t.Owner:
+	case p.ID != t.Reviewer():
 		return fault.CodeNotReviewer
 	}
 	return ""

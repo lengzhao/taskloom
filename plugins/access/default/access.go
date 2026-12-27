@@ -46,7 +46,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 	if !m.Active || (m.Role != "admin" && m.Role != "member") {
 		return az.ErrForbidden
 	}
-	// Reviewer edits reauthorize the current owner even on idempotent replay.
+	// Reviewer edits reauthorize the current reviewer even on idempotent replay.
 	if op == "task.wait.review" || op == "task.wait.review.clear" {
 		op = "result.review"
 	}
@@ -123,7 +123,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
-	case "task.wake", "task.wait", "task.owner", "task.tag", "task.read", "commit.append", "file.upload", "participant.set", "execution.open", "execution.assign", "result.submit", "result.review", "task.cancel", "task.plan", "task.split":
+	case "task.wake", "task.wait", "task.owner", "task.tag", "task.read", "commit.append", "file.upload", "participant.set", "execution.open", "execution.assign", "result.submit", "result.review", "review.delegate", "task.cancel", "task.plan", "task.split":
 		t, e := s.d.Tasks.GetTask(ctx, p.Tenant, resource)
 		if errors.Is(e, fault.ErrNotFound) {
 			return az.ErrForbidden
@@ -134,8 +134,14 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		if op == "task.wake" {
 			return s.wake(ctx, p, t)
 		}
+		if op == "review.delegate" {
+			if p.Kind == "human" && p.ID == t.Owner {
+				return nil
+			}
+			return az.ErrForbidden
+		}
 		if op == "result.review" {
-			if p.ID == t.Owner {
+			if p.ID == t.Reviewer() {
 				return nil
 			}
 			return az.ErrForbidden

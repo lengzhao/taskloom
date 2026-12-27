@@ -254,7 +254,7 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
   const project = el('select'); project.name = 'ProjectID'; project.required = true; projectOptions(project, false, parentID ? projectID : '');
   project.value = projectID; if (project.value !== projectID) project.value = '';
   const goal = textarea('Goal', true, '要达成什么');
-  const criteria = textarea('Criteria', false, '怎样算完成；不填则由负责人验收时判断');
+  const criteria = textarea('Criteria', false, '怎样算完成；不填则由验收人判断');
   const acceptance = el('select'); acceptance.name = 'Acceptance'; acceptanceOptions(acceptance);
   const assignee = el('select'); assignee.name = 'Assignee'; assigneeOptions(assignee, members);
   const picker = tagPicker();
@@ -278,7 +278,7 @@ async function openCreateTask({ projectID = '', parentID = '', goal: asGoal = fa
       submit.textContent = agent ? '创建并交给 Agent' : '创建目标';
       hint.textContent = acceptance.value === 'manual'
         ? assignee.value === viewer.Subject ? '你是负责人，自己提交结果时无需再次验收。'
-          : '由负责人验收最终结果。Agent 可自行拆分、委派并汇总子任务。'
+          : '负责人可自行验收最终结果或转交给自己的 Agent。Agent 可自行拆分、委派并汇总子任务。'
         : acceptance.value === 'none' ? '提交有效结果后无需负责人验收。' : '验收方式按部署默认值确定，创建后无法修改。';
     };
     assignee.onchange = acceptance.onchange = explain;
@@ -386,7 +386,7 @@ function tagPicker(chosen=[]){
 // keeps the deployment default; an empty assignee leaves the task to assign later.
 function acceptanceOptions(select) {
   select.replaceChildren();
-  for (const [value, text] of [['', '按部署默认'], ['manual', '完成前需要负责人验收'], ['none', '免验收：提交结果即完成']]) { const o = el('option', text); o.value = value; select.append(o) }
+  for (const [value, text] of [['', '按部署默认'], ['manual', '完成前需要验收'], ['none', '免验收：提交结果即完成']]) { const o = el('option', text); o.value = value; select.append(o) }
 }
 function assigneeOptions(select, members) {
   const prev = select.value;

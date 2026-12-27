@@ -92,6 +92,7 @@ func (s *Store) InboxCandidates(ctx context.Context, tenant, subject, after stri
 // page. Keep the subqueries ordered by the same ID as the outer cursor.
 // These are only candidates: the caller still checks access and current facts.
 func inboxIDs(db *gorm.DB, tenant, subject, after string, limit int) *gorm.DB {
+	delegated := db.Model(&currentTask{}).Select("id").Where("tenant = ? AND review_agent = ? AND id > ?", tenant, subject, after)
 	owners := db.Model(&taskRecord{}).Select("id").Where("tenant = ? AND owner = ? AND id > ?", tenant, subject, after)
 	// SQLite otherwise drives this join from the tenant's ID index to
 	// satisfy ORDER BY, probing every task even with no assignments.
@@ -100,10 +101,11 @@ func inboxIDs(db *gorm.DB, tenant, subject, after string, limit int) *gorm.DB {
 		Where("a.subject = ? AND a.row_key = t.row_key AND t.tenant = ? AND t.id > ?", subject, tenant, after)
 	asked := db.Model(&questionRecord{}).Select("DISTINCT task_id AS id").Where("tenant = ? AND addressee = ? AND status = ? AND task_id > ?", tenant, subject, questionOpen, after)
 	if limit > 0 {
+		delegated = delegated.Order("id ASC").Limit(limit)
 		owners = owners.Order("id ASC").Limit(limit)
 		assigned = assigned.Order("t.id ASC").Limit(limit)
 		asked = asked.Order("id ASC").Limit(limit)
 	}
 	// Derived tables keep LIMIT inside each branch across SQL dialects.
-	return db.Table("(SELECT id FROM (?) o UNION ALL SELECT id FROM (?) a UNION ALL SELECT id FROM (?) q) candidates", owners, assigned, asked).Select("id")
+	return db.Table("(SELECT id FROM (?) o UNION ALL SELECT id FROM (?) a UNION ALL SELECT id FROM (?) q UNION ALL SELECT id FROM (?) d) candidates", owners, assigned, asked, delegated).Select("id")
 }

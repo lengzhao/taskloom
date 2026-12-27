@@ -24,7 +24,7 @@ var messages = map[string]string{
 	"step_not_open":                "当前没有需要验收的结果",
 	"not_your_execution":           "这不是你正在进行的处理",
 	"execution_fenced":             "你的处理已被取消或转交，不能再提交",
-	"not_reviewer":                 "只有负责人可以验收",
+	"not_reviewer":                 "只有当前验收人可以验收",
 	"required_children_pending":    "还有活跃子任务",
 	"result_changed":               "结果已被替换，请刷新后验收最新结果",
 	"question_closed":              "问题已回答或已关闭",

@@ -191,3 +191,47 @@ func TestReviewerWaitAndCancellation(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestDelegateOneReview(t *testing.T) {
+	f := setup(t)
+	agent := f.colleague("auditor")
+	owner := &fixture{t: t, srv: f.srv, agent: f.owner}
+	var created struct{ Task struct{ ID string } }
+	f.ownerCall("POST", "/tasks", map[string]string{"ProjectID": "private", "Title": "转交验收", "Goal": "g", "Assignee": "agent", "Acceptance": "manual"}, &created)
+	id := created.Task.ID
+	basis := f.claim(id)
+	for i, body := range []string{"v1", "v2"} {
+		result := f.ok("submit_result", map[string]any{"task_id": id, "basis": basis, "result": body})["result_id"]
+		read := func(client *fixture) bool {
+			return client.ok("read_task", map[string]string{"task_id": id})["can"].(map[string]any)["review_result"].(bool)
+		}
+		if !read(owner) || read(agent) {
+			t.Fatal("new result should return to owner")
+		}
+		var v struct {
+			Task     struct{ Owner string }
+			Assignee string
+			Review   struct{ Reviewer string }
+		}
+		f.ownerCall("POST", "/tasks/"+id+"/review/delegate", map[string]any{"CommitID": result, "Agent": "auditor"}, &v)
+		if v.Task.Owner != "owner" || v.Assignee != "agent" || v.Review.Reviewer != "auditor" || read(owner) || !read(agent) {
+			t.Fatalf("wrong roles %+v", v)
+		}
+		if msg, bad := agent.tool("inbox", nil); bad || !strings.Contains(msg, id) {
+			t.Fatal(msg)
+		}
+		args := map[string]any{"task_id": id, "result_id": result, "outcome": "approved"}
+		if _, bad := owner.tool("review_result", args); !bad {
+			t.Fatal("owner retained delegated right")
+		}
+		if i == 0 {
+			args["outcome"] = "rejected"
+			args["reason"] = "补测试"
+			if r := agent.ok("review_result", args); r["next_actor"] != "assignee" {
+				t.Fatal(r)
+			}
+		} else if r := agent.ok("review_result", args); r["status"] != "completed" {
+			t.Fatal(r)
+		}
+	}
+}

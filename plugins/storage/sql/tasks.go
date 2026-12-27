@@ -32,14 +32,14 @@ func (s *Store) CreateTask(ctx context.Context, t task.Task) error {
 	})
 }
 func (s *Store) GetTask(ctx context.Context, tenant, id string) (task.Task, error) {
-	var r treeTask
+	var r currentTask
 	var t task.Task
 	err := s.use(ctx, false, func(db *gorm.DB) error {
 		if err := db.First(&r, "row_key = ?", key(tenant, id)).Error; err != nil {
 			return err
 		}
-		err := decodeTask(r.Data, &t)
-		t.ParentID = r.ParentID
+		err := decodeTask(r.Tree.Data, &t)
+		t.ParentID, t.ReviewAgent = r.Tree.ParentID, r.ReviewAgent
 		return err
 	})
 	return t, err
@@ -54,7 +54,7 @@ func (s *Store) ListTasksAfter(ctx context.Context, tenant, after string, limit 
 	return s.listTasks(ctx, tenant, "", after, limit)
 }
 func (s *Store) listTasks(ctx context.Context, tenant, subject, after string, limit int) ([]task.Task, error) {
-	var rows []treeTask
+	var rows []currentTask
 	out := []task.Task{}
 	err := s.use(ctx, false, func(db *gorm.DB) error {
 		q := db.Where("tenant = ?", tenant).Order("id ASC")
@@ -71,10 +71,10 @@ func (s *Store) listTasks(ctx context.Context, tenant, subject, after string, li
 		}
 		for _, r := range rows {
 			var t task.Task
-			if err := decodeTask(r.Data, &t); err != nil {
+			if err := decodeTask(r.Tree.Data, &t); err != nil {
 				return err
 			}
-			t.ParentID = r.ParentID
+			t.ParentID, t.ReviewAgent = r.Tree.ParentID, r.ReviewAgent
 			out = append(out, t)
 		}
 		return nil
@@ -89,26 +89,26 @@ func (s *Store) SetTags(ctx context.Context, tenant, taskID string, tags []strin
 func (s *Store) updateTask(ctx context.Context, tenant, taskID string, change func(*task.Task)) (task.Task, error) {
 	var out task.Task
 	e := s.use(ctx, true, func(db *gorm.DB) error {
-		var row treeTask
+		var row currentTask
 		if e := db.First(&row, "row_key = ?", key(tenant, taskID)).Error; e != nil {
 			return e
 		}
-		if e := decodeTask(row.Data, &out); e != nil {
+		if e := decodeTask(row.Tree.Data, &out); e != nil {
 			return e
 		}
-		out.ParentID = row.ParentID
+		out.ParentID, out.ReviewAgent = row.Tree.ParentID, row.ReviewAgent
 		change(&out)
 		b, e := encodeTask(out)
 		if e != nil {
 			return e
 		}
-		return db.Model(&taskRecord{}).Where("row_key = ?", row.Key).Updates(map[string]any{"data": b, "owner": out.Owner}).Error
+		return db.Model(&taskRecord{}).Where("row_key = ?", row.Tree.Key).Updates(map[string]any{"data": b, "owner": out.Owner, "review_agent": out.ReviewAgent}).Error
 	})
 	return out, e
 }
 
 func (s *Store) SetOwner(ctx context.Context, tenant, taskID, owner string) (task.Task, error) {
-	return s.updateTask(ctx, tenant, taskID, func(t *task.Task) { t.Owner = owner })
+	return s.updateTask(ctx, tenant, taskID, func(t *task.Task) { t.Owner, t.ReviewAgent = owner, "" })
 }
 
 // storedTask keeps the fields a caller never reads, the tenant and the
@@ -131,4 +131,15 @@ func decodeTask(data []byte, t *task.Task) error {
 	*t = v.Task
 	t.Tenant, t.Sequence = v.Tenant, v.Sequence
 	return nil
+}
+
+type currentTask struct {
+	Tree        treeTask `gorm:"embedded"`
+	ReviewAgent string   `gorm:"size:128;index:idx_task_review_agent"`
+}
+
+func (currentTask) TableName() string { return "task_rows" }
+
+func (s *Store) SetReviewAgent(ctx context.Context, tenant, id, agent string) (task.Task, error) {
+	return s.updateTask(ctx, tenant, id, func(t *task.Task) { t.ReviewAgent = agent })
 }

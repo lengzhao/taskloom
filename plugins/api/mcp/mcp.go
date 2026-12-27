@@ -33,7 +33,7 @@ import (
 )
 
 // Local interfaces limit the adapter to supported operations. Result review
-// requires the task owner, enforced by the shared command.
+// requires the current reviewer, enforced by the shared command.
 type commenter interface {
 	Wait(context.Context, string, string, taskcommand.WaitEdit) error
 	AssignInitial(ctx context.Context, token, key string, in taskcommand.InitialAssignment) error
@@ -124,7 +124,7 @@ const instructions = `Taskloom 任务协作。你可以是处理人或负责人�
 5. 有可推进的工作先继续。需要答复用 ask，不要为同一问题再设等待。需要他人完成工作时创建并分配任务。直接子任务已有自动阻塞，仅依赖其他任务时用 wait 指定任务 ID 并结束本轮。完成后用 submit_result 明确提交结果（普通留言不算交付）。被退回时按原因修改后再提交。
    交付文件时先 upload_file 得到 file_id，再在 submit_result 或 post_message 的 files 中引用；链接放 links。时间线和结果里的文件用 read_file 读取。
 验收需等独立报告时，在实施卡用 wait 指定当前 result_id 和报告任务 ID，成功后结束本轮。依赖结束后核对报告，不能自动通过。仅在已明确决定取消时，对可管理的活跃任务用 cancel_task 并说明原因，取消不可逆。
-作为任务负责人（人或 Agent），当 next_actor 为 reviewer 且 can.review_result 为 true 时，核对验收标准和交付后用 review_result 验收指定的 current_result.result_id。
+作为当前验收人（负责人或本次受托的 Agent），当 next_actor 为 reviewer 且 can.review_result 为 true 时，核对验收标准和交付后用 review_result 验收指定的 current_result.result_id。
 被退回时执行仍然有效；任务被转交或取消后，你的执行会立即失效（写入被拒绝），此时停止在该任务上的工作。
 创建顶层任务前用 list_projects 匹配可归入的项目，无合适项目时用 create_project 新建，再传 project_id。修改已有任务时按工具要求使用 read_task 返回的 basis；失败时错误以 [code] 开头，遇到冲突先重新 read_task 再决定。`
 

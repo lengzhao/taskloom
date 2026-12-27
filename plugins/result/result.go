@@ -24,17 +24,28 @@ import (
 	"github.com/lengzhao/taskloom/runtime/taskcmd"
 )
 
-// ResultDeps has eight fields: a result is a commit (commits) registered as
+type ReviewTasks interface {
+	task.Reader
+	SetReviewAgent(ctx context.Context, tenant, id, agent string) (task.Task, error)
+}
+type AgentDirectory interface {
+	ListActiveMembers(context.Context, string, az.MemberQuery) ([]az.MemberOption, error)
+}
+
+// ResultDeps keeps delegation with verdicts because both lock the same
+// current result and publish the same change. Members checks Agent ownership.
+// Existing dependencies cover delivery and its effects: a result is a commit (commits) registered as
 // the task's result (results) by a live execution the execution module
 // pins (executions), and an approval, or the owner's own submission, closes
-// the owner's open questions (questions), besides the command lifecycle, the task, its flow position and
+// the acting principal's open questions (questions), besides the command lifecycle, the task, its flow position and
 // the change event. Questions is the question module's own write, so the
 // approval and its closings stay one transaction without this module
 // writing question records.
 type ResultDeps struct {
 	Waits      taskwait.Clearer   `json:"waits"`
 	Commands   command.Handler    `json:"commands"`
-	Tasks      task.Reader        `json:"tasks"`
+	Members    AgentDirectory     `json:"members"`
+	Tasks      ReviewTasks        `json:"tasks"`
 	Flow       TaskFlow           `json:"flow"`
 	Executions execution.Pinner   `json:"executions"`
 	Results    delivery.Store     `json:"results"`
@@ -47,7 +58,7 @@ type ResultModule struct{ d ResultDeps }
 func init() { pluginkit.Register("commands/result", NewResults) }
 
 func NewResults(_ struct{}, d ResultDeps) (*ResultModule, error) {
-	if d.Waits == nil || d.Commands == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Commits == nil || d.Events == nil || d.Questions == nil {
+	if d.Members == nil || d.Waits == nil || d.Commands == nil || d.Tasks == nil || d.Flow == nil || d.Executions == nil || d.Results == nil || d.Commits == nil || d.Events == nil || d.Questions == nil {
 		return nil, fault.ErrInput
 	}
 	return &ResultModule{d}, nil
@@ -90,6 +101,12 @@ func (m *ResultModule) Submit(ctx context.Context, token, key string, in deliver
 		}
 		if e = m.d.Waits.ClearWait(tx, t.Tenant, t.ID); e != nil {
 			return flow.Ref{}, e
+		}
+		if t.ReviewAgent != "" {
+			t, e = m.d.Tasks.SetReviewAgent(tx, t.Tenant, t.ID, "")
+			if e != nil {
+				return flow.Ref{}, e
+			}
 		}
 		if e = m.d.Results.RegisterResult(tx, delivery.Result{Tenant: t.Tenant, TaskID: t.ID, ExecutionID: v.ID, CommitID: c.ID}); e != nil {
 			return flow.Ref{}, e
@@ -153,7 +170,7 @@ func (m *ResultModule) Review(ctx context.Context, token, key string, in accepta
 		if e = m.d.Commits.Append(tx, c); e != nil {
 			return flow.Ref{}, e
 		}
-		// Approving settles whatever the owner was asked; questions to
+		// Approving settles whatever the reviewer was asked; questions to
 		// others still hold completion.
 		if in.Outcome == acceptance.OutcomeApproved {
 			if e = m.d.Questions.CloseAddressedTo(tx, p, t, question.ClosedOnApproval); e != nil {
@@ -169,4 +186,45 @@ type TaskFlow interface {
 	ReadFacts(ctx context.Context, t task.Task, detail bool) (flowfacts.Snapshot, error)
 	flow.Refresher
 	flow.SubmitChecker
+}
+
+func (m *ResultModule) DelegateReview(ctx context.Context, token, key string, in acceptance.Delegation) (flow.Ref, error) {
+	return taskcmd.Run(ctx, m.d.Commands, token, key, "review.delegate", in.TaskID, in, func(tx context.Context, p identity.Principal) (flow.Ref, error) {
+		t, e := m.d.Tasks.GetTask(tx, p.Tenant, in.TaskID)
+		if e != nil {
+			return flow.Ref{}, e
+		}
+		if p.Kind != "human" || p.ID != t.Owner {
+			return flow.Ref{}, az.ErrForbidden
+		}
+		facts, e := m.d.Flow.ReadFacts(tx, t, true)
+		if e != nil {
+			return flow.Ref{}, e
+		}
+		if facts.ResultCommit == nil || facts.ResultCommit.ID != in.CommitID {
+			return flow.Ref{}, fault.Conflict("result_changed")
+		}
+		if t.ReviewAgent != "" || !reviewrule.Pending(facts.Position, facts.Review) {
+			return flow.Ref{}, fault.Conflict(fault.CodeStepNotOpen)
+		}
+		if in.Agent == "" || in.Agent == facts.ResultCommit.Author {
+			return flow.Ref{}, fault.Input(fault.CodeInvalid, "Agent")
+		}
+		people, e := m.d.Members.ListActiveMembers(tx, t.Tenant, az.MemberQuery{Subject: in.Agent, Kind: "agent"})
+		if e != nil {
+			return flow.Ref{}, e
+		}
+		if len(people) != 1 || people[0].Subject != in.Agent || people[0].Kind != "agent" || people[0].OwnerID != p.ID {
+			return flow.Ref{}, fault.Input(fault.CodeInvalid, "Agent")
+		}
+		t, e = m.d.Tasks.SetReviewAgent(tx, t.Tenant, t.ID, in.Agent)
+		if e != nil {
+			return flow.Ref{}, e
+		}
+		c := commit.Commit{Tenant: t.Tenant, TaskID: t.ID, ID: taskcmd.ID(), Kind: "review.delegated", Author: p.ID, RefID: in.CommitID, Body: in.Agent}
+		if e = m.d.Commits.Append(tx, c); e != nil {
+			return flow.Ref{}, e
+		}
+		return taskcmd.Finish(tx, m.d.Flow, m.d.Events, t)
+	})
 }

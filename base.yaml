@@ -185,6 +185,7 @@ execution-commands:
 result-commands:
   use: commands/result
   deps:
+    members: sql
     waits: sql
     commands: command-runtime
     tasks: sql

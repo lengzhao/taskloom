@@ -23,6 +23,7 @@ import (
 type results interface {
 	delivery.Commands
 	acceptance.Commands
+	acceptance.Delegator
 }
 
 type Deps struct {
@@ -63,6 +64,7 @@ func (m *Module) Routes() []httpapi.Route {
 		command(m, "execution.assign", "/tasks/{id}/assign", func(in *execution.Assignment, r *http.Request) { in.TaskID = id(r) }, m.d.Executions.Assign),
 		command(m, "execution.open", "/tasks/{id}/start", func(in *execution.Open, r *http.Request) { in.TaskID = id(r) }, m.d.Executions.Open),
 		command(m, "result.submit", "/tasks/{id}/results", func(in *delivery.Submit, r *http.Request) { in.TaskID = id(r) }, m.d.Results.Submit),
+		command(m, "review.delegate", "/tasks/{id}/review/delegate", func(in *acceptance.Delegation, r *http.Request) { in.TaskID = id(r) }, m.d.Results.DelegateReview),
 		command(m, "result.review", "/tasks/{id}/review", func(in *acceptance.Decision, r *http.Request) { in.TaskID = id(r) }, m.d.Results.Review),
 		command(m, "question.ask", "/tasks/{id}/questions", func(in *question.Ask, r *http.Request) { in.TaskID = id(r) }, m.d.Questions.Ask),
 		command(m, "question.answer", "/tasks/{id}/questions/{qid}/answer", func(in *question.Answer, r *http.Request) { in.TaskID, in.QuestionID = id(r), r.PathValue("qid") }, m.d.Questions.Answer),

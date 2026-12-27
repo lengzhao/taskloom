@@ -16,3 +16,8 @@ type Decision struct {
 type Commands interface {
 	Review(ctx context.Context, token, key string, in Decision) (flow.Ref, error)
 }
+
+type Delegation struct{ TaskID, CommitID, Agent string }
+type Delegator interface {
+	DelegateReview(ctx context.Context, token, key string, in Delegation) (flow.Ref, error)
+}

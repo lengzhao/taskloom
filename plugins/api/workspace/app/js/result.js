@@ -76,6 +76,7 @@ function paintResult(d, c, rid) {
     h('div', 'rs-meta muted small', c.Author ? el('span', who(c.Author) + ' · ' + time(c.CreatedAt)) : null, actions),
     h('article', 'rs-body', c.Body ? markdown(c.Body) : el('p', '（结果只有附件或链接）', 'muted')),
     attachmentsView(c, files, path),
+    isCurrent && w.Review?.Reviewer ? el('p', '验收人：' + who(w.Review.Reviewer), 'muted small') : null,
     isCurrent && w.Review?.Reason ? el('p', '验收意见：' + w.Review.Reason, 'dt-reason') : null);
   $('content').replaceChildren(page);
 }

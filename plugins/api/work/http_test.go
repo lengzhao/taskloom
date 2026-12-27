@@ -358,3 +358,55 @@ func TestRemovedTaskMutations(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewDelegationGuards(t *testing.T) {
+	f := setup(t)
+	v := f.claim(f.create("验收", map[string]any{"Acceptance": "manual"}))
+	path := "/tasks/" + v.Task.ID
+	v = f.ok(f.agent, "POST", path+"/results", map[string]any{"ExecutionID": v.Execution.ID, "Body": "v1"})
+	path += "/review/delegate"
+	in := map[string]any{"CommitID": v.Result.CommitID, "Agent": "agent"}
+	f.fail(f.agent, "POST", path, in, 403, "forbidden")
+	f.fail(f.bob, "POST", path, in, 403, "forbidden")
+	for _, target := range []string{"agent", "bob", "unknown"} {
+		in["Agent"] = target
+		f.fail(f.owner, "POST", path, in, 400, "field_invalid")
+	}
+	in["CommitID"] = "stale"
+	f.fail(f.owner, "POST", path, in, 409, "result_changed")
+}
+
+func TestConcurrentReviewDelegation(t *testing.T) {
+	f := setup(t)
+	v := f.create("并发转交", map[string]any{"Acceptance": "manual", "Assignee": "bob"})
+	path := "/tasks/" + v.Task.ID
+	v = f.ok(f.bob, "GET", path, nil)
+	v = f.ok(f.bob, "POST", path+"/results", map[string]any{"ExecutionID": v.Execution.ID, "Body": "v1"})
+	body, _ := json.Marshal(map[string]string{"CommitID": v.Result.CommitID, "Agent": "agent"})
+	codes := make(chan int, 2)
+	for _, key := range []string{"delegate-a", "delegate-b"} {
+		req, err := http.NewRequest("POST", f.srv.URL+"/v1"+path+"/review/delegate", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+f.owner)
+		req.Header.Set("Idempotency-Key", key)
+		go func() {
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Error(err)
+				codes <- 0
+				return
+			}
+			resp.Body.Close()
+			codes <- resp.StatusCode
+		}()
+	}
+	a, b := <-codes, <-codes
+	if !(a == 200 && b == 409 || a == 409 && b == 200) {
+		t.Fatalf("delegations: %d, %d", a, b)
+	}
+	f.fail(f.agent, "POST", path+"/owner", map[string]string{"Owner": "agent", "SeenOwner": "owner"}, 403, "forbidden")
+	f.ok(f.owner, "POST", path+"/owner", map[string]string{"Owner": "bob", "SeenOwner": "owner"})
+	f.fail(f.agent, "POST", path+"/review", map[string]string{"CommitID": v.Result.CommitID, "Outcome": "approved"}, 403, "forbidden")
+}

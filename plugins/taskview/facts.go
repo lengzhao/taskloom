@@ -49,7 +49,7 @@ func (s *Query) readFacts(ctx context.Context, t task.Task, detail bool) (taskvi
 		out.Review = facts.Review
 		if out.Review == nil && reviewrule.Pending(pos, out.Review) && out.ResultCommit != nil {
 			c := out.ResultCommit
-			out.Review = &acceptance.Review{CommitID: c.ID, Reviewer: t.Owner, Outcome: acceptance.OutcomePending}
+			out.Review = &acceptance.Review{CommitID: c.ID, Reviewer: t.Reviewer(), Outcome: acceptance.OutcomePending}
 		}
 	}
 	if pos.Status == flow.PhaseActive {

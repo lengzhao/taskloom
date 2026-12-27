@@ -211,7 +211,7 @@ func (c *Controller) loadResult(ctx context.Context, t task.Task, p capflow.Posi
 	}
 	// An approval by a previous owner remains in history, but the new
 	// owner must accept an unfinished task. A rejection still requires resubmission.
-	if p.Status == capflow.PhaseActive && r.Outcome == acceptance.OutcomeApproved && r.Reviewer != t.Owner {
+	if p.Status == capflow.PhaseActive && r.Outcome == acceptance.OutcomeApproved && r.Reviewer != t.Reviewer() {
 		return nil
 	}
 	facts.Review = &r
@@ -236,10 +236,13 @@ func result(t task.Task, p capflow.Position, facts flowfacts.Snapshot) (capflow.
 	}
 	r := facts.Review
 	if r == nil {
+		if t.ReviewAgent != "" {
+			return capflow.StepAccepting, "等待 Agent 验收"
+		}
 		return capflow.StepAccepting, "等待负责人验收"
 	}
 
-	if r.Outcome != acceptance.OutcomeApproved || r.Reviewer != t.Owner {
+	if r.Outcome != acceptance.OutcomeApproved || r.Reviewer != t.Reviewer() {
 		return capflow.StepAccepting, "等待负责人验收"
 	}
 	return capflow.StepAccepting, ""

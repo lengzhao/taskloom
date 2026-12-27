@@ -12,6 +12,7 @@ import (
 // Tenant and Sequence are internal: the tenant always comes from
 // authentication, so neither is part of the JSON a caller reads.
 type Task struct {
+	ReviewAgent                                 string `json:"-"` // scoped to the current delivery, reset on replacement or ownership change
 	Tenant                                      string `json:"-"`
 	ID, Title, Goal, Criteria, Owner, ProjectID string
 	ParentID                                    string `json:"-"` // internal; task views filter related content
@@ -85,4 +86,11 @@ type Store interface {
 	SetTags(ctx context.Context, tenant, taskID string, tags []string) (Task, error)
 	Lister
 	CreateTask(ctx context.Context, value Task) error
+}
+
+func (t Task) Reviewer() string {
+	if t.ReviewAgent != "" {
+		return t.ReviewAgent
+	}
+	return t.Owner
 }

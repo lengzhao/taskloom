@@ -71,7 +71,7 @@ claude mcp add --transport http taskloom http://localhost:8899/v1/mcp \
 | answer_question | question.Commands.Answer | 回答别人向自己提的问题（open_questions 中 for_you 为 true） |
 | close_question | question.Commands.Close | 关闭自己提的、已不需要回答的问题（须写理由），关闭后不再阻止完成 |
 | submit_result | delivery.Commands.Submit | 明确提交结果；result、files、links 至少一项。返回本次实际提交的 `result_id`（幂等重放固定；本功能上线前写入的回执重放时不含此字段）、当前 `status`、`step`、`waiting`、`waiting_on_subtasks`、`next_actor` 与 basis；免验收完成、待验收和仍有待处理事项分别说明 |
-| review_result | acceptance.Commands.Review | 仅当前任务负责人（人或 Agent）可验收。核对交付后传 task_id、current_result.result_id 对应的 result_id 和 outcome（approved 通过，rejected 退回，退回必填 reason）。交付已更新时重新核对。返回本次决定及当前任务状态，验收通过后仍可能有待答问题。 |
+| review_result | acceptance.Commands.Review | 仅当前验收人（默认负责人，或本次受托的 Agent）可验收。核对交付后传 task_id、current_result.result_id 对应的 result_id 和 outcome（approved 通过，rejected 退回，退回必填 reason）。交付已更新时重新核对。返回本次决定及当前任务状态，验收通过后仍可能有待答问题。 |
 | create_task | taskcommand.Create | 新建任务：title、goal 必填；顶层任务必须传 project_id，省略时子任务沿用父任务项目，归入项目会向项目成员共享任务；不带 parent_task_id 为顶层任务（负责人默认为你的所属人），带上则把你正在执行的该任务拆出子任务（须已 start_work，负责人默认为该任务负责人）；可带 criteria、owner（有效成员，人或 Agent）、acceptance（manual/none，默认 none）、assignee（同事务分配的处理人，可分配范围由部署配置决定；分配给 Agent 后仍须认领）、tags（标签名称数组，不区分大小写解析为标签 ID；未知名称提示用 list_tags，已归档或超过上限由创建命令拒绝）；自己不是负责人时成为参与者，子任务不使自己的执行失效，见[任务拆分](core-contracts.md#任务拆分) |
 | list_tags | catalog.Tags | 空间中未归档的标签（name、description），总含内置的「目标」（带上它表示该任务是目标）；没有其他标签时提示可用 ask 请管理员导入推荐标签；供 create_task 的 tags 选择；标签只能在创建时选，创建后由负责人或管理员修改，规则见[层级与标签](core-contracts.md#层级与标签) |
 | assign_task | taskcommand.AssignInitial | task_id 和 to 必填，仅首次分配，遵循[分配规则](task-flow.md#分配认领与转交) |

@@ -151,35 +151,57 @@ function ownCredentialRow() {
   return setupRow(el('strong', '个人凭证'), [el('span', '给你自己的脚本或 MCP 客户端用', 'muted small')], [...controls, revoke], slot);
 }
 function runtimeFields(role = {}) {
-  const runtime = el('input'), model = el('input'), effort = el('input');
-  runtime.placeholder = '本机适配器 ID，例如 codex';
-  model.placeholder = '使用运行时默认';
-  effort.placeholder = '使用模型默认';
-  let observation = {};
-  try { observation = JSON.parse(role.RuntimeReport || '{}') || {} } catch {}
-  function choices(input) {
-    const list = el('datalist'); list.id = crypto.randomUUID();
-    input.setAttribute('list', list.id);
-    return list;
+  function picker(label, fallback, change) {
+    const select = el('select'), input = el('input');
+    input.placeholder = '输入自定义 ID';
+    input.setAttribute('aria-label', label + '自定义 ID');
+    const custom = new Option('自定义…', '');
+    const manual = () => custom.selected;
+    const show = () => {
+      input.hidden = !manual();
+      input.required = manual() && !select.disabled;
+      input.disabled = !input.required;
+      input.pattern = '.*\\S.*';
+    };
+    select.onchange = () => { input.value = ''; show(); if (manual()) input.focus(); change() };
+    input.oninput = change;
+    return {
+      fields: [field(label, select), input],
+      get value() { return manual() ? input.value.trim() : select.value },
+      set(values, value = '', disabled = false) {
+        select.replaceChildren(new Option(fallback, ''));
+        for (const id of new Set([...values, value].filter(Boolean))) select.add(new Option(id, id));
+        select.add(custom);
+        select.value = value;
+        select.disabled = disabled;
+        show();
+      }
+    };
   }
-  const runtimes = choices(runtime), models = choices(model), efforts = choices(effort);
+  const runtime = picker('运行时', '沿用本机配置', () => { loadModels(); sync() });
+  const model = picker('模型（可选）', '使用运行时默认', () => { loadEfforts(); sync() });
+  const effort = picker('推理强度（可选）', '使用模型默认', () => sync());
   const status = el('p', '', 'muted small');
-  function options(list, values) {
-    list.replaceChildren();
-    if (!Array.isArray(values)) return;
-    for (const value of new Set(values.filter(Boolean))) {
-      const option = el('option'); option.value = String(value); list.append(option);
-    }
+  function report(agent) {
+    try { return JSON.parse(agent.RuntimeReport || '{}') || {} } catch { return {} }
   }
-  options(runtimes, ownAgents.map(a => a.Runtime));
+  let observation = report(role);
+  function reports() {
+    if (!runtime.value) return [];
+    if (runtime.value === role.Runtime && observation.Models?.length) return [observation];
+    return ownAgents.filter(a => a.Runtime === runtime.value).map(report);
+  }
+  function loadEfforts(value) {
+    const options = reports().filter(r => r.Model === model.value).flatMap(r => r.Efforts || []);
+    effort.set(options, model.value ? value : '', !model.value);
+  }
+  function loadModels(value, strength) {
+    model.set(reports().flatMap(r => r.Models || []), runtime.value ? value : '', !runtime.value);
+    loadEfforts(strength);
+  }
   const sync = () => {
-    const current = runtime.value.trim();
+    const current = runtime.value;
     const matches = current && current === role.Runtime;
-    options(models, matches ? observation.Models : []);
-    options(efforts, matches && model.value.trim() === observation.Model ? observation.Efforts : []);
-    model.disabled = !current;
-    effort.disabled = model.disabled || !model.value.trim();
-    if (effort.disabled) effort.value = '';
     if (!current) { status.textContent = '留空沿用本机配置。'; return }
     if (!matches || model.value.trim() !== (role.Model || '') || effort.value.trim() !== (role.Effort || '')) {
       status.textContent = '保存并连接 AgentDock 后自动检测，无需创建任务。'; return;
@@ -192,14 +214,14 @@ function runtimeFields(role = {}) {
       : '等待执行端验证，连接后可刷新结果。') + when;
   };
   function fill(v) {
-    runtime.value = v.Runtime || ''; model.value = v.Model || ''; effort.value = v.Effort || ''; sync();
+    runtime.set([...ownAgents.map(a => a.Runtime), 'codex', 'claude'], v.Runtime);
+    loadModels(v.Model, v.Effort);
+    sync();
   }
-  runtime.oninput = () => { model.value = ''; sync() };
-  model.oninput = () => { effort.value = ''; sync() };
-  effort.oninput = sync;
   fill(role);
-  return { fields: [field('运行时',runtime),runtimes,field('模型（可选）',model),models,field('推理强度（可选）',effort),efforts,status],
-    fill, update(v) { observation = JSON.parse(v.RuntimeReport || '{}'); sync() }, read: () => ({Runtime:runtime.value.trim(),Model:model.value.trim(),Effort:effort.value.trim()}) };
+  return { fields: [...runtime.fields, ...model.fields, ...effort.fields, status],
+    fill, update(v) { observation = report(v); loadModels(model.value, effort.value); sync() },
+    read: () => ({Runtime:runtime.value, Model:model.value, Effort:effort.value}) };
 }
 async function editRuntime(a) {
   const role = await api('/account/prompt?subject=' + encodeURIComponent(a.Subject));

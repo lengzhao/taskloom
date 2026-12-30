@@ -10,6 +10,7 @@ import (
 
 // AgentProfile supplies initial owner-managed fields. Empty fields start at version zero.
 type AgentProfile struct {
+	authorization.RuntimeChoice
 	Name        string
 	Description string `json:",omitempty"`
 	Prompt      string `json:",omitempty"`
@@ -17,6 +18,9 @@ type AgentProfile struct {
 
 // Administration exposes ordinary authenticated administration, never bootstrap/recovery.
 type Administration interface {
+	CreateOwnAgentProfile(context.Context, string, string, string, AgentProfile) (string, error)
+	SetRuntime(context.Context, string, string, string, authorization.RuntimeChoice, int64) error
+	ReportRuntime(context.Context, string, string, string, string, int64) error
 	CreateUser(ctx context.Context, credential, key string, value UserInput) error
 	SetPassword(ctx context.Context, credential, key string, value PasswordInput) error
 	ChangePassword(ctx context.Context, credential, key string, value ChangePasswordInput) error

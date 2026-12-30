@@ -24,6 +24,32 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		return nil, e
 	}
 	key := r.Header.Get("Idempotency-Key")
+	if strings.HasSuffix(r.URL.Path, "/account/runtime") {
+		var in struct {
+			Subject string
+			az.RuntimeChoice
+			RuntimeVersion *int64
+		}
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		if in.RuntimeVersion == nil {
+			return nil, fault.Input(fault.CodeInvalid, "RuntimeVersion")
+		}
+		e = m.d.Security.SetRuntime(ctx, token, key, in.Subject, in.RuntimeChoice, *in.RuntimeVersion)
+		return map[string]bool{"ok": e == nil}, e
+	}
+	if strings.HasSuffix(r.URL.Path, "/account/runtime-report") {
+		var in struct {
+			Report         string
+			RuntimeVersion int64
+		}
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		e = m.d.Security.ReportRuntime(ctx, token, key, p.ID, in.Report, in.RuntimeVersion)
+		return map[string]bool{"ok": e == nil}, e
+	}
 	if strings.HasSuffix(r.URL.Path, "/account/password") {
 		var in struct{ CurrentPassword, Password string }
 		if !httpx.Decode(w, r, &in) {

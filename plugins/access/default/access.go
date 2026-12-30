@@ -65,7 +65,12 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
-	case "agent.prompt":
+	case "agent.runtime.report":
+		if p.Kind == "agent" && resource == p.ID {
+			return nil
+		}
+		return az.ErrForbidden
+	case "agent.runtime", "agent.prompt":
 		return s.ownsAgent(ctx, p, false, resource)
 	case "member.describe":
 		if p.Kind == "human" && resource == p.ID {

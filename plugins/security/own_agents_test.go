@@ -2,6 +2,7 @@ package security_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -319,5 +320,61 @@ func TestCreateOwnAgentProfile(t *testing.T) {
 	agents, err = v.Store.ListOwnedAgents(ctx, "t", "zs")
 	if err != nil || len(agents) != 1 || agents[0].DescriptionVersion != 2 {
 		t.Fatal(agents, err)
+	}
+}
+
+func TestRuntimeChoiceOwnerVersionAndAgentReport(t *testing.T) {
+	v := newEnv(t)
+	owner, other := owners(t, v)
+	ctx := t.Context()
+	choice := az.RuntimeChoice{Runtime: "codex", Model: "small", Effort: "low"}
+	id, err := v.Security.CreateOwnAgentProfile(ctx, owner, "create", "zs", capsecurity.AgentProfile{Name: "Swift", RuntimeChoice: choice})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() az.AgentPrompt {
+		r, e := v.Store.AgentPrompt(ctx, "t", id)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	if got := read(); got.RuntimeChoice != choice || got.RuntimeVersion != 1 || got.PromptVersion != 0 {
+		t.Fatal(got)
+	}
+	if v.Security.SetRuntime(ctx, other, "wrong", id, choice, 1) == nil {
+		t.Fatal("other owner edited settings")
+	}
+	agent, e := v.Security.IssueOwnAgent(ctx, owner, "issue", id, time.Now().Add(time.Hour))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if v.Security.SetRuntime(ctx, agent.Secret, "self", id, choice, 1) == nil {
+		t.Fatal("agent edited own settings")
+	}
+	report := `{"Confirmed":true,"Model":"small","Effort":"low"}`
+	if e = v.Security.ReportRuntime(ctx, agent.Secret, "report", id, report, 1); e != nil {
+		t.Fatal(e)
+	}
+	var got az.RuntimeObservation
+	if json.Unmarshal([]byte(read().RuntimeReport), &got) != nil || !got.Confirmed || got.Model != "small" || got.ObservedAt == "" {
+		t.Fatal("missing observation")
+	}
+	for i, bad := range []string{`{"Confirmed":true,"Model":"wrong"}`, `{"Confirmed":false,"Probe":true}`} {
+		if e = v.Security.ReportRuntime(ctx, agent.Secret, fmt.Sprintf("stale-%d", i), id, bad, 1); e == nil {
+			t.Fatal("accepted incompatible or late probe")
+		}
+	}
+	if e = v.Security.SetRuntime(ctx, owner, "clear", id, az.RuntimeChoice{Runtime: "codex"}, 1); e != nil {
+		t.Fatal(e)
+	}
+	if v.Security.ReportRuntime(ctx, agent.Secret, "late", id, report, 1) == nil {
+		t.Fatal("accepted stale report")
+	}
+	if v.Security.SetRuntime(ctx, owner, "late-edit", id, choice, 1) == nil {
+		t.Fatal("lost update")
+	}
+	if got := read(); got.Model != "" || got.RuntimeVersion != 2 || got.RuntimeReport != "" {
+		t.Fatal(got)
 	}
 }

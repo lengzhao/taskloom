@@ -54,6 +54,7 @@ func (m *Module) Routes() []httpapi.Route {
 		{"GET", "/app", "ui.app"}, {"GET", "/connect.sh", "ui.connect-script"}, {"POST", "/session", "session.login"}, {"DELETE", "/session", "session.logout"},
 		{"GET", "/me", "session.viewer"}, {"POST", "/account/password", "identity.password.change"},
 		{"POST", "/account/description", "member.describe"},
+		{"POST", "/account/runtime", "agent.runtime"}, {"POST", "/account/runtime-report", "agent.runtime.report"},
 		{"GET", "/account/prompt", "agent.prompt.read"}, {"POST", "/account/prompt", "agent.prompt"},
 		{"POST", "/account/profile", "identity.rename.self"},
 		{"POST", "/account/credential", "credential.self.issue"}, {"POST", "/account/credential/revoke", "credential.self.revoke"},
@@ -65,7 +66,7 @@ func (m *Module) Routes() []httpapi.Route {
 		{"GET", "/admin/members", "members.list"}, {"POST", "/admin/members", "members.set"},
 		{"POST", "/admin/identities", "identity.create"}, {"POST", "/admin/identities/rename", "identity.rename"},
 		{"POST", "/admin/users/password", "identity.password"},
-		{"GET", "/agents", "agents.list"}, {"POST", "/agents", "agent.create"},
+		{"POST", "/agents/preview", "agent.profile.preview"}, {"GET", "/agents", "agents.list"}, {"POST", "/agents", "agent.create"},
 		{"POST", "/agents/{id}/sessions", "agent.session.open"}, {"POST", "/agents/{id}/sessions/{session}/renew", "agent.session.renew"},
 		{"POST", "/agents/{id}/credentials", "agent.issue"}, {"POST", "/agents/{id}/credentials/revoke", "agent.revoke"},
 		{"POST", "/agents/{id}/active", "agent.activate"}, {"POST", "/agents/{id}/rename", "agent.rename"},
@@ -169,7 +170,7 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 		result, err = m.d.Queries.Viewer(ctx, token)
 	case strings.HasSuffix(path, "/members") && r.Method == "GET":
 		result, err = m.d.Queries.Members(ctx, token)
-	case strings.HasSuffix(path, "/password"), strings.HasSuffix(path, "/account/prompt"), strings.HasSuffix(path, "/identities"), strings.HasSuffix(path, "/account/description"), strings.HasSuffix(path, "/account/profile"), strings.HasSuffix(path, "/identities/rename"), strings.HasSuffix(path, "/credentials"), strings.HasSuffix(path, "/credentials/revoke"):
+	case strings.HasSuffix(path, "/account/runtime"), strings.HasSuffix(path, "/account/runtime-report"), strings.HasSuffix(path, "/password"), strings.HasSuffix(path, "/account/prompt"), strings.HasSuffix(path, "/identities"), strings.HasSuffix(path, "/account/description"), strings.HasSuffix(path, "/account/profile"), strings.HasSuffix(path, "/identities/rename"), strings.HasSuffix(path, "/credentials"), strings.HasSuffix(path, "/credentials/revoke"):
 		result, err = m.administration(w, r, token)
 		if err == errDecoded {
 			return

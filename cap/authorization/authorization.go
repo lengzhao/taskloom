@@ -23,6 +23,8 @@ type MemberReader interface {
 	GetMember(ctx context.Context, tenant, subject string) (Member, error)
 }
 type MemberStore interface {
+	UpdateRuntime(context.Context, string, string, RuntimeChoice, int64) (bool, error)
+	ReportRuntime(context.Context, string, string, RuntimeObservation, int64) (bool, error)
 	MemberReader
 	UpdateDescription(ctx context.Context, tenant, subject, description string, version int64) (bool, error)
 	UpdatePrompt(ctx context.Context, tenant, subject, prompt string, version int64) (bool, error)
@@ -121,13 +123,36 @@ type MemberDirectory interface {
 
 // DirectoryMember is administrative metadata; inactive members remain visible here.
 type DirectoryMember struct {
+	// Populated only by the owner-scoped listing.
+	RuntimeChoice
+	RuntimeVersion                     int64  `json:",omitempty"`
+	RuntimeReport                      string `json:",omitempty"`
 	DescriptionVersion                 int64  `json:",omitempty"`
 	Description                        string `json:",omitempty"`
 	Subject, Name, Kind, OwnerID, Role string
 	Active                             bool
 }
 
+type RuntimeChoice struct {
+	Runtime string `json:",omitempty"`
+	Model   string `json:",omitempty"`
+	Effort  string `json:",omitempty"`
+}
 type AgentPrompt struct {
-	Prompt        string
-	PromptVersion int64
+	RuntimeChoice
+	RuntimeVersion int64
+	RuntimeReport  string
+	Prompt         string
+	PromptVersion  int64
+}
+
+// RuntimeObservation holds only option identifiers returned by the bound Agent.
+// Probe observations cannot replace a confirmation from task execution.
+type RuntimeObservation struct {
+	Model, Effort   string
+	Models, Efforts []string
+	Confirmed       bool
+	Probe           bool
+	Reason          string
+	ObservedAt      string
 }

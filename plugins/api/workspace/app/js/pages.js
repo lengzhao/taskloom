@@ -150,17 +150,98 @@ function ownCredentialRow() {
   }, 'link danger-link');
   return setupRow(el('strong', '个人凭证'), [el('span', '给你自己的脚本或 MCP 客户端用', 'muted small')], [...controls, revoke], slot);
 }
+function runtimeFields(role = {}) {
+  const runtime = el('input'), model = el('input'), effort = el('input');
+  runtime.placeholder = '本机适配器 ID，例如 codex';
+  model.placeholder = '使用运行时默认';
+  effort.placeholder = '使用模型默认';
+  let observation = {};
+  try { observation = JSON.parse(role.RuntimeReport || '{}') || {} } catch {}
+  function choices(input) {
+    const list = el('datalist'); list.id = crypto.randomUUID();
+    input.setAttribute('list', list.id);
+    return list;
+  }
+  const runtimes = choices(runtime), models = choices(model), efforts = choices(effort);
+  const status = el('p', '', 'muted small');
+  function options(list, values) {
+    list.replaceChildren();
+    if (!Array.isArray(values)) return;
+    for (const value of new Set(values.filter(Boolean))) {
+      const option = el('option'); option.value = String(value); list.append(option);
+    }
+  }
+  options(runtimes, ownAgents.map(a => a.Runtime));
+  const sync = () => {
+    const current = runtime.value.trim();
+    const matches = current && current === role.Runtime;
+    options(models, matches ? observation.Models : []);
+    options(efforts, matches && model.value.trim() === observation.Model ? observation.Efforts : []);
+    model.disabled = !current;
+    effort.disabled = model.disabled || !model.value.trim();
+    if (effort.disabled) effort.value = '';
+    if (!current) { status.textContent = '留空沿用本机配置。'; return }
+    if (!matches || model.value.trim() !== (role.Model || '') || effort.value.trim() !== (role.Effort || '')) {
+      status.textContent = '保存并连接 AgentDock 后自动检测，无需创建任务。'; return;
+    }
+    const when = observation.ObservedAt ? ' · ' + new Date(observation.ObservedAt).toLocaleString() : '';
+    status.textContent = (observation.Confirmed === true
+      ? (observation.Probe ? '预检通过' : '执行已确认') + ' · ' + (observation.Model || '默认模型') + ' / ' + (observation.Effort || '默认强度')
+      : observation.Reason === 'binding' ? '本机执行器不匹配，请检查 AgentDock 绑定。'
+      : observation.Confirmed === false ? '验证失败，请检查登录、模型和推理强度。'
+      : '等待执行端验证，连接后可刷新结果。') + when;
+  };
+  function fill(v) {
+    runtime.value = v.Runtime || ''; model.value = v.Model || ''; effort.value = v.Effort || ''; sync();
+  }
+  runtime.oninput = () => { model.value = ''; sync() };
+  model.oninput = () => { effort.value = ''; sync() };
+  effort.oninput = sync;
+  fill(role);
+  return { fields: [field('运行时',runtime),runtimes,field('模型（可选）',model),models,field('推理强度（可选）',effort),efforts,status],
+    fill, update(v) { observation = JSON.parse(v.RuntimeReport || '{}'); sync() }, read: () => ({Runtime:runtime.value.trim(),Model:model.value.trim(),Effort:effort.value.trim()}) };
+}
+async function editRuntime(a) {
+  const role = await api('/account/prompt?subject=' + encodeURIComponent(a.Subject));
+  const cfg = runtimeFields(role), error = el('p','','muted small');
+  const exported = el('textarea'); exported.readOnly = true; exported.rows = 8; exported.hidden = true;
+  const show = button('导出 YAML', () => {
+    const values = {name:a.Name,runtime:role.Runtime,model:role.Model,effort:role.Effort,description:a.Description,instructions:role.Prompt};
+    if (!role.Runtime) { error.textContent = '请先保存运行时'; return }
+    exported.value = Object.entries(values).filter(([,v]) => v).map(([k,v]) => k + ': ' + JSON.stringify(v)).join('\n');
+    exported.hidden = false; exported.select();
+  });
+  const refresh = button('刷新结果',async () => {
+    const latest = await api('/account/prompt?subject=' + encodeURIComponent(a.Subject));
+    if (latest.RuntimeVersion !== role.RuntimeVersion) { error.textContent = '配置已更新，请关闭后重新打开'; return }
+    cfg.update(latest);
+  });
+  const form = h('form',null,...cfg.fields,el('p','导出已保存的配置，包含角色指令，分享前请检查。','muted small'),exported,error,
+    h('div','actions',show,refresh,el('button','保存','primary')));
+  const dialog = openDialog('运行配置 · ' + a.Name,form);
+  form.onsubmit = handle(async () => {
+    try {
+      await api('/account/runtime','POST',{Subject:a.Subject,RuntimeVersion:role.RuntimeVersion,...cfg.read()});
+      dialog.close(); await refreshOwnAgents(); notice('已保存，已连接的执行端将自动验证。',{ok:true});
+    } catch(e) { error.textContent=e.message }
+  });
+}
 function createAgentRow() {
   const name = el('input'); name.required = true; name.maxLength = 64; name.placeholder = 'Agent 名称，例如 我的写作助手';
-  const form = h('form', 'setup-row setup-create', name, el('button', '新建', 'primary'), button('取消', () => { creatingAgent = false; activeList.paint() }, 'link'));
-  form.onsubmit = handle(async () => {
-    await api('/agents', 'POST', { Name: name.value.trim() });
-    creatingAgent = false;
-    notice('Agent 已新建，请签发凭证。', { ok: true });
-    await refreshOwnAgents();
+  const cfg = runtimeFields(), description = el('input'), prompt = el('textarea'), yaml = el('textarea');
+  yaml.placeholder = 'name: Forge\nruntime: codex'; yaml.rows = 5;
+  const preview = button('预览并填入表单',async () => {
+    const v = await api('/agents/preview','POST',{YAML:yaml.value});
+    name.value=v.Name; description.value=v.Description||''; prompt.value=v.Prompt||''; cfg.fill(v);
   });
-  setTimeout(() => name.focus());
-  return form;
+  const form = h('form','panel',field('名称',name),...cfg.fields,field('职责（可选）',description),field('角色指令（可选）',prompt),
+    h('details',null,el('summary','从 YAML 导入'),yaml,preview),
+    h('div','actions',el('button','新建','primary'),button('取消',()=>{creatingAgent=false;activeList.paint()},'link')));
+  form.onsubmit = handle(async () => {
+    await api('/agents','POST',{Name:name.value.trim(),Description:description.value,Prompt:prompt.value,...cfg.read()});
+    creatingAgent=false; notice('Agent 已新建，请连接执行端。',{ok:true}); await refreshOwnAgents();
+  });
+  setTimeout(() => name.focus()); return form;
 }
 function renderAgentSetup(root) {
   root.append(pageHead('凭证与 Agent'), el('p', '个人凭证给你自己的脚本或 MCP 客户端用；Agent 凭证粘贴到执行端（AgentDock/AgentKit）即可接入，每个 Agent 的「查看任务」列出它处理的任务。每人、每个 Agent 只保留一张凭证，签发新的会立即作废旧的。', 'muted'));
@@ -209,8 +290,17 @@ function agentRow(a) {
   const description = el('p', a.Description || '暂无描述', 'agent-description muted small');
   const edit = button('编辑描述', () => editDescription(a, description), 'link');
   const prompt = button('角色 Prompt', () => editAgentPrompt(a), 'link');
-  const row = setupRow(title, [state], [tasks, edit, prompt, ...controls, menu], slot);
+  const row = setupRow(title, [state], [tasks, edit, prompt, button('运行配置', () => editRuntime(a), 'link'), ...controls, menu], slot);
   slot.before(description);
+  if (a.Runtime) {
+    let status = '待验证';
+    try {
+      const last = JSON.parse(a.RuntimeReport || '{}');
+      if (last.Confirmed === true) status = (last.Probe ? '预检通过 ' : '执行已确认 ') + (last.Model || '默认模型') + ' / ' + (last.Effort || '默认强度');
+      if (last.Confirmed === false) status = '上次配置失败';
+    } catch {}
+    slot.before(el('p',[a.Runtime,a.Model || '默认模型',a.Effort,status].filter(Boolean).join(' · '),'muted small'));
+  }
   return row;
 }
 async function renameAgent(a, path) {

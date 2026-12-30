@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/lengzhao/taskloom/cap/security"
 	"net/http"
 	"strings"
 	"time"
@@ -14,11 +15,22 @@ func (m *Module) agents(w http.ResponseWriter, r *http.Request, token string) (a
 	ctx := r.Context()
 	key := r.Header.Get("Idempotency-Key")
 	path := r.URL.Path
+	if strings.HasSuffix(path, "/agents/preview") {
+		if _, e := m.d.Queries.OwnAgents(ctx, token); e != nil {
+			return nil, e
+		}
+		var in struct{ YAML string }
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return parseProfile(in.YAML)
+	}
 	if strings.HasSuffix(path, "/agents") {
 		if r.Method == http.MethodGet {
 			return m.d.Queries.OwnAgents(ctx, token)
 		}
-		var in struct{ Name string }
+		var in security.AgentProfile
 		if !httpx.Decode(w, r, &in) {
 			return nil, errDecoded
 		}
@@ -26,7 +38,7 @@ func (m *Module) agents(w http.ResponseWriter, r *http.Request, token string) (a
 		if e != nil {
 			return nil, e
 		}
-		subject, e := m.d.Security.CreateOwnAgent(ctx, token, key, view.Subject, in.Name)
+		subject, e := m.d.Security.CreateOwnAgentProfile(ctx, token, key, view.Subject, in)
 		if e != nil {
 			return nil, e
 		}

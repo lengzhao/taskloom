@@ -2,6 +2,7 @@ package sql
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	az "github.com/lengzhao/taskloom/cap/authorization"
@@ -181,7 +182,7 @@ func (s *Store) ListOwnedAgents(ctx context.Context, tenant, owner string) ([]az
 		return out, nil
 	}
 	e := s.use(ctx, false, func(db *gorm.DB) error {
-		return db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.role, m.active, m.description, m.description_version").
+		return db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.role, m.active, m.description, m.description_version, m.runtime, m.model, m.effort, m.runtime_version, m.runtime_report").
 			Joins("JOIN principal_rows AS p ON p.tenant = m.tenant AND p.subject = m.subject").
 			Where("m.tenant = ? AND m.role IN ? AND p.kind = ? AND p.owner_id = ?", tenant, []string{"member", "admin"}, "agent", owner).
 			Order("m.subject").Scan(&out).Error
@@ -203,7 +204,7 @@ func (promptRecord) TableName() string { return "member_rows" }
 
 func (s *Store) AgentPrompt(ctx context.Context, tenant, subject string) (out az.AgentPrompt, err error) {
 	err = s.use(ctx, false, func(db *gorm.DB) error {
-		return db.Model(&promptRecord{}).Select("prompt, prompt_version").Where("row_key = ? AND active = ? AND role IN ?", key(tenant, subject), true, []string{"member", "admin"}).Take(&out).Error
+		return db.Model(&promptRecord{}).Select("prompt, prompt_version, runtime, model, effort, runtime_version, runtime_report").Where("row_key = ? AND active = ? AND role IN ?", key(tenant, subject), true, []string{"member", "admin"}).Take(&out).Error
 	})
 	return
 }
@@ -216,4 +217,48 @@ func (s *Store) UpdatePrompt(ctx context.Context, tenant, subject, prompt string
 		return result.Error
 	})
 	return updated, err
+}
+
+// Additive migration. Keep the historical promptRecord unchanged.
+type runtimeRecord struct {
+	Key            string `gorm:"primaryKey;size:64;column:row_key"`
+	Runtime        string `gorm:"not null;default:''"`
+	Model          string `gorm:"not null;default:''"`
+	Effort         string `gorm:"not null;default:''"`
+	RuntimeVersion int64  `gorm:"not null;default:0"`
+	RuntimeReport  string `gorm:"type:text;not null;default:''"`
+}
+
+func (runtimeRecord) TableName() string { return "member_rows" }
+func (s *Store) UpdateRuntime(ctx context.Context, tenant, subject string, v az.RuntimeChoice, version int64) (bool, error) {
+	return s.runtimeWrite(ctx, tenant, subject, version, map[string]any{"runtime": v.Runtime, "model": v.Model, "effort": v.Effort, "runtime_version": gorm.Expr("runtime_version + 1"), "runtime_report": ""})
+}
+func (s *Store) ReportRuntime(ctx context.Context, tenant, subject string, obs az.RuntimeObservation, version int64) (bool, error) {
+	data, err := json.Marshal(obs)
+	if err != nil {
+		return false, err
+	}
+	var ok bool
+	err = s.use(ctx, true, func(db *gorm.DB) error {
+		q := db.Model(&runtimeRecord{}).Where("row_key = ? AND active = ? AND runtime_version = ? AND runtime <> ''", key(tenant, subject), true, version)
+		if obs.Probe {
+			q = q.Where("runtime_report = ''")
+		}
+		if obs.Confirmed {
+			q = q.Where("(model = '' OR model = ?) AND (effort = '' OR effort = ?)", obs.Model, obs.Effort)
+		}
+		r := q.Update("runtime_report", string(data))
+		ok = r.RowsAffected == 1
+		return r.Error
+	})
+	return ok, err
+}
+func (s *Store) runtimeWrite(ctx context.Context, tenant, subject string, version int64, fields map[string]any) (bool, error) {
+	var ok bool
+	err := s.use(ctx, true, func(db *gorm.DB) error {
+		r := db.Model(&runtimeRecord{}).Where("row_key = ? AND active = ? AND runtime_version = ?", key(tenant, subject), true, version).Updates(fields)
+		ok = r.RowsAffected == 1
+		return r.Error
+	})
+	return ok, err
 }

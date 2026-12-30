@@ -33,6 +33,9 @@ func (s *Service) CreateOwnAgent(ctx context.Context, token, key, owner, name st
 
 // CreateOwnAgentProfile initializes both fields before publishing the Agent.
 func (s *Service) CreateOwnAgentProfile(ctx context.Context, token, key, owner string, profile capsecurity.AgentProfile) (string, error) {
+	if !validChoice(profile.RuntimeChoice) {
+		return "", fault.Input(fault.CodeInvalid, "Runtime")
+	}
 	profile.Description = strings.TrimSpace(profile.Description)
 	profile.Prompt = strings.TrimSpace(profile.Prompt)
 	if !validDescription(profile.Description) {
@@ -88,6 +91,15 @@ func (s *Service) CreateOwnAgentProfile(ctx context.Context, token, key, owner s
 				return nil, err
 			}
 			if !updated {
+				return nil, fault.Conflict(fault.CodeVersionChanged)
+			}
+		}
+		if profile.Runtime != "" {
+			ok, e := s.d.Members.UpdateRuntime(tx, p.Tenant, p.ID, profile.RuntimeChoice, 0)
+			if e != nil {
+				return nil, e
+			}
+			if !ok {
 				return nil, fault.Conflict(fault.CodeVersionChanged)
 			}
 		}

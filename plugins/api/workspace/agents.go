@@ -1,6 +1,9 @@
 package workspace
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"github.com/lengzhao/taskloom/cap/security"
 	"net/http"
 	"strings"
@@ -15,6 +18,31 @@ func (m *Module) agents(w http.ResponseWriter, r *http.Request, token string) (a
 	ctx := r.Context()
 	key := r.Header.Get("Idempotency-Key")
 	path := r.URL.Path
+	if strings.HasSuffix(path, "/agents/overview") {
+		hosts, err := m.runtimeCatalog(w, r, token)
+		if err != nil {
+			return nil, err
+		}
+		agents, err := m.d.Queries.OwnAgents(ctx, token)
+		if err != nil {
+			return nil, err
+		}
+		data := map[string]any{"Agents": agents, "Hosts": hosts}
+		raw, err := json.Marshal(data)
+		if err != nil {
+			return nil, err
+		}
+		tag := fmt.Sprintf(`"%x"`, sha256.Sum256(raw))
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return nil, errDecoded
+		}
+		return data, nil
+	}
+	if strings.HasSuffix(path, "/agents/runtimes") || strings.HasSuffix(path, "/agents/runtimes/inspect-model") {
+		return m.runtimeCatalog(w, r, token)
+	}
 	if strings.HasSuffix(path, "/agents/preview") {
 		if _, e := m.d.Queries.OwnAgents(ctx, token); e != nil {
 			return nil, e

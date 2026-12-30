@@ -788,6 +788,36 @@ func TestOwnAgentRoutes(t *testing.T) {
 		t.Fatal("missing lease")
 	}
 	must(request(lease.Secret, "GET", "/me", "", nil), 200)
+	catalog := "/agents/runtimes"
+	fixture := map[string]any{"Host": "host", "Runtime": "codex", "State": "ready", "Models": []string{"small"}}
+	must(request(personal.Secret, "POST", catalog, "publish", fixture), 200)
+	must(request(lease.Secret, "POST", catalog, "forbidden", fixture), 403)
+	must(request(lease.Secret, "GET", catalog, "", nil), 403)
+	mine := request(alice.Secret, "GET", catalog, "", nil)
+	must(mine, 200)
+	if !bytes.Contains(mine.Body.Bytes(), []byte("small")) || mine.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("catalog not visible to owner")
+	}
+	overview := request(alice.Secret, "GET", "/agents/overview", "", nil)
+	must(overview, 200)
+	tag := overview.Header().Get("ETag")
+	if tag == "" || !bytes.Contains(overview.Body.Bytes(), []byte("small")) {
+		t.Fatal("missing overview")
+	}
+	req := httptest.NewRequest("GET", "/v1/agents/overview", nil)
+	req.Header.Set("Authorization", "Bearer "+alice.Secret)
+	req.Header.Set("If-None-Match", tag)
+	cached := httptest.NewRecorder()
+	mux.ServeHTTP(cached, req)
+	must(cached, 304)
+	if cached.Body.Len() != 0 {
+		t.Fatal("unexpected cached body")
+	}
+	other := request(bob.Secret, "GET", catalog, "", nil)
+	must(other, 200)
+	if bytes.Contains(other.Body.Bytes(), []byte("small")) {
+		t.Fatal("catalog leaked")
+	}
 	renew := request(personal.Secret, "POST", sessions+"/"+lease.ID+"/renew", "renew", struct{}{})
 	must(renew, 200)
 	if bytes.Contains(renew.Body.Bytes(), []byte("Secret")) {

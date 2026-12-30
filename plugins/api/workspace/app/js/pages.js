@@ -68,12 +68,12 @@ route('goals', async r => { plainPage(renderGoals); await list() });
 const myAgents = () => ownAgents.filter(a => a.Active);
 function syncAgentNav() {
   const n = $('nav-agents'); if (n) n.hidden = !viewer || !myAgents().length;
-  const s = $('nav-agent-setup'); if (s) s.hidden = !viewer || viewer.Kind !== 'human';
+  for (const id of ['nav-agent-setup','nav-devices','nav-credentials']) $(id).hidden = viewer?.Kind !== 'human';
   if (viewer) markNav(); // a link that appears or goes may change which entry is lit
 }
 
 // ---------- Agent setup ----------
-// #/agent-setup (under 管理, 凭证与 Agent): the viewer's own credential and Agents (GET /agents, inactive
+// #/agent-setup (under 管理, Agent 管理): the viewer's own credential and Agents (GET /agents, inactive
 // ones included). Any person creates them here, issues and revokes their
 // one credential each, deactivates and renames them; administrators manage everyone's
 // in 成员与 Agent. An issued secret is kept only for the visit: leaving the
@@ -89,7 +89,7 @@ async function refreshOwnAgents() {
 // Agents. Each row keeps its name on the left and its actions on the right:
 // one primary 签发新凭证, the rest as links or in the ⋯ menu. An issued secret
 // shows under its row and is kept only for the visit.
-let creatingAgent = false;
+let creatingAgent = false, copyDraft = null;
 function daysSelect() {
   const days = el('select', null, 'days');
   for (const n of [1, 7, 30, 90, 180, 360, 365]) { const o = el('option', n + ' 天'); o.value = n; days.append(o) }
@@ -150,7 +150,30 @@ function ownCredentialRow() {
   }, 'link danger-link');
   return setupRow(el('strong', '个人凭证'), [el('span', '给你自己的脚本或 MCP 客户端用', 'muted small')], [...controls, revoke], slot);
 }
-function runtimeFields(role = {}) {
+// Presence is local to the setup route. Update individual fields without
+// repainting forms, credentials or a user's unsaved edits.
+let runtimeHosts = [];
+function hostFor(runtime, subject) {
+  const candidates = runtimeHosts.filter(h => h.Runtime === runtime);
+  return candidates.find(h => h.Agents?.includes(subject)) ||
+    candidates.find(h => h.State === 'ready') || candidates[0];
+}
+function hostLabel(h) { return (h.Name || 'AgentDock') + ' · ' + h.Host.slice(-8) }
+function runtimeSummary(a) {
+  const bound = runtimeHosts.filter(h => (!a.Host || h.Host === a.Host) && h.Agents?.includes(a.Subject));
+  const device = runtimeHosts.find(h => h.Host === a.Host && h.Runtime === a.Runtime);
+  const host = a.Runtime ? bound.find(h => h.Runtime === a.Runtime) : bound[0];
+  let last = {};
+  try { last = JSON.parse(a.RuntimeReport || '{}') || {} } catch {}
+  const state = !host ? (bound.length ? '异常 · 绑定不匹配' : !a.Host ? '待接入' :
+    !device ? '离线' : !device.Auto ? '待接入 · 本机未授权' : device.State === 'error' ? '异常 · 执行器不可用' : '接入中') :
+    host.State === 'error' || last.Confirmed === false ? '异常 · 检查执行器与配置' :
+    host.State !== 'ready' || (a.Runtime && !last.Confirmed) ? '待验证' :
+    '就绪' + (a.Runtime ? (last.Probe ? ' · 预检通过' : ' · 执行已确认') : ' · 本机默认');
+  return [device ? hostLabel(device) : a.Host?.slice(-8), a.Runtime || host?.Runtime || '本机配置', a.Model || last.Model || host?.Default || '默认模型',
+    a.Effort || last.Effort || '默认强度', state].join(' · ');
+}
+function runtimeFields(role = {}, subject) {
   function picker(label, fallback, change) {
     const select = el('select'), input = el('input');
     input.placeholder = '输入自定义 ID';
@@ -166,7 +189,7 @@ function runtimeFields(role = {}) {
     select.onchange = () => { input.value = ''; show(); if (manual()) input.focus(); change() };
     input.oninput = change;
     return {
-      fields: [field(label, select), input],
+      fields: [field(label, select), input], manual,
       get value() { return manual() ? input.value.trim() : select.value },
       set(values, value = '', disabled = false) {
         select.replaceChildren(new Option(fallback, ''));
@@ -178,7 +201,27 @@ function runtimeFields(role = {}) {
       }
     };
   }
-  const runtime = picker('运行时', '沿用本机配置', () => { loadModels(); sync() });
+  const device = el('select'), deviceField = field('执行设备',device);
+  let chosen = role.Host || '', needsChoice = false;
+  function devices(reset = false) {
+    const hosts = runtimeHosts.filter(h => h.Runtime === runtime.value && h.Auto);
+    if (reset) {
+      chosen = hosts.length === 1 ? hosts[0].Host : '';
+      needsChoice = hosts.length > 1;
+    }
+    if (!hosts.length) needsChoice = false;
+    device.replaceChildren(new Option('手动接入', ''));
+    for (const h of hosts) device.add(new Option(hostLabel(h), h.Host));
+    if (chosen && !hosts.some(h => h.Host === chosen)) device.add(new Option('离线或未授权 · ' + chosen.slice(-8),chosen));
+    device.value = chosen;
+    deviceField.hidden = !runtime.value || (!chosen && !hosts.length);
+    if (needsChoice) {
+      const prompt = new Option('请选择执行设备', '');
+      prompt.disabled = true; device.insertBefore(prompt,device.firstChild); device.selectedIndex = 0;
+    }
+  }
+  device.onchange = () => { needsChoice = false; chosen = device.value; loadModels(); sync() };
+  const runtime = picker('运行时', '沿用本机配置', () => { devices(true); loadModels(); sync() });
   const model = picker('模型（可选）', '使用运行时默认', () => { loadEfforts(); sync() });
   const effort = picker('推理强度（可选）', '使用模型默认', () => sync());
   const status = el('p', '', 'muted small');
@@ -186,25 +229,42 @@ function runtimeFields(role = {}) {
     try { return JSON.parse(agent.RuntimeReport || '{}') || {} } catch { return {} }
   }
   let observation = report(role);
-  function reports() {
-    if (!runtime.value) return [];
-    if (runtime.value === role.Runtime && observation.Models?.length) return [observation];
-    return ownAgents.filter(a => a.Runtime === runtime.value).map(report);
-  }
+  const hint = el('p', '', 'muted small');
+  let requested = '', attemptedAt = 0;
+  function host() { return chosen ? runtimeHosts.find(h => h.Host === chosen && h.Runtime === runtime.value) : hostFor(runtime.value, subject) }
   function loadEfforts(value) {
-    const options = reports().filter(r => r.Model === model.value).flatMap(r => r.Efforts || []);
-    effort.set(options, model.value ? value : '', !model.value);
+    const current = host(), id = model.value;
+    const known = current && Object.hasOwn(current.Efforts || {}, id);
+    const choices = known ? current.Efforts[id] :
+      runtime.value === role.Runtime && id === observation.Model ? observation.Efforts || [] : [];
+    if (!effort.manual() || value === undefined) effort.set(choices, id ? value : '', !id);
+    const discover = id && !known && current?.State === 'ready' && current.Models?.includes(id);
+    hint.textContent = !runtime.value ? (runtimeHosts.length ? '' : '未检测到在线执行器，可连接 AgentDock 或自定义。') :
+      !current ? '离线 · 未检测到此执行器' : current.State === 'error' ? '异常 · 执行器探测失败' :
+      current.State !== 'ready' ? '待验证 · 正在探测执行器' : discover ? '正在获取此模型的推理强度…' :
+      '执行器在线' + (current.Default ? ' · 默认模型 ' + current.Default : '');
+    if (!discover) { requested = ''; return }
+    const query = {Host:current.Host,Runtime:current.Runtime,Model:id};
+    const key = JSON.stringify(query);
+    if (requested === key && Date.now()-attemptedAt < 30000) return;
+    requested = key; attemptedAt = Date.now();
+    api('/agents/runtimes/inspect-model','POST',query).catch(() => {
+      if (requested === key) hint.textContent = '暂时无法探测，可选择默认强度。';
+    });
   }
   function loadModels(value, strength) {
-    model.set(reports().flatMap(r => r.Models || []), runtime.value ? value : '', !runtime.value);
+    const choices = host()?.Models || (runtime.value === role.Runtime ? observation.Models : []) || [];
+    model.set(choices, runtime.value ? value : '', !runtime.value);
+    effort.set([], '', true);
     loadEfforts(strength);
   }
+  function runtimes() { return runtimeHosts.map(h => h.Runtime).sort() }
   const sync = () => {
     const current = runtime.value;
-    const matches = current && current === role.Runtime;
+    const matches = current && current === role.Runtime && chosen === (role.Host || '');
     if (!current) { status.textContent = '留空沿用本机配置。'; return }
     if (!matches || model.value.trim() !== (role.Model || '') || effort.value.trim() !== (role.Effort || '')) {
-      status.textContent = '保存并连接 AgentDock 后自动检测，无需创建任务。'; return;
+      status.textContent = chosen ? '保存后由已授权设备自动接入。' : '保存后需在 AgentDock 手动接入。'; return;
     }
     const when = observation.ObservedAt ? ' · ' + new Date(observation.ObservedAt).toLocaleString() : '';
     status.textContent = (observation.Confirmed === true
@@ -214,18 +274,38 @@ function runtimeFields(role = {}) {
       : '等待执行端验证，连接后可刷新结果。') + when;
   };
   function fill(v) {
-    runtime.set([...ownAgents.map(a => a.Runtime), 'codex', 'claude'], v.Runtime);
+    runtime.set(runtimes(), v.Runtime);
+    chosen = v.Host || '';
+    devices(!subject && !chosen);
     loadModels(v.Model, v.Effort);
     sync();
   }
   fill(role);
-  return { fields: [...runtime.fields, ...model.fields, ...effort.fields, status],
-    fill, update(v) { observation = report(v); loadModels(model.value, effort.value); sync() },
-    read: () => ({Runtime:runtime.value, Model:model.value, Effort:effort.value}) };
+  let signature = '';
+  status.addEventListener('runtime-refresh', () => {
+    const agent = ownAgents.find(a => a.Subject === subject);
+    if (agent && agent.RuntimeVersion === role.RuntimeVersion) observation = report(agent);
+    const next = JSON.stringify([runtimeHosts,observation]);
+    if (signature !== next) {
+      signature = next;
+      if (!runtime.manual()) runtime.set(runtimes(),runtime.value);
+      devices();
+      if (!model.manual()) model.set(host()?.Models || (runtime.value === role.Runtime ? observation.Models : []) || [],model.value,!runtime.value);
+      loadEfforts(effort.value);
+      sync();
+    } else if (requested && Date.now()-attemptedAt >= 30000) loadEfforts(effort.value);
+  });
+  status.dataset.runtimeRefresh = '';
+  return { fields: [...runtime.fields, deviceField, ...model.fields, ...effort.fields, hint, status],
+    fill, update(v) { observation = report(v); loadEfforts(effort.value); sync() },
+    read() {
+      if (needsChoice) throw new Error('请选择执行设备或手动接入');
+      return {Host:chosen, Runtime:runtime.value, Model:model.value, Effort:effort.value};
+    } };
 }
 async function editRuntime(a) {
   const role = await api('/account/prompt?subject=' + encodeURIComponent(a.Subject));
-  const cfg = runtimeFields(role), error = el('p','','muted small');
+  const cfg = runtimeFields(role, a.Subject), error = el('p','','muted small');
   const exported = el('textarea'); exported.readOnly = true; exported.rows = 8; exported.hidden = true;
   const show = button('导出 YAML', () => {
     const values = {name:a.Name,runtime:role.Runtime,model:role.Model,effort:role.Effort,description:a.Description,instructions:role.Prompt};
@@ -251,6 +331,10 @@ async function editRuntime(a) {
 function createAgentRow() {
   const name = el('input'); name.required = true; name.maxLength = 64; name.placeholder = 'Agent 名称，例如 我的写作助手';
   const cfg = runtimeFields(), description = el('input'), prompt = el('textarea'), yaml = el('textarea');
+  if (copyDraft) {
+    name.value = copyDraft.Name + ' 副本'; description.value = copyDraft.Description || '';
+    prompt.value = copyDraft.Prompt || ''; cfg.fill(copyDraft);
+  }
   yaml.placeholder = 'name: Forge\nruntime: codex'; yaml.rows = 5;
   const preview = button('预览并填入表单',async () => {
     const v = await api('/agents/preview','POST',{YAML:yaml.value});
@@ -258,23 +342,40 @@ function createAgentRow() {
   });
   const form = h('form','panel',field('名称',name),...cfg.fields,field('职责（可选）',description),field('角色指令（可选）',prompt),
     h('details',null,el('summary','从 YAML 导入'),yaml,preview),
-    h('div','actions',el('button','新建','primary'),button('取消',()=>{creatingAgent=false;activeList.paint()},'link')));
+    h('div','actions',el('button','新建','primary'),button('取消',()=>{creatingAgent=false;copyDraft=null;activeList.paint()},'link')));
   form.onsubmit = handle(async () => {
     await api('/agents','POST',{Name:name.value.trim(),Description:description.value,Prompt:prompt.value,...cfg.read()});
-    creatingAgent=false; notice('Agent 已新建，请连接执行端。',{ok:true}); await refreshOwnAgents();
+    creatingAgent=false; copyDraft=null; notice(cfg.read().Host ? 'Agent 已新建，正在等待设备接入。' : 'Agent 已新建，请连接执行端。',{ok:true}); await refreshOwnAgents();
   });
   setTimeout(() => name.focus()); return form;
 }
+function renderCredentials(root) {
+  root.append(pageHead('凭证管理'), h('section', 'setup-section', h('div', 'setup-head', el('h3', '我的凭证')), h('div', 'panel setup-list', ownCredentialRow())), connectSection());
+}
+function renderDevices(root) {
+  root.append(pageHead('执行环境'));
+  const devices = new Map();
+  for (const h of runtimeHosts) {
+    if (!devices.has(h.Host)) {
+      const card = el('section',null,'panel');
+      card.append(el('strong',hostLabel(h))); devices.set(h.Host,card);
+    }
+    const box = devices.get(h.Host);
+    box.append(el('p', [h.Runtime, h.State === 'ready' ? '在线' : h.State === 'error' ? '异常' : '探测中',
+      h.Auto ? '已授权自动接入' : '手动接入', (h.Models || []).length + ' 个模型', (h.Agents || []).length + ' 个连接'].join(' · ')));
+  }
+  for (const a of ownAgents) if (a.Host && !devices.has(a.Host)) devices.set(a.Host,h('section','panel',el('strong','离线设备 · ' + a.Host.slice(-8))));
+  if (!devices.size) root.append(el('p','尚未连接设备，请先在本机接入 AgentDock。','muted'));
+  root.append(...devices.values(), h('section','panel',el('h3','接入设备'),el('p','在本机选择允许自动运行的执行器。授权仅限本人创建并分配到此设备的 Agent。修改设备授权后重启一次 AgentDock。'),el('code','agentdock setup --taskloom-account --taskloom-device MyMac --taskloom-auto codex'),el('p','撤销自动接入'),el('code','agentdock setup --taskloom-account --taskloom-no-auto')));
+}
 function renderAgentSetup(root) {
-  root.append(pageHead('凭证与 Agent'), el('p', '个人凭证给你自己的脚本或 MCP 客户端用；Agent 凭证粘贴到执行端（AgentDock/AgentKit）即可接入，每个 Agent 的「查看任务」列出它处理的任务。每人、每个 Agent 只保留一张凭证，签发新的会立即作废旧的。', 'muted'));
-  root.append(h('section', 'setup-section', h('div', 'setup-head', el('h3', '我的凭证')), h('div', 'panel setup-list', ownCredentialRow())));
-  const add = button('+ 新建 Agent', () => { creatingAgent = true; activeList.paint() });
+  const add = button('+ 新建 Agent', () => { copyDraft=null; creatingAgent = true; activeList.paint() },'primary');
+  root.append(pageHead('Agent 管理',add));
   const list = h('div', 'panel setup-list');
   if (creatingAgent) list.append(createAgentRow());
   for (const a of ownAgents) list.append(agentRow(a));
-  if (!ownAgents.length && !creatingAgent) list.append(el('p', '你名下还没有 Agent。新建一个，签发凭证后粘贴到执行端即可接入。', 'muted setup-empty'));
-  root.append(h('section', 'setup-section', h('div', 'setup-head', el('h3', '我的 Agent'), add), list));
-  root.append(connectSection());
+  if (!ownAgents.length && !creatingAgent) list.append(el('p', '你名下还没有 Agent。新建后，已授权的执行设备将自动接入。', 'muted setup-empty'));
+  root.append(h('section', 'setup-section', h('div', 'setup-head', el('h3', '我的 Agent')), list));
 }
 // agentRow: the owner's actions on one Agent. Issuing a new credential,
 // revoking and deactivating make the old execution side fail on its next
@@ -297,6 +398,11 @@ function agentRow(a) {
     show: v => issuedViews.set(subject, v),
   });
   const menu = moreMenu([
+    ['复制 Agent', async () => {
+      const role = await api('/account/prompt?subject=' + encodeURIComponent(subject));
+      copyDraft = {...role, Name:a.Name, Description:a.Description, Host:''};
+      creatingAgent = true; activeList.paint();
+    }],
     rename,
     ['作废凭证', async () => {
       if (!await confirmDialog('作废「' + label + '」的凭证？执行端会在下次请求时被拒绝。')) return;
@@ -314,15 +420,13 @@ function agentRow(a) {
   const prompt = button('角色 Prompt', () => editAgentPrompt(a), 'link');
   const row = setupRow(title, [state], [tasks, edit, prompt, button('运行配置', () => editRuntime(a), 'link'), ...controls, menu], slot);
   slot.before(description);
-  if (a.Runtime) {
-    let status = '待验证';
-    try {
-      const last = JSON.parse(a.RuntimeReport || '{}');
-      if (last.Confirmed === true) status = (last.Probe ? '预检通过 ' : '执行已确认 ') + (last.Model || '默认模型') + ' / ' + (last.Effort || '默认强度');
-      if (last.Confirmed === false) status = '上次配置失败';
-    } catch {}
-    slot.before(el('p',[a.Runtime,a.Model || '默认模型',a.Effort,status].filter(Boolean).join(' · '),'muted small'));
-  }
+  const summary = button(runtimeSummary(a), () => editRuntime(a), 'link');
+  summary.dataset.runtimeRefresh = '';
+  summary.addEventListener('runtime-refresh', () => {
+    const agent = ownAgents.find(item => item.Subject === subject);
+    if (agent) summary.textContent = runtimeSummary(agent);
+  });
+  slot.before(summary);
   return row;
 }
 async function renameAgent(a, path) {
@@ -330,11 +434,40 @@ async function renameAgent(a, path) {
   if (name === null) return;
   await api(path + '/rename', 'POST', { Name: name.trim() }); await refreshOwnAgents();
 }
-route('agent-setup', async r => {
-  issuedViews = new Map(); pendingAgentIssue = new Map(); pendingSelfIssue = new Map(); selfView = null; creatingAgent = false;
-  await loadOwnAgents();
-  r.onLeave(() => { issuedViews = new Map(); selfView = null }); // drops issued secrets
-  plainPage(renderAgentSetup); await list();
+route('credentials', async r => {
+  selfView = null; pendingSelfIssue = new Map();
+  r.onLeave(() => { selfView = null; pendingSelfIssue.clear() });
+  plainPage(renderCredentials); await list();
+});
+for (const name of ['agent-setup','devices']) route(name, async r => {
+  issuedViews = new Map(); pendingAgentIssue = new Map(); creatingAgent = false; copyDraft = null;
+  let left = false, timer, tag = '';
+  r.onLeave(() => { left = true; clearTimeout(timer); runtimeHosts = []; issuedViews.clear(); copyDraft = null });
+  async function refresh() {
+    const previous = ownAgents;
+    const resp = await fetch(prefix + '/agents/overview',{headers:{'X-Taskloom-Request':'1',...(tag ? {'If-None-Match':tag} : {})}});
+    if (left || resp.status === 304) return;
+    const data = await answer(resp,'');
+    if (left || previous !== ownAgents) { tag = ''; return }
+    tag = resp.headers.get('ETag') || '';
+    runtimeHosts = data.Hosts || []; ownAgents = data.Agents || [];
+    if (name === 'devices' && activeList?.paint && timer) activeList.paint();
+    for (const node of document.querySelectorAll('[data-runtime-refresh]')) node.dispatchEvent(new Event('runtime-refresh'));
+  }
+  async function poll() {
+    try { if (!document.hidden) await refresh() }
+    catch {
+      if (!left) {
+        tag = ''; runtimeHosts = [];
+        if (name === 'devices') activeList.paint();
+        for (const node of document.querySelectorAll('[data-runtime-refresh]')) node.dispatchEvent(new Event('runtime-refresh'));
+      }
+    } finally { if (!left) timer = setTimeout(poll, 5000) }
+  }
+  await refresh();
+  if (left) return;
+  timer = setTimeout(poll, 5000);
+  plainPage(name === 'devices' ? renderDevices : renderAgentSetup); await list();
 });
 
 // ---------- Projects ----------

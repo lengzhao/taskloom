@@ -215,7 +215,9 @@ AgentKit 的 `platform/taskloom` 读取本节与 `/me`、`/tasks?mine=true`、`/
 |---|---|
 | `#/inbox`（默认） | 收件箱：只列 `ForMe` 的行（与侧栏计数一致），按待验收、等你处理分组，右侧预览选中的任务并可直接操作；宽度低于 1100px 不显示预览，点击进入详情 |
 | `#/joined` | 我参与的（列表行 `Joined` 为真且自己既非负责人也非处理人的任务） |
-| `#/agent-setup` | 凭证与 Agent（导航「管理」分组）：有效人类成员始终可见；「我的凭证」可签发新凭证（替换旧的）或作废自己的凭证；新建 Agent，列出名下全部 Agent（含已停用），可查看任务（`#/tasks?assignee=<该 Agent>`）、签发新凭证、作废凭证、停用/启用、改名（路由见[我的 Agent](#我的-agent)）；明文只在本次访问内显示；「本机一键接入」按客户端给出可复制的 `curl … /connect.sh | sh` 命令 |
+| `#/agent-setup` | Agent 管理，支持个人 Agent 新建、复制、运行配置、凭证与启停 |
+| `#/devices` | 执行环境，查看本人的设备、执行器、自动接入授权与连接数 |
+| `#/credentials` | 凭证管理，签发、作废个人凭证和本机一键接入 |
 | `#/connect?callback=&state=&client=&days=` | 本机一键接入（由 `GET /connect.sh` 提供的脚本打开）：人选择名下已有的 Agent、新建 Agent 或本人，签发凭证后把凭证交给本机回调；回调不是明文 http 的回环地址时，改为显示凭证供粘贴。规则见[本机一键接入](mcp-adapter.md#本机一键接入) |
 | `#/goals`、`#/projects`、`#/projects/{id}` | 目标、项目列表、项目任务 |
 | `#/tasks?q=&project=&status=&tag=&owner=&assignee=&level=&layout=` | 全部任务；筛选和列表/看板视图写在地址里，刷新或分享链接得到同一视图。`owner`/`assignee` 取成员 Subject 或 `me`，`assignee` 另可取 `none`（未分配）和 `agents`（处理人是调用者名下任一有效 Agent，按 `GET /agents` 在页面上判断）。导航的我负责的（`?owner=me`）、我处理的（`?assignee=me`）、我的 Agent（`?assignee=agents`，名下有有效 Agent 时出现）就是这些筛选的链接；地址带有某链接的全部查询值时高亮该项，否则高亮全部任务 |
@@ -252,3 +254,19 @@ Taskloom 根据当前下一处理人生成变化动作和待办 ForMe。有所�
 - Agent POST `/account/runtime-report`，传 RuntimeVersion 和 Report 字符串。只写自己的当前版本。旧版本返回冲突，不改变任务和交付。数据库升级新增 membership/005，不回填旧成员的运行偏好。
 
 RuntimeReport 中的 Probe 标识独立预检，ObservedAt 记录观察时间。预检不发送任务提示词，同一配置版本的预检不能覆盖任务运行回报。保存新版本后等待绑定的 AgentDock 再次验证，旧版本回报不会写入新版本。
+
+### 在线执行器目录
+
+创建 Agent 和更新运行配置可附带 Host，留空走手动绑定。Host 随 RuntimeVersion 一起校验，设备选择不写入 YAML。实际运行前仍需校验本机授权、主体及执行器。
+
+
+以下接口均要求已认证的人类身份，租户与所有人取自当前身份。目录只提供界面建议和在线状态，不授权执行、创建绑定或覆盖任务参数。
+
+- GET `/agents/runtimes` 返回当前所有人的有效快照数组。响应禁止缓存。使用单实例内存缓存，超过 60 秒未更新的记录在下次访问时移除，重启后由 AgentDock 重新上报。
+- POST `/agents/runtimes` 更新一次快照。Host 是从安装标识派生的稳定设备 ID，Name 是设备名称，Auto 表示本机允许此执行器自动接入，Runtime 是本机执行器 ID，State 为 pending、ready、error，Default 为默认模型，Models 为模型 ID 数组，Efforts 按模型 ID 映射到强度数组，Agents 列出有效动态绑定的主体。以租户、所有人、Host、Runtime 为键。返回 Model 指示下一次按需探测，空字符串表示无需求。请求最大 128 KiB，每位所有人最多 64 条在线记录。
+- POST `/agents/runtimes/inspect-model` 提交 Host、Runtime 和 Model。只接受当前在线且已声明的模型。每个执行器只保留最后一个待探测选择。结果随下次上报到达，同一模型已有结果时直接复用。探测不发送提示词。
+
+同名执行器有多台已授权设备时，新建需明确选择设备或手动接入。已有绑定不会自动迁移。
+
+- GET `/agents/overview` 返回本人 Agent 和在线目录，携带相同 If-None-Match 时返回 304。
+- POST `/agents/runtimes` 支持只传 Host、Runtime、Heartbeat=true 续期。服务重启或快照过期返回 Refresh=true，下一次应补发完整快照。

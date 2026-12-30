@@ -182,7 +182,7 @@ func (s *Store) ListOwnedAgents(ctx context.Context, tenant, owner string) ([]az
 		return out, nil
 	}
 	e := s.use(ctx, false, func(db *gorm.DB) error {
-		return db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.role, m.active, m.description, m.description_version, m.runtime, m.model, m.effort, m.runtime_version, m.runtime_report").
+		return db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.role, m.active, m.description, m.description_version, m.runtime_host as host, m.runtime, m.model, m.effort, m.runtime_version, m.runtime_report").
 			Joins("JOIN principal_rows AS p ON p.tenant = m.tenant AND p.subject = m.subject").
 			Where("m.tenant = ? AND m.role IN ? AND p.kind = ? AND p.owner_id = ?", tenant, []string{"member", "admin"}, "agent", owner).
 			Order("m.subject").Scan(&out).Error
@@ -204,7 +204,7 @@ func (promptRecord) TableName() string { return "member_rows" }
 
 func (s *Store) AgentPrompt(ctx context.Context, tenant, subject string) (out az.AgentPrompt, err error) {
 	err = s.use(ctx, false, func(db *gorm.DB) error {
-		return db.Model(&promptRecord{}).Select("prompt, prompt_version, runtime, model, effort, runtime_version, runtime_report").Where("row_key = ? AND active = ? AND role IN ?", key(tenant, subject), true, []string{"member", "admin"}).Take(&out).Error
+		return db.Model(&promptRecord{}).Select("prompt, prompt_version, runtime_host as host, runtime, model, effort, runtime_version, runtime_report").Where("row_key = ? AND active = ? AND role IN ?", key(tenant, subject), true, []string{"member", "admin"}).Take(&out).Error
 	})
 	return
 }
@@ -220,6 +220,13 @@ func (s *Store) UpdatePrompt(ctx context.Context, tenant, subject, prompt string
 }
 
 // Additive migration. Keep the historical promptRecord unchanged.
+type hostRecord struct {
+	Key         string `gorm:"primaryKey;size:64;column:row_key"`
+	RuntimeHost string `gorm:"size:160;not null;default:''"`
+}
+
+func (hostRecord) TableName() string { return "member_rows" }
+
 type runtimeRecord struct {
 	Key            string `gorm:"primaryKey;size:64;column:row_key"`
 	Runtime        string `gorm:"not null;default:''"`
@@ -231,7 +238,7 @@ type runtimeRecord struct {
 
 func (runtimeRecord) TableName() string { return "member_rows" }
 func (s *Store) UpdateRuntime(ctx context.Context, tenant, subject string, v az.RuntimeChoice, version int64) (bool, error) {
-	return s.runtimeWrite(ctx, tenant, subject, version, map[string]any{"runtime": v.Runtime, "model": v.Model, "effort": v.Effort, "runtime_version": gorm.Expr("runtime_version + 1"), "runtime_report": ""})
+	return s.runtimeWrite(ctx, tenant, subject, version, map[string]any{"runtime_host": v.Host, "runtime": v.Runtime, "model": v.Model, "effort": v.Effort, "runtime_version": gorm.Expr("runtime_version + 1"), "runtime_report": ""})
 }
 func (s *Store) ReportRuntime(ctx context.Context, tenant, subject string, obs az.RuntimeObservation, version int64) (bool, error) {
 	data, err := json.Marshal(obs)

@@ -69,7 +69,7 @@ function assigneeMatches(a, v) {
 }
 const assigneeText = v => v === 'me' ? '我' : v === 'none' ? '未分配' : v === 'agents' ? '我的 Agent' : who(v);
 
-function agentSetupLink() { const a = el('a', '去凭证与 Agent 新建'); a.href = formatRoute('agent-setup'); return a }
+function agentSetupLink() { const a = el('a', '去 Agent 管理新建'); a.href = formatRoute('agent-setup'); return a }
 
 function renderTaskList(container, { preset = {}, hideProject = false, head = null, signal = undefined } = {}) {
   const f = readListFilters();

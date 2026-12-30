@@ -18,9 +18,9 @@ var optionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,159}$`)
 
 func validChoice(v authorization.RuntimeChoice) bool {
 	if v.Runtime == "" {
-		return v.Model == "" && v.Effort == ""
+		return v.Host == "" && v.Model == "" && v.Effort == ""
 	}
-	return optionID.MatchString(v.Runtime) && (v.Model == "" || optionID.MatchString(v.Model)) && (v.Effort == "" || v.Model != "" && optionID.MatchString(v.Effort))
+	return (v.Host == "" || optionID.MatchString(v.Host)) && optionID.MatchString(v.Runtime) && (v.Model == "" || optionID.MatchString(v.Model)) && (v.Effort == "" || v.Model != "" && optionID.MatchString(v.Effort))
 }
 func (s *Service) SetRuntime(ctx context.Context, token, key, subject string, v authorization.RuntimeChoice, version int64) error {
 	if !validChoice(v) || version < 0 || subject == "" {

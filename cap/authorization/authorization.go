@@ -134,6 +134,7 @@ type DirectoryMember struct {
 }
 
 type RuntimeChoice struct {
+	Host    string `json:",omitempty"`
 	Runtime string `json:",omitempty"`
 	Model   string `json:",omitempty"`
 	Effort  string `json:",omitempty"`

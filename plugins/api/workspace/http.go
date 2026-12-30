@@ -39,6 +39,7 @@ type Module struct {
 	d             Deps
 	mu            sync.Mutex
 	loginAttempts map[string]loginWindow
+	runtimes      runtimeCache
 }
 
 func init() { pluginkit.Register("api/workspace", New) }
@@ -66,6 +67,8 @@ func (m *Module) Routes() []httpapi.Route {
 		{"GET", "/admin/members", "members.list"}, {"POST", "/admin/members", "members.set"},
 		{"POST", "/admin/identities", "identity.create"}, {"POST", "/admin/identities/rename", "identity.rename"},
 		{"POST", "/admin/users/password", "identity.password"},
+		{"GET", "/agents/overview", "agent.overview"}, {"GET", "/agents/runtimes", "agent.runtimes"}, {"POST", "/agents/runtimes", "agent.runtimes.publish"},
+		{"POST", "/agents/runtimes/inspect-model", "agent.runtimes.inspect"},
 		{"POST", "/agents/preview", "agent.profile.preview"}, {"GET", "/agents", "agents.list"}, {"POST", "/agents", "agent.create"},
 		{"POST", "/agents/{id}/sessions", "agent.session.open"}, {"POST", "/agents/{id}/sessions/{session}/renew", "agent.session.renew"},
 		{"POST", "/agents/{id}/credentials", "agent.issue"}, {"POST", "/agents/{id}/credentials/revoke", "agent.revoke"},

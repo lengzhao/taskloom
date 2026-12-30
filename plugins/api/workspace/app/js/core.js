@@ -123,14 +123,24 @@ function stateOf(position, assignee) {
 }
 let tags=[]; // the space's tag vocabulary, archived included
 let spaceInfo=null, projects=[], taskCache=[], inboxMap=new Map(), overview=new Map(), editingProject=null;
-// The member directory pages by subject; selectors here take the first page of 200.
+// Collect all active members before publishing the directory to selectors.
+async function activeMembers() {
+  const items = [];
+  let after = '';
+  do {
+    const page = await api('/people?limit=200&after=' + encodeURIComponent(after));
+    items.push(...page.Items);
+    after = page.Next;
+  } while (after);
+  return items;
+}
 let people = null; // the member directory, read once per session
 // directory also reloads the viewer's own Agents (GET /agents, a person only),
 // which myAgents reads, so both stay in step with the same refresh.
 async function directory() {
   if (!people) {
-    const [p] = await Promise.all([api('/people?limit=200'), viewer && viewer.Kind === 'human' ? loadOwnAgents() : (ownAgents = [])]);
-    people = p.Items; syncAgentNav();
+    const [p] = await Promise.all([activeMembers(), viewer && viewer.Kind === 'human' ? loadOwnAgents() : (ownAgents = [])]);
+    people = p; syncAgentNav();
   }
   return people;
 }
@@ -138,7 +148,8 @@ async function directory() {
 // (inactive members) or without a name show as the ID itself.
 function displayMember(m) {
   const name = m.Name || m.Subject;
-  if (m.Kind !== 'agent' || !m.OwnerID) return name;
+  if (m.Kind !== 'agent') return name;
+  if (!m.OwnerID) return name + '（公共）';
   const owner = (people || []).find(o => o.Subject === m.OwnerID);
   return name + '（' + (owner?.Name || m.OwnerID) + '）';
 }

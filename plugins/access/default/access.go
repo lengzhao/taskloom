@@ -71,19 +71,19 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		}
 		return az.ErrForbidden
 	case "agent.runtime", "agent.prompt":
-		return s.ownsAgent(ctx, p, false, resource)
+		return s.ownsAgent(ctx, p, m.Role == "admin", resource, true)
 	case "member.describe":
 		if p.Kind == "human" && resource == p.ID {
 			return nil
 		}
-		return s.ownsAgent(ctx, p, false, resource)
+		return s.ownsAgent(ctx, p, m.Role == "admin", resource, true)
 	case "identity.rename":
 		// Resource is the target subject. The command resolves it within the
 		// caller's tenant, so an administrator reaches only their own tenant.
 		if resource == p.ID || (m.Role == "admin" && p.Kind == "human") {
 			return nil
 		}
-		return s.ownsAgent(ctx, p, m.Role == "admin", resource)
+		return s.ownsAgent(ctx, p, m.Role == "admin", resource, false)
 	case "agent.create":
 		// Agents are created under the caller's own name; only a person does it.
 		if p.Kind == "human" && (resource == p.ID || m.Role == "admin") {
@@ -97,7 +97,7 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 		}
 		return az.ErrForbidden
 	case "agent.issue", "agent.revoke", "agent.activate", "agent.rename":
-		return s.ownsAgent(ctx, p, m.Role == "admin", resource)
+		return s.ownsAgent(ctx, p, m.Role == "admin", resource, false)
 	case "tasks.list":
 		// Any active member may list; each task is still filtered by task.read.
 		if resource == p.Tenant {
@@ -314,9 +314,10 @@ func (s *Service) agentHandles(ctx context.Context, p identity.Principal, t task
 }
 
 // ownsAgent allows a person to manage an Agent they own, or an administrator
-// any Agent of the tenant. An unknown or non-Agent target is forbidden, so the
+// any Agent of the tenant. Profile edits by non-owners are limited to public Agents.
+// An unknown or non-Agent target is forbidden, so the
 // answer does not reveal whether a subject exists.
-func (s *Service) ownsAgent(ctx context.Context, p identity.Principal, admin bool, subject string) error {
+func (s *Service) ownsAgent(ctx context.Context, p identity.Principal, admin bool, subject string, profileOnly bool) error {
 	if p.Kind != "human" {
 		return az.ErrForbidden
 	}
@@ -327,7 +328,7 @@ func (s *Service) ownsAgent(ctx context.Context, p identity.Principal, admin boo
 	if err != nil {
 		return err
 	}
-	if target.Kind == "agent" && (admin || target.OwnerID == p.ID) {
+	if target.Kind == "agent" && (target.OwnerID == p.ID || (admin && (!profileOnly || target.OwnerID == ""))) {
 		return nil
 	}
 	return az.ErrForbidden

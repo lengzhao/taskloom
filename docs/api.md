@@ -50,14 +50,14 @@
 | GET /session/oauth/{id} | 浏览器跳转到该来源授权（未知来源 404） |
 | GET /session/oauth/{id}/callback | 来源回跳：成功时设置会话 Cookie 并返回跳转到 `app` 的页面；任何失败都 302 到 `app?login=failed`，不区分原因 |
 | POST /account/password | 本人修改密码（CurrentPassword、Password；首次设置不需要旧密码） |
-| GET /account/prompt?subject=… | 仅有效 Agent 的所属人读取角色 Prompt 和 PromptVersion（初始 0）。成员目录不返回这两个字段。 |
-| POST /account/prompt | 仅所属人可写，传 Subject、Prompt（去首尾空白后最多 8000 字，空串清除）、PromptVersion 和幂等键。过期返回 409，成功后版本加一。内容会进入模型及会话记录，请勿写入凭据。 |
-| POST /account/description | 人可编辑本人或自己名下有效 Agent 的能力描述。传 Subject、Description（去首尾空白后最多 500 字，空串清除）、DescriptionVersion（初始 0，取自 /people），带幂等键。版本过期返回 409，成功后版本加一。 |
+| GET /account/prompt?subject=… | 个人 Agent 由所属人、公共 Agent 由管理员读取角色 Prompt 和 PromptVersion（初始 0）。成员目录不返回这两个字段。 |
+| POST /account/prompt | 个人 Agent 由所属人、公共 Agent 由管理员写入，传 Subject、Prompt（去首尾空白后最多 8000 字，空串清除）、PromptVersion 和幂等键。过期返回 409，成功后版本加一。内容会进入模型及会话记录，请勿写入凭据。 |
+| POST /account/description | 人可编辑本人或自己名下有效 Agent 的能力描述，管理员还可编辑公共 Agent 的描述。传 Subject、Description（去首尾空白后最多 500 字，空串清除）、DescriptionVersion（初始 0，取自 /people），带幂等键。版本过期返回 409，成功后版本加一。 |
 | POST /account/profile | 本人改名（Name；留空清除） |
 | GET /me | Tenant、Subject、Name、Kind、CanAdmin。Agent 本人另返回 Prompt 和 PromptVersion |
 | GET /admin/members | 管理员：本租户用户与 Agent（含停用），无凭证信息 |
 | POST /admin/members | 管理员：设置成员角色与启停（Subject、Role admin/member、Active）；租户取自认证；Agent 不能成为管理员，管理员不能撤销自己 |
-| POST /admin/identities | 管理员：创建用户（需 Password；ID 不能含 `:`，该前缀留给[外部登录](architecture.md#外部登录)）或 Agent（需 OwnerID，为同租户有效用户）；可选 Name 为昵称 |
+| POST /admin/identities | 管理员：创建用户（需 Password；ID 不能含 `:`，该前缀留给[外部登录](architecture.md#外部登录)）或 Agent（个人 Agent 的 OwnerID 为同租户有效用户，公共 Agent 须显式传 OwnerID 为空字符串，省略拒绝）；可选 Name 为昵称 |
 | POST /admin/identities/rename | 管理员修改同租户身份的昵称（Subject、Name；Name 留空清除） |
 | POST /admin/users/password | 管理员重置同租户用户密码（Subject、Password；外部登录的身份没有密码，400）；两类改密都撤销目标的全部登录会话，已签发凭证保持有效（见[身份、凭证与审计](architecture.md#身份凭证与审计)） |
 | POST /admin/credentials | 管理员：为有效成员（人或 Agent）签发凭证（Subject、ExpiresAt，最长 365 天），替换该成员原有的签发凭证（规则见[身份、凭证与审计](architecture.md#身份凭证与审计)）；明文只在首次响应中返回，重放只返回编号 |
@@ -65,6 +65,12 @@
 | POST /account/credential | 人类本人签发自己的个人凭证（ExpiresAt，规则同 `POST /admin/credentials`），替换原有的，登录会话不受影响；返回 `{ID, Secret, ExpiresAt}`，重放 `Secret` 为空。只对人类开放，主体固定为调用者，Agent 调用 403 |
 | POST /account/credential/revoke | 人类本人作废自己的个人凭证（请求体为 `{}`，空体按格式错误拒绝）；返回 `{ok:true}`，登录会话不受影响 |
 | GET /admin/audit?limit=N | 管理员：本租户最近审计记录（默认 100，最多 500） |
+
+## 公共 Agent
+
+同一空间内无所属人（OwnerID 为空）的 Agent 为公共 Agent。管理员在「成员与 Agent」创建、签发独立凭证，在成员能力目录维护描述、角色 Prompt 和运行配置。离线登记用 `enroll-agent -public`，与 `-owner` 互斥。凭证仅配置在服务器上，Taskloom 不校验设备位置。
+
+有效成员可在目录中看到公共 Agent，按原有任务权限指派或转交。公共 Agent 不进入个人的 `GET /agents` 列表，不能申请个人派生会话，不继承个人任务读取权限，不接受个人验收委托。唤醒按任务下一处理人判断，不检查个人来源。新建顶层任务须指定 Owner，子任务默认沿用父任务负责人。
 
 ## 我的 Agent
 
@@ -116,7 +122,7 @@
 | 路径（/tasks/{id} 下） | 说明 |
 | --- | --- |
 | POST /assign-initial | Subject；仅首次分配，权限见[任务流程](task-flow.md#分配认领与转交)，已有处理人时返回冲突 |
-| POST /assign | Subject；可选 RequireAssigned 为 true 时仅允许改派；分配给人即开始人工执行。可选 Message 为当前人工处理人附带的纯文本留言，随分配原子写入时间线。可选 Delegate 为 true 时要求仍处于执行阶段、调用人仍为当前人工处理人且目标是本人启用的 Agent |
+| POST /assign | Subject；可选 RequireAssigned 为 true 时仅允许改派；分配给人即开始人工执行。可选 Message 为当前人工处理人附带的纯文本留言，随分配原子写入时间线。可选 Delegate 为 true 时要求仍处于执行阶段、调用人仍为当前人工处理人且目标是同空间启用的 Agent |
 | POST /start | 空对象。按当前分配和凭证认领执行 |
 | GET /results/{result_id} | 按稳定结果 commit ID 读取正文分页；可用 `cursor` 续读，见下文 |
 | POST /results | ExecutionID、Body、可选 Files、Links（三者至少一项，见[文件](#文件)） |
@@ -140,7 +146,7 @@
 - `Can*` 与 `Blocked`：当前查看者能否认领/提交/验收；不能时 `Blocked[动作]` 为 `{Code, Message}`（如 `not_assigned`、`execution_in_progress`、`not_reviewer`、`required_children_pending`，完整列表见 `cap/fault`）。
 - `Parent`、`Children` 只含可读的直接关联任务。`HiddenChildren` 提示存在不可读子任务，不透露其内容。是否允许提交、拆分由写命令重新检查。
 
-当前人工处理人在收件箱预览或详情顶部可直接点「交给 X」，有多个 Agent 时下拉选择即转交。详情留言框可输入 `@` 或点击「@ 交给 Agent」选择，再发送补充要求。仅输入文字不会改派，附件、链接和更正需单独发送。飞书入口见[通知配置](configuration.md)。以上操作复用 `POST /assign`，只更换处理人，原负责人和验收方式不变。当前人工执行失效，未提交的内容不会随任务转交。分配后仍需 Agent 认领；新版 AgentDock 允许名单内的任务负责人唤醒，也允许名单内的 Agent 所属人亲自把他人负责的任务交给自己的 Agent。只有当前处理该活跃任务的 Agent 查询列表，且当前分配人为其所属人时，摘要才返回 `DelegatedBy`（所属人 ID）。每次重新分配都重新判断。旧端缺少此字段时沿用负责人名单。详情属性中的「更换处理人」仍可选择其他有资格的成员。
+当前人工处理人在收件箱预览或详情顶部可直接点「交给 X」，有多个 Agent 时下拉按「我的 Agent」「公共 Agent」「其他人的 Agent」分组选择，空组隐藏。转交给他人的 Agent 后，其所属人可跟进和接手，自动唤醒仍受来源限制。详情留言框可输入 `@` 或点击「@ 交给 Agent」选择，再发送补充要求。仅输入文字不会改派，附件、链接和更正需单独发送。飞书入口见[通知配置](configuration.md)。以上操作复用 `POST /assign`，只更换处理人，原负责人和验收方式不变。当前人工执行失效，未提交的内容不会随任务转交。分配后仍需 Agent 认领；新版 AgentDock 允许名单内的任务负责人唤醒，也允许名单内的 Agent 所属人亲自把他人负责的任务交给自己的 Agent。只有当前处理该活跃任务的 Agent 查询列表，且当前分配人为其所属人时，摘要才返回 `DelegatedBy`（所属人 ID）。每次重新分配都重新判断。旧端缺少此字段时沿用负责人名单。详情属性中的「更换处理人」仍可选择其他有资格的成员。
 
 工作台收件箱的计数只算 `ForMe` 的行，等待子任务的行带"阻塞"标记，状态筛选可选"已阻塞"。
 

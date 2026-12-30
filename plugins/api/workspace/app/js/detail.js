@@ -239,7 +239,7 @@ function renderNextBar(container, view, { compact = false, onDone } = {}) {
     pick.onchange = handle(() => {
       const target = agents[pick.selectedIndex - 1];
       pick.selectedIndex = 0;
-      return delegateToAgent(ctx, target);
+      if (target) return delegateToAgent(ctx, target);
     });
     actions.append(pick);
   }
@@ -369,21 +369,42 @@ function canHandover({ active, w }) {
   return active && w.CanAssign && w.Assignee && (!w.Result || w.Review?.Outcome === 'rejected');
 }
 
+function agentGroup(agent) {
+  if (agent.OwnerID === viewer.Subject) return '我的 Agent';
+  return agent.OwnerID ? '其他人的 Agent' : '公共 Agent';
+}
+
 function delegationAgents(ctx) {
-  return canHandover(ctx) && ctx.w.Assignee === ctx.w.Viewer ? myAgents() : [];
+  if (!canHandover(ctx) || ctx.w.Assignee !== ctx.w.Viewer) return [];
+  const shared = [], others = [];
+  for (const m of people || []) {
+    if (m.Kind !== 'agent' || m.OwnerID === viewer.Subject) continue;
+    (m.OwnerID ? others : shared).push(m);
+  }
+  return [...myAgents(), ...shared, ...others];
 }
 
 function agentPicker(agents, label) {
   const pick = el('select');
   pick.setAttribute('aria-label', label);
   pick.append(new Option(label, ''));
-  for (const a of agents) pick.append(new Option(memberLabel(a), a.Subject));
+  let group;
+  for (const a of agents) {
+    const name = agentGroup(a);
+    if (group?.label !== name) {
+      group = el('optgroup');
+      group.label = name;
+      pick.append(group);
+    }
+    group.append(new Option(memberLabel(a), a.Subject));
+  }
   return pick;
 }
 
 async function delegateToAgent(ctx, target, message = '') {
   await ctx.send('/assign', { Subject: target.Subject, Delegate: true, Message: message });
-  notice('已交给 ' + displayMember(target) + '，可在「我的 Agent」查看认领进度。', { ok: true });
+  const other = target.OwnerID && target.OwnerID !== viewer.Subject;
+  notice('已交给 ' + displayMember(target) + (other ? '，是否自动启动取决于其接单规则。' : '，可在任务详情查看认领进度。'), { ok: true });
 }
 
 function assignForm(ctx, text) {

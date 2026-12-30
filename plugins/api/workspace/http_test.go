@@ -460,6 +460,26 @@ func TestHTTPMemberAdministration(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	public := map[string]any{"Subject": "shared", "Kind": "agent", "OwnerID": ""}
+	must(request(user.Secret, "POST", "/admin/identities", "bad-public", public), 403)
+	must(request(admin.Secret, "POST", "/admin/identities", "create-public", public), 200)
+	must(request(user.Secret, "POST", "/admin/credentials", "bad-admin-issue", map[string]any{"Subject": "shared", "ExpiresAt": expires}), 403)
+	must(request(user.Secret, "POST", "/agents/shared/credentials", "bad-agent-issue", map[string]any{"ExpiresAt": expires}), 403)
+	must(request(personal.Secret, "POST", "/agents/shared/sessions", "bad-session", map[string]any{}), 403)
+	for _, token := range []string{user.Secret, admin.Secret} {
+		for _, path := range []string{"/people", "/agents"} {
+			res := request(token, "GET", path, "", nil)
+			must(res, 200)
+			if bytes.Contains(res.Body.Bytes(), []byte(`"Subject":"shared"`)) != (path == "/people") {
+				t.Fatal(path, res.Body.String())
+			}
+		}
+	}
+	prompt := map[string]any{"Subject": "shared", "Prompt": "test", "PromptVersion": 0}
+	must(request(user.Secret, "POST", "/account/prompt", "bad-prompt", prompt), 403)
+	must(request(admin.Secret, "POST", "/account/prompt", "public-prompt", prompt), 200)
+	must(request(admin.Secret, "GET", "/account/prompt?subject=shared", "", nil), 200)
+	must(request(user.Secret, "GET", "/account/prompt?subject=shared", "", nil), 403)
 	must(request(user.Secret, "POST", "/admin/identities", "user-create", map[string]any{"Subject": "intruder", "Kind": "human"}), 403)
 	must(request(user.Secret, "GET", "/admin/members", "", nil), 403)
 	must(request(user.Secret, "POST", "/admin/credentials", "user-issue", input), 403)

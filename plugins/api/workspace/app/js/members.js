@@ -53,7 +53,7 @@ async function paintMembers(box, r, preselect = '') {
       m.Active ? '停用后，该成员将不能访问和处理任务。继续？' : '启用后将恢复仍保留的任务关系。继续？',
       async () => { await api('/admin/members', 'POST', { Subject: m.Subject, Role: m.Role, Active: !m.Active }); await reload() }), m.Active ? 'danger' : ''));
     const row = setupRow(h('div', null, el('strong', memberLabel(m)),
-      el('p', (m.Kind === 'agent' ? 'Agent · 所属人：' + m.OwnerID : '用户') + ' · ' + (m.Role === 'admin' ? '管理员' : '成员') + ' · ' + (m.Active ? '已启用' : '已停用'), 'muted small')), [], [actions], slot);
+      el('p', (m.Kind === 'agent' ? (m.OwnerID ? 'Agent · 所属人：' + m.OwnerID : '公共 Agent') : '用户') + ' · ' + (m.Role === 'admin' ? '管理员' : '成员') + ' · ' + (m.Active ? '已启用' : '已停用'), 'muted small')), [], [actions], slot);
     if (m.Subject === preselect) setTimeout(() => row.scrollIntoView({ block: 'center' }));
     directoryBox.append(row);
   }
@@ -61,20 +61,20 @@ async function paintMembers(box, r, preselect = '') {
 
   // Add a member.
   const kind = el('select');
-  for (const [value, text] of [['human', '用户'], ['agent', 'Agent']]) { const o = el('option', text); o.value = value; kind.append(o) }
+  for (const [value, text] of [['human', '用户'], ['agent', '个人 Agent'], ['public', '公共 Agent']]) { const o = el('option', text); o.value = value; kind.append(o) }
   const id = el('input'); id.required = true; id.maxLength = 128; id.placeholder = '例如 zhangsan 或 assistant-1';
   const displayName = el('input'); displayName.maxLength = 64; displayName.placeholder = '可选，例如 张三；留空则显示标识';
   const initialPassword = el('input'); initialPassword.type = 'password'; initialPassword.autocomplete = 'new-password'; initialPassword.minLength = 8; initialPassword.maxLength = 128; initialPassword.placeholder = '8–128 位';
   const passwordField = field('初始密码', initialPassword);
   const owner = memberSelect(members.filter(m => m.Kind === 'human' && m.Active), '请选择所属用户');
   const ownerField = field('Agent 所属用户', searchable(owner));
-  function chooseKind() { ownerField.hidden = kind.value !== 'agent'; owner.required = kind.value === 'agent'; passwordField.hidden = kind.value !== 'human'; initialPassword.required = kind.value === 'human'; if (kind.value === 'agent') initialPassword.value = '' }
+  function chooseKind() { ownerField.hidden = kind.value !== 'agent'; owner.required = kind.value === 'agent'; passwordField.hidden = kind.value !== 'human'; initialPassword.required = kind.value === 'human'; if (kind.value !== 'human') initialPassword.value = '' }
   kind.onchange = chooseKind; chooseKind();
   const create = h('form', 'panel', el('h3', '添加用户或 Agent'), field('成员类型', kind), field('用户名 / Agent 标识', id), field('昵称', displayName), passwordField, ownerField,
     el('p', '用户创建后即可用用户名和密码登录，也可签发凭证供脚本或工具调用 API；Agent 添加后签发接入凭证。', 'muted small'), h('div', 'actions', el('button', '添加成员', 'primary')));
   create.onsubmit = handle(async () => {
     const subjectID = id.value.trim();
-    await api('/admin/identities', 'POST', { Subject: subjectID, Kind: kind.value, OwnerID: kind.value === 'agent' ? owner.value : '', Password: kind.value === 'human' ? initialPassword.value : '', Name: displayName.value });
+    await api('/admin/identities', 'POST', { Subject: subjectID, Kind: kind.value === 'public' ? 'agent' : kind.value, OwnerID: kind.value === 'agent' ? owner.value : '', Password: kind.value === 'human' ? initialPassword.value : '', Name: displayName.value });
     const human = kind.value === 'human';
     people = null; await directory();
     await reload(human ? '' : subjectID);
@@ -136,8 +136,9 @@ $('account-directory').onclick = handle(async () => {
       text.style.whiteSpace = 'pre-wrap';
       text.style.overflowWrap = 'anywhere';
       const row = h('section', 'panel', el('strong', memberLabel(m)), el('span', m.Kind === 'agent' ? ' · Agent' : ' · 用户', 'muted small'), text);
-      if (viewer.Kind === 'human' && (m.Subject === viewer.Subject || (m.Kind === 'agent' && m.OwnerID === viewer.Subject))) {
+      if (viewer.Kind === 'human' && (m.Subject === viewer.Subject || (m.Kind === 'agent' && (m.OwnerID === viewer.Subject || (!m.OwnerID && viewer.CanAdmin))))) {
         row.append(button('编辑描述', () => editDescription(m, text)));
+        if (m.Kind === 'agent' && !m.OwnerID) row.append(button('运行配置', () => editRuntime(m)));
         if (m.Kind === 'agent') row.append(button('角色 Prompt', () => editAgentPrompt(m)));
       }
       list.append(row);

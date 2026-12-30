@@ -38,6 +38,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 	reason := f.String("reason", "", "audited reason")
 	passwordStdin := f.Bool("password-stdin", false, "bootstrap and recover: read the administrator password from the first stdin line (not for an external subject)")
 	path := f.String("credential-file", "", "enroll-agent: new private credential output file")
+	public := f.Bool("public", false, "enroll-agent: create or rotate a public Agent")
 	owner := f.String("owner", "", "enroll-agent: human owner ID")
 	name := f.String("name", "", "bootstrap: optional display name")
 	ttl := f.Duration("ttl", 24*time.Hour, "enroll-agent: credential lifetime (maximum 365 days)")
@@ -48,6 +49,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, out, errout io.Wri
 		return 2
 	}
 	agent := *mode == "enroll-agent"
+	if (*public && !agent) || (agent && *public == (*owner != "")) {
+		fmt.Fprintln(errout, "enroll-agent requires exactly one of -owner or -public")
+		return 2
+	}
 	if f.NArg() != 0 || (*mode != "bootstrap" && *mode != "recover" && !agent) || *tenant == "" || *subject == "" || *operator == "" || *reason == "" {
 		fmt.Fprintln(errout, "explicit mode, tenant, subject, operator and reason required")
 		return 2

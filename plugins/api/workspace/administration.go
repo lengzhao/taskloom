@@ -119,12 +119,15 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		e = m.d.Security.SetPassword(ctx, token, key, security.PasswordInput{Tenant: p.Tenant, Subject: in.Subject, Password: in.Password})
 		return map[string]bool{"ok": e == nil}, e
 	case strings.HasSuffix(r.URL.Path, "/identities"):
-		var in struct{ Subject, Kind, OwnerID, Password, Name string }
+		var in struct {
+			Subject, Kind, Password, Name string
+			OwnerID                       *string
+		}
 		if !httpx.Decode(w, r, &in) {
 			return nil, errDecoded
 		}
 		if in.Kind == "human" {
-			if in.OwnerID != "" {
+			if in.OwnerID != nil && *in.OwnerID != "" {
 				return nil, fault.Input(fault.CodeInvalid, "OwnerID") // people have no owner
 			}
 			e = m.d.Security.CreateUser(ctx, token, key, security.UserInput{Tenant: p.Tenant, Username: in.Subject, Password: in.Password, Name: in.Name})
@@ -132,7 +135,10 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 			if in.Password != "" {
 				return nil, fault.Input(fault.CodeInvalid, "Password") // Agents sign in with credentials
 			}
-			e = m.d.Security.Create(ctx, token, key, identity.Principal{Tenant: p.Tenant, ID: in.Subject, Kind: in.Kind, OwnerID: in.OwnerID, Name: in.Name})
+			if in.OwnerID == nil {
+				return nil, fault.Input(fault.CodeRequired, "OwnerID")
+			}
+			e = m.d.Security.Create(ctx, token, key, identity.Principal{Tenant: p.Tenant, ID: in.Subject, Kind: in.Kind, OwnerID: *in.OwnerID, Name: in.Name})
 		}
 		return map[string]bool{"ok": e == nil}, e
 	case strings.HasSuffix(r.URL.Path, "/credentials/revoke"):

@@ -58,7 +58,7 @@ func TestBootstrapOnceAndRecoveryReplacePasswordWithoutFiles(t *testing.T) {
 	}
 }
 
-func TestOfflineAgentEnrollmentRequiresHumanOwner(t *testing.T) {
+func TestOfflineAgentEnrollmentRequiresOwnerOrPublic(t *testing.T) {
 	dir := t.TempDir()
 	overlay := filepath.Join(dir, "config.yaml")
 	if e := os.WriteFile(overlay, []byte(dbOverlay(dir)), 0600); e != nil {
@@ -82,10 +82,16 @@ func TestOfflineAgentEnrollmentRequiresHumanOwner(t *testing.T) {
 	}
 	args := append(append([]string{}, common...), "-mode", "enroll-agent", "-subject", "bad-agent", "-credential-file", filepath.Join(dir, "bad.json"))
 	if code := run(context.Background(), args, password(), &out, &errs); code == 0 {
-		t.Fatal("agent without a human owner enrolled")
+		t.Fatal("agent without explicit ownership enrolled")
 	}
 	if _, e := os.Stat(filepath.Join(dir, "bad.json")); !os.IsNotExist(e) {
 		t.Fatal("failed enrollment left credential file")
+	}
+	if code := run(context.Background(), append(args, "-public", "-owner", "owner"), password(), &out, &errs); code == 0 {
+		t.Fatal("ambiguous ownership accepted")
+	}
+	if code := run(context.Background(), append(args, "-public"), password(), &out, &errs); code != 0 {
+		t.Fatal(code, errs.String())
 	}
 }
 

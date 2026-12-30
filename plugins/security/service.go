@@ -157,16 +157,18 @@ func (s *Service) Create(ctx context.Context, token, key string, p identity.Prin
 		if !valid(p.ID) || p.Kind != "agent" || p.CredentialID != "" {
 			return nil, fault.Input("invalid_subject", "Subject")
 		}
-		if !valid(p.OwnerID) {
-			return nil, fault.Input(fault.CodeRequired, "OwnerID")
-		}
-		owner, err := s.d.Principals.Resolve(tx, p.Tenant, p.OwnerID)
-		if err != nil || owner.Kind != "human" {
-			return nil, authorization.ErrForbidden
-		}
-		member, err := s.d.Members.GetMember(tx, p.Tenant, owner.ID)
-		if err != nil || !member.Active {
-			return nil, authorization.ErrForbidden
+		if p.OwnerID != "" {
+			if !valid(p.OwnerID) {
+				return nil, fault.Input(fault.CodeRequired, "OwnerID")
+			}
+			owner, err := s.d.Principals.Resolve(tx, p.Tenant, p.OwnerID)
+			if err != nil || owner.Kind != "human" {
+				return nil, authorization.ErrForbidden
+			}
+			member, err := s.d.Members.GetMember(tx, p.Tenant, owner.ID)
+			if err != nil || !member.Active {
+				return nil, authorization.ErrForbidden
+			}
 		}
 		if e := s.createPrincipal(tx, p); e != nil {
 			return nil, e
@@ -312,17 +314,19 @@ type AgentEnrollment struct {
 }
 
 func (s *Service) EnrollAgent(ctx context.Context, in AgentEnrollment) (capsecurity.Issued, error) {
-	if !valid(in.Tenant) || !valid(in.Subject) || !valid(in.Owner) || !valid(in.Operator) || !valid(in.Reason) {
+	if !valid(in.Tenant) || !valid(in.Subject) || (in.Owner != "" && !valid(in.Owner)) || !valid(in.Operator) || !valid(in.Reason) {
 		return capsecurity.Issued{}, fault.ErrInput
 	}
 	var issued capsecurity.Issued
 	e := s.d.Transactions.Do(ctx, func(tx context.Context) error {
-		owner, e := s.d.Principals.Resolve(tx, in.Tenant, in.Owner)
-		if e != nil {
-			return e
-		}
-		if owner.Kind != "human" {
-			return authorization.ErrForbidden
+		if in.Owner != "" {
+			owner, e := s.d.Principals.Resolve(tx, in.Tenant, in.Owner)
+			if e != nil {
+				return e
+			}
+			if owner.Kind != "human" {
+				return authorization.ErrForbidden
+			}
 		}
 		p, e := s.d.Principals.Resolve(tx, in.Tenant, in.Subject)
 		if errors.Is(e, fault.ErrNotFound) {

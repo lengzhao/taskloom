@@ -16,6 +16,7 @@ import (
 	"github.com/lengzhao/taskloom/cap/delivery"
 	"github.com/lengzhao/taskloom/cap/execution"
 	"github.com/lengzhao/taskloom/cap/fault"
+	"github.com/lengzhao/taskloom/cap/identity"
 	"github.com/lengzhao/taskloom/cap/taskcommand"
 	"github.com/lengzhao/taskloom/cap/taskview"
 )
@@ -335,5 +336,56 @@ func TestHandlerDelegatesToOwnAgentForAnotherOwner(t *testing.T) {
 	after, err := f.query.Read(f.ctx, f.owner, id, taskview.TimelineFilter{})
 	if err != nil || after.Task.Owner != d.Task.Owner || after.Position.Acceptance != d.Position.Acceptance || !after.CanReview || after.Assignee != agent {
 		t.Fatal("original owner must review agent result", err)
+	}
+}
+
+func TestPublicAgentHandover(t *testing.T) {
+	f := setup(t, nil)
+	worker := f.human(t, "worker")
+	if err := f.security.Create(f.ctx, f.owner, "create-public", identity.Principal{Tenant: "t", ID: "shared", Kind: "agent"}); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := f.security.IssueOwnAgent(f.ctx, f.owner, "issue-public", "shared", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := f.create(t).Task.ID
+	if _, err = f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: id, Subject: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.ex.Assign(f.ctx, worker, "delegate", execution.Assignment{TaskID: id, Subject: "shared", Delegate: true}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := f.query.List(f.ctx, issued.Secret, taskview.ListFilter{Mine: true})
+	if err != nil || len(rows) != 1 || rows[0].Task.ID != id || !rows[0].NeedsClaim || !rows[0].ForMe || rows[0].DelegatedBy != "" {
+		t.Fatal(rows, err)
+	}
+	if _, err = f.ex.Open(f.ctx, issued.Secret, "open", execution.Open{TaskID: id}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHandlerDelegatesToAnotherMembersAgent(t *testing.T) {
+	f := setup(t, nil)
+	worker := f.human(t, "worker")
+	peer := f.human(t, "peer")
+	agent, err := f.security.CreateOwnAgent(f.ctx, peer, "new-peer-agent", "peer", "helper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := f.security.IssueOwnAgent(f.ctx, peer, "issue-peer", agent, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := f.create(t).Task.ID
+	if _, err = f.ex.Assign(f.ctx, f.owner, "assign", execution.Assignment{TaskID: id, Subject: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.ex.Assign(f.ctx, worker, "delegate", execution.Assignment{TaskID: id, Subject: agent, Delegate: true, Message: "请协助"}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := f.query.Read(f.ctx, issued.Secret, id, taskview.TimelineFilter{})
+	if err != nil || v.Assignee != agent || v.ForMe {
+		t.Fatal("expected assignment without trusted wake", err, v.Assignee, v.ForMe)
 	}
 }

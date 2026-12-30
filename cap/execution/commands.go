@@ -10,7 +10,7 @@ import (
 type Assignment struct {
 	TaskID, Subject string
 	Message         string `json:",omitempty"` // optional handover comment from the current human handler
-	Delegate        bool   `json:",omitempty"` // require the handler’s own Agent
+	Delegate        bool   `json:",omitempty"` // require an active Agent in this tenant
 	RequireAssigned bool   `json:",omitempty"`
 }
 

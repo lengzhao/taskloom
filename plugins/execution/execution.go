@@ -176,7 +176,7 @@ func (m *ExecutionModule) assign(tx context.Context, t task.Task, pos flow.Posit
 		if pos.State != flow.StepExecuting {
 			return execution.Execution{}, fault.Conflict(fault.CodeVersionChanged)
 		}
-		if who.Kind != "agent" || who.OwnerID != assigner {
+		if who.Kind != "agent" {
 			return execution.Execution{}, az.ErrForbidden
 		}
 	}

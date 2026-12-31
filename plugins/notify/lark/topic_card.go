@@ -94,14 +94,10 @@ func topicTemplate(status string) string {
 	return "blue"
 }
 
-// renderTopicRoot renders the topic's first message. Goal, Latest and names
-// come from people or Agents, so they go in plain-text elements; the meta
-// line turns markdown only to @ the owner or assignee, with every name in it
-// escaped.
 func renderTopicRoot(in topicInput) []byte {
 	var els []any
 	if g := truncate(in.Goal, maxGoalRunes); g != "" {
-		els = append(els, obj{"tag": "div", "text": text(g)})
+		els = append(els, bodyCard("", g))
 	}
 	els = append(els, topicMeta(in))
 	if l := truncate(in.Latest, maxLatestRunes); l != "" {
@@ -198,14 +194,15 @@ func replyLine(c commit.Commit, author string) (line string, truncated bool) {
 	return author + "：" + kind, false
 }
 
-// replyText renders a timeline commit as a post message. The body is always a
-// plain "text" node, so links and <at> in it stay literal. A body over
-// maxReplyRunes is cut and followed by a link to the full text. Attachments
-// follow on their own lines: the file names (files, in the commit's order) as
-// text, each http(s) link as a link titled by its title or URL.
 func replyText(c commit.Commit, author, link string, files []string, details ...obj) (msgType string, content []byte) {
 	line, truncated := replyLine(c, author)
 	para := []obj{{"tag": "text", "text": line}}
+	if _, ok := replyLabels[c.Kind]; ok {
+		empty := c
+		empty.Body = ""
+		prefix, _ := replyLine(empty, author)
+		para = bodyPost(prefix, strings.TrimPrefix(line, prefix))
+	}
 	if truncated {
 		para = append(para, obj{"tag": "a", "text": "查看全文", "href": link})
 	}

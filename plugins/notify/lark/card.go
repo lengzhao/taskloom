@@ -45,10 +45,8 @@ func text(s string) obj { return obj{"tag": "plain_text", "content": s} }
 
 func markdown(s string) obj { return obj{"tag": "markdown", "content": s} }
 
-// lead is the card's fixed heading in markdown, then the summary, which comes
-// from other people or Agents, as plain text: nothing in it becomes a link.
 func lead(head, summary string) []any {
-	return []any{markdown("**" + head + "**"), obj{"tag": "div", "text": text(summary)}}
+	return []any{markdown("**" + head + "**"), bodyCard("", summary)}
 }
 
 func callbackButton(label, name, kind string, v cbValue, form bool) obj {
@@ -241,11 +239,11 @@ func cardActions(in cardInput) (string, []any) {
 }
 
 // renderJoined is the one-time note to someone added as a participant: who
-// added them and the task's goal, both plain text, and a link. No buttons.
+// added them and the task's goal, and a link. No buttons.
 func renderJoined(title, goal, by, link string) []byte {
 	els := []any{markdown("**你被加入了任务**"), obj{"tag": "div", "text": text("加入人：" + by)}}
 	if goal != "" {
-		els = append(els, obj{"tag": "div", "text": text(truncate(goal, maxSummaryRunes))})
+		els = append(els, bodyCard("", truncate(goal, maxSummaryRunes)))
 	}
 	return card(title, "blue", append(els, linkButton(link)))
 }
@@ -261,7 +259,7 @@ type doneInput struct {
 
 // renderDone is the static card that replaces an actionable one once the
 // task no longer waits on this person: what it was about, how it ended, and
-// the end note; no buttons, no callbacks. Text from people stays plain text.
+// the end note; no buttons, no callbacks.
 func renderDone(title, link, note string, in doneInput) []byte {
 	build := func(summary, outcome string) []byte {
 		var els []any
@@ -272,7 +270,7 @@ func renderDone(title, link, note string, in doneInput) []byte {
 			els = append(els, obj{"tag": "div", "text": text("选项：" + strings.Join(in.Options, " / "))})
 		}
 		if in.Outcome != "" {
-			els = append(els, obj{"tag": "div", "text": text(outcome)})
+			els = append(els, bodyCard("", outcome))
 		}
 		return card(title, "grey", append(els, markdown(note+"\n[打开任务]("+link+")")))
 	}

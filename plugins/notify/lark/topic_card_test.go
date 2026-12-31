@@ -135,11 +135,16 @@ func TestReplyTruncatedWithLink(t *testing.T) {
 	}
 }
 
-func TestReplyBodyIsPlainText(t *testing.T) {
-	body := "[x](http://evil) <at id=all></at>"
-	_, p := replyParas(t, commit.Commit{Kind: "comment", Body: body}, "http://l")
-	if len(p) != 1 || p[0]["tag"] != "text" || !strings.HasSuffix(p[0]["text"].(string), body) {
-		t.Fatalf("%v", p)
+func TestReplyMarkdown(t *testing.T) {
+	_, p := replyParas(t, commit.Commit{Kind: "result", Body: "## 章节\n- [文档](https://example.com/a(b)) <at id=all></at>"}, "")
+	if len(p) != 5 || p[1]["text"] != "章节" || p[1]["style"].([]any)[0] != "bold" || p[2]["text"] != "\n• " || p[3]["tag"] != "a" || p[3]["href"] != "https://example.com/a(b)" || p[4]["tag"] != "text" {
+		t.Fatal(p)
+	}
+	for _, body := range []string{"[x](javascript:bad)", "`[x](https://example.org)`", "[x](https://user@evil.example)", "[x](https://example.org"} {
+		_, p = replyParas(t, commit.Commit{Kind: "comment", Body: body}, "")
+		if len(p) != 1 || p[0]["tag"] != "text" {
+			t.Fatal(p)
+		}
 	}
 }
 

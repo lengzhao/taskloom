@@ -174,12 +174,12 @@ func (n *Notifier) directTask(ctx context.Context, v taskview.View, action strin
 		}
 		rows = append(rows, obj{"tag": "div", "text": text(msg)})
 	}
-	rows = append(rows, obj{"tag": "div", "text": text("目标：" + truncate(v.Task.Goal, 500))})
+	rows = append(rows, bodyCard("目标：", truncate(v.Task.Goal, 500)))
 	if v.Task.Criteria != "" {
-		rows = append(rows, obj{"tag": "div", "text": text("验收标准：" + truncate(v.Task.Criteria, 300))})
+		rows = append(rows, bodyCard("验收标准：", truncate(v.Task.Criteria, 300)))
 	}
 	if v.ResultCommit != nil {
-		rows = append(rows, obj{"tag": "div", "text": text("交付：" + truncate(v.ResultCommit.Body, 500))})
+		rows = append(rows, bodyCard("交付：", truncate(v.ResultCommit.Body, 500)))
 	}
 	return card("["+status+"] "+v.Task.Title, topicTemplate(status), append(rows, buttonRow(buttons...)))
 }

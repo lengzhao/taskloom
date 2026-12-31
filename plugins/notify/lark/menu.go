@@ -136,7 +136,7 @@ func (n *Notifier) menuForm(ctx context.Context, v taskview.View, m chat.MenuRef
 				if body != in.Summary {
 					actions = append(actions, linkButton(in.Link))
 				}
-				return card("回答 · "+v.Task.Title, "blue", append([]any{obj{"tag": "div", "text": text(body)}}, actions...))
+				return card("回答 · "+v.Task.Title, "blue", append([]any{bodyCard("", body)}, actions...))
 			})
 		default:
 			title := "分配"

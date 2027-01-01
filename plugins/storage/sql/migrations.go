@@ -66,6 +66,7 @@ var migrations = []migration{
 	{"task/007", "current-result-review-agent-v1", []any{&currentTask{}}, nil},
 	{"membership/005", "agent-runtime-v1", []any{&runtimeRecord{}}, nil},
 	{"membership/006", "agent-runtime-host-v1", []any{&hostRecord{}}, nil},
+	{"membership/007", "lark-owner-mention-v1", []any{&mentionRecord{}}, nil},
 }
 
 func migrate(ctx context.Context, db *gorm.DB, driver string) error {

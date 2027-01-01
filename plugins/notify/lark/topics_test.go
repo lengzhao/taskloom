@@ -322,6 +322,7 @@ func (s worldFiles) ListFiles(_ context.Context, _, taskID, _ string) ([]file.Fi
 }
 
 type namedMembers struct {
+	muted bool
 	stubMembers
 	inactive map[string]bool
 	extra    []string
@@ -332,7 +333,7 @@ func (m namedMembers) ListActiveMembers(_ context.Context, _ string, q az.Member
 		return nil, nil
 	}
 	var out []az.MemberOption
-	for _, o := range []az.MemberOption{{Subject: "lark:owner", Name: "老板"}, {Subject: "lark:u1", Name: "小明"},
+	for _, o := range []az.MemberOption{{Subject: "lark:owner", Name: "老板", LarkOwnerMuted: m.muted}, {Subject: "lark:u1", Name: "小明"},
 		{Subject: "lark:u2"}, {Subject: "lark:x1", Name: "小红"}, {Subject: "agent:a1", Name: "助手", Kind: "agent"}} {
 		if !m.inactive[o.Subject] {
 			out = append(out, o)
@@ -585,6 +586,9 @@ func TestTopicRootRefreshThrottled(t *testing.T) {
 		t.Fatal(err)
 	}
 	ups := e.f.ops("update")
+	if strings.Contains(fmt.Sprint(ups[0].Body["content"]), "at id=") {
+		t.Fatal("mention on update")
+	}
 	if len(ups) != 2 || e.st.topics["t1"].Dirty || !strings.Contains(fmt.Sprint(ups[1].Body["content"]), "b 3") {
 		t.Fatalf("%d updates, topic %+v", len(ups), e.st.topics["t1"])
 	}
@@ -1430,6 +1434,7 @@ func TestTopicAgentResultRepliedOnceAlongsideReviewCard(t *testing.T) {
 	e := newTopicEnv(t)
 	e.w.addTask("t1", "p1", 1)
 	n := e.notifier(t, true, stubEvents{})
+	n.d.Members = namedMembers{muted: true}
 	mustSync(t, n)
 	root := e.st.topics["t1"].RootMessageID
 	e.w.addCommit("t1", "result", "接收到任务")
@@ -1449,7 +1454,11 @@ func TestTopicAgentResultRepliedOnceAlongsideReviewCard(t *testing.T) {
 		t.Fatalf("expected one result and one review card in original thread: %+v", replies)
 	}
 	mustContain(t, "result", fmt.Sprint(replies[0].Body["content"]), "助手（提交结果）：接收到任务", "https://example.org/result")
-	mustContain(t, "review", fmt.Sprint(replies[1].Body["content"]), "等你验收")
+	mustContain(t, "review", fmt.Sprint(replies[1].Body["content"]), "等你验收", `\u003cat id=owner\u003e`)
+	rootBody := fmt.Sprint(e.f.ops("send")[0].Body["content"])
+	if strings.Contains(rootBody, "at id=") || !strings.Contains(rootBody, "负责人：老板") {
+		t.Fatal(rootBody)
+	}
 }
 
 func TestIntakeCardTitle(t *testing.T) {

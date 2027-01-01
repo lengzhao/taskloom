@@ -55,6 +55,7 @@ func (m *Module) Routes() []httpapi.Route {
 		{"GET", "/app", "ui.app"}, {"GET", "/connect.sh", "ui.connect-script"}, {"POST", "/session", "session.login"}, {"DELETE", "/session", "session.logout"},
 		{"GET", "/me", "session.viewer"}, {"POST", "/account/password", "identity.password.change"},
 		{"POST", "/account/description", "member.describe"},
+		{"POST", "/account/lark-mention", "account.lark-mention"},
 		{"POST", "/account/runtime", "agent.runtime"}, {"POST", "/account/runtime-report", "agent.runtime.report"},
 		{"GET", "/account/prompt", "agent.prompt.read"}, {"POST", "/account/prompt", "agent.prompt"},
 		{"POST", "/account/profile", "identity.rename.self"},
@@ -173,7 +174,7 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request) {
 		result, err = m.d.Queries.Viewer(ctx, token)
 	case strings.HasSuffix(path, "/members") && r.Method == "GET":
 		result, err = m.d.Queries.Members(ctx, token)
-	case strings.HasSuffix(path, "/account/runtime"), strings.HasSuffix(path, "/account/runtime-report"), strings.HasSuffix(path, "/password"), strings.HasSuffix(path, "/account/prompt"), strings.HasSuffix(path, "/identities"), strings.HasSuffix(path, "/account/description"), strings.HasSuffix(path, "/account/profile"), strings.HasSuffix(path, "/identities/rename"), strings.HasSuffix(path, "/credentials"), strings.HasSuffix(path, "/credentials/revoke"):
+	case strings.HasSuffix(path, "/account/lark-mention"), strings.HasSuffix(path, "/account/runtime"), strings.HasSuffix(path, "/account/runtime-report"), strings.HasSuffix(path, "/password"), strings.HasSuffix(path, "/account/prompt"), strings.HasSuffix(path, "/identities"), strings.HasSuffix(path, "/account/description"), strings.HasSuffix(path, "/account/profile"), strings.HasSuffix(path, "/identities/rename"), strings.HasSuffix(path, "/credentials"), strings.HasSuffix(path, "/credentials/revoke"):
 		result, err = m.administration(w, r, token)
 		if err == errDecoded {
 			return

@@ -82,9 +82,9 @@ func TestTopicRootTitleAndMention(t *testing.T) {
 }
 
 func TestTopicRootMetaMentions(t *testing.T) {
-	in := topicInput{Title: "x", Status: "s", Link: "http://x", Owner: "[a](http://e)", Assignee: "Rock", AssigneeAt: "ou_2", Parent: "*p*"}
+	in := topicInput{Title: "x", Status: "s", Link: "http://x", Assignee: "[a](http://e)", Owner: "Rock", OwnerAt: "ou_2", Parent: "*p*"}
 	_, _, body := rootJSON(t, in)
-	want := "负责人：&#91;a&#93;&#40;http&#58;//e&#41;　处理人：<at id=ou_2></at>　父任务：&#42;p&#42;"
+	want := "负责人：<at id=ou_2></at>　处理人：&#91;a&#93;&#40;http&#58;//e&#41;　父任务：&#42;p&#42;"
 	if !strings.Contains(body, `{"content":"`+want+`","tag":"markdown"}`) {
 		t.Fatalf("meta: %s", body)
 	}

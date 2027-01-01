@@ -23,7 +23,7 @@ type topicInput struct {
 	Goal                    string // cut to maxGoalRunes
 	Latest                  string // newest activity, the first line of its reply text, cut to maxLatestRunes
 	LatestAt                time.Time
-	OwnerAt, AssigneeAt     string // Feishu IDs (idType) shown as @ in place of the names; "" shows the name
+	OwnerAt                 string // Only set when creating a topic for an opted-in owner.
 	Hint                    string // how to reply into the task (replyHint); "" when replies are off
 }
 
@@ -119,26 +119,24 @@ func renderTopicRoot(in topicInput) []byte {
 	return card("["+in.Status+"] "+in.Title, topicTemplate(in.Status), els)
 }
 
-// topicMeta is the line of owner, assignee and parent. A person with a Feishu
-// ID is an @ (the root card's @ also subscribes them to the topic); everyone
-// else is their name. Without any @ it is a plain-text element.
+// Only the owner can be mentioned. Treat every other label as literal text.
 func topicMeta(in topicInput) obj {
-	md := in.OwnerAt != "" || in.AssigneeAt != ""
-	who := func(name, id string) string {
-		switch {
-		case id != "":
-			return "<at id=" + id + "></at>"
-		case md:
-			return escapeMarkdown(name)
+	md := in.OwnerAt != ""
+	literal := func(s string) string {
+		if md {
+			return escapeMarkdown(s)
 		}
-		return name
+		return s
 	}
-	meta := "负责人：" + who(in.Owner, in.OwnerAt)
+	meta := "负责人：" + in.Owner
+	if md {
+		meta = "负责人：<at id=" + in.OwnerAt + "></at>"
+	}
 	if in.Assignee != "" {
-		meta += "　处理人：" + who(in.Assignee, in.AssigneeAt)
+		meta += "　处理人：" + literal(in.Assignee)
 	}
 	if in.Parent != "" {
-		meta += "　父任务：" + who(in.Parent, "")
+		meta += "　父任务：" + literal(in.Parent)
 	}
 	if md {
 		return markdown(meta)

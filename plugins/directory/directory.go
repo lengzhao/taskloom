@@ -118,6 +118,7 @@ func (m *Module) Viewer(ctx context.Context, token string) (api.Viewer, error) {
 			return az.ErrForbidden
 		}
 		out = api.Viewer{Tenant: p.Tenant, Subject: p.ID, Name: self[0].Name, Kind: p.Kind, CanAdmin: m.d.Authorization.Check(tx, p, "member.set", p.Tenant) == nil}
+		out.LarkOwnerMention, out.LarkMentionVersion = !self[0].LarkOwnerMuted, self[0].LarkMentionVersion
 		if p.Kind == "agent" {
 			role, err := m.d.Members.AgentPrompt(tx, p.Tenant, p.ID)
 			if err != nil {

@@ -65,6 +65,11 @@ func (s *Service) Check(ctx context.Context, p identity.Principal, op, resource 
 			return nil
 		}
 		return az.ErrForbidden
+	case "account.lark-mention":
+		if p.Kind == "human" && resource == p.ID {
+			return nil
+		}
+		return az.ErrForbidden
 	case "agent.runtime.report":
 		if p.Kind == "agent" && resource == p.ID {
 			return nil

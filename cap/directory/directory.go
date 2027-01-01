@@ -10,6 +10,8 @@ import (
 )
 
 type Viewer struct {
+	LarkOwnerMention   bool
+	LarkMentionVersion int64
 	*authorization.AgentPrompt
 	Tenant, Subject, Name, Kind string
 	CanAdmin                    bool

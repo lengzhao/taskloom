@@ -23,6 +23,7 @@ type MemberReader interface {
 	GetMember(ctx context.Context, tenant, subject string) (Member, error)
 }
 type MemberStore interface {
+	UpdateLarkOwnerMention(ctx context.Context, tenant, subject string, enabled bool, version int64) (bool, error)
 	UpdateRuntime(context.Context, string, string, RuntimeChoice, int64) (bool, error)
 	ReportRuntime(context.Context, string, string, RuntimeObservation, int64) (bool, error)
 	MemberReader
@@ -96,6 +97,8 @@ func InTenant(a Authorizer, op string) func(context.Context, identity.Principal)
 
 // MemberOption is public directory metadata, never credentials or runtime identity.
 type MemberOption struct {
+	LarkOwnerMuted               bool  `json:"-"`
+	LarkMentionVersion           int64 `json:"-"`
 	Subject, Name, Kind, OwnerID string
 	DescriptionVersion           int64
 	Description                  string `json:",omitempty"`

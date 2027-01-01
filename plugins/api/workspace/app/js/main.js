@@ -82,7 +82,7 @@ $('desktop-notify').onclick = handle(async () => {
   notice(r === 'granted' ? '已开启桌面通知：页面打开期间，有任务新开始等你时会弹出提醒。' : '浏览器未允许桌面通知。', { ok: r === 'granted' });
 });
 
-function showViewer() { $('nav-members').hidden = $('nav-settings').hidden = !viewer.CanAdmin; const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject; $('account').textContent = [...(viewer.Name || viewer.Subject)][0].toUpperCase() }
+function showViewer() { showLarkMention(); $('nav-members').hidden = $('nav-settings').hidden = !viewer.CanAdmin; const n = $('viewer-name'); n.textContent = viewer.Name || viewer.Subject; n.title = viewer.Subject; $('account').textContent = [...(viewer.Name || viewer.Subject)][0].toUpperCase() }
 async function renameSelf() {
   const name = await promptDialog({ title: '改名', label: '昵称（最多 64 个字符，留空则显示 ID）', value: viewer.Name || '', maxlength: 64 });
   if (name === null) return;
@@ -91,6 +91,22 @@ async function renameSelf() {
 }
 
 // ---------- Wiring ----------
+function showLarkMention() {
+  const button = $('lark-mention');
+  button.hidden = viewer.Kind !== 'human';
+  button.setAttribute('aria-checked', String(viewer.LarkOwnerMention));
+  button.textContent = 'Lark 新建卡片时，作为负责人 @我：' + (viewer.LarkOwnerMention ? '开' : '关');
+}
+$('lark-mention').onclick = handle(async () => {
+  const enabled = !viewer.LarkOwnerMention;
+  try {
+    await api('/account/lark-mention', 'POST', { LarkOwnerMention: enabled, LarkMentionVersion: viewer.LarkMentionVersion });
+  } finally {
+    viewer = await api('/me');
+    showLarkMention();
+  }
+  notice('已' + (enabled ? '开启' : '关闭') + '负责人建卡提醒。提问和验收仍会提醒你。', { ok: true });
+});
 $('account-name').onclick = handle(renameSelf);
 $('logout').onclick = handle(async () => {
   await api('/session', 'DELETE');

@@ -138,7 +138,7 @@ func (s *Store) ListActiveMembers(ctx context.Context, tenant string, q az.Membe
 		kinds = []string{q.Kind}
 	}
 	e := s.use(ctx, false, func(db *gorm.DB) error {
-		db = db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.description, m.description_version").
+		db = db.Table("member_rows AS m").Select("m.subject, p.name, p.kind, p.owner_id, m.description, m.description_version, m.lark_owner_muted, m.lark_mention_version").
 			Joins("JOIN principal_rows AS p ON p.tenant = m.tenant AND p.subject = m.subject").
 			Where("m.tenant = ? AND m.active = ? AND m.role IN ? AND p.kind IN ?", tenant, true, []string{"member", "admin"}, kinds)
 		if q.Subject != "" {
@@ -268,4 +268,21 @@ func (s *Store) runtimeWrite(ctx context.Context, tenant, subject string, versio
 		return r.Error
 	})
 	return ok, err
+}
+
+type mentionRecord struct {
+	Key                string `gorm:"primaryKey;size:64;column:row_key"`
+	LarkOwnerMuted     bool   `gorm:"not null;default:false"`
+	LarkMentionVersion int64  `gorm:"not null;default:0"`
+}
+
+func (mentionRecord) TableName() string { return "member_rows" }
+func (s *Store) UpdateLarkOwnerMention(ctx context.Context, tenant, subject string, enabled bool, version int64) (bool, error) {
+	var updated bool
+	err := s.use(ctx, true, func(db *gorm.DB) error {
+		r := db.Model(&mentionRecord{}).Where("row_key = ? AND active = ? AND lark_mention_version = ?", key(tenant, subject), true, version).Updates(map[string]any{"lark_owner_muted": !enabled, "lark_mention_version": gorm.Expr("lark_mention_version + 1")})
+		updated = r.RowsAffected == 1
+		return r.Error
+	})
+	return updated, err
 }

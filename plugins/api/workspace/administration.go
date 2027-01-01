@@ -24,6 +24,20 @@ func (m *Module) administration(w http.ResponseWriter, r *http.Request, token st
 		return nil, e
 	}
 	key := r.Header.Get("Idempotency-Key")
+	if strings.HasSuffix(r.URL.Path, "/account/lark-mention") {
+		var in struct {
+			LarkOwnerMention   *bool
+			LarkMentionVersion *int64
+		}
+		if !httpx.Decode(w, r, &in) {
+			return nil, errDecoded
+		}
+		if in.LarkOwnerMention == nil || in.LarkMentionVersion == nil {
+			return nil, fault.Input(fault.CodeInvalid, "LarkOwnerMention")
+		}
+		e = m.d.Security.SetLarkOwnerMention(ctx, token, key, p.ID, *in.LarkOwnerMention, *in.LarkMentionVersion)
+		return map[string]bool{"ok": e == nil}, e
+	}
 	if strings.HasSuffix(r.URL.Path, "/account/runtime") {
 		var in struct {
 			Subject string

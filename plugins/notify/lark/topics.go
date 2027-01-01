@@ -113,7 +113,11 @@ func (n *Notifier) openTopic(ctx context.Context, projectID string, isNew bool, 
 	} else if from, err = n.d.Commits.Last(ctx, n.c.Tenant, view.Task.ID); err != nil && !errors.Is(err, fault.ErrNotFound) {
 		return err
 	}
-	root, err := n.api.sendToChat(ctx, chat.ChatID, "interactive", renderTopicRoot(n.rootInput(ctx, view)))
+	in := n.rootInput(ctx, view)
+	if owner := view.Task.Owner; n.isLark(owner) && !n.ownerMuted[owner] {
+		in.OwnerAt = n.feishuID(owner)
+	}
+	root, err := n.api.sendToChat(ctx, chat.ChatID, "interactive", renderTopicRoot(in))
 	if err != nil {
 		n.warn("topic root send failed; retried on the next change", view.Task.ID, err)
 		return ctx.Err()
@@ -385,11 +389,7 @@ func (n *Notifier) rootInput(ctx context.Context, v taskview.View) topicInput {
 		in.Latest, _, _ = strings.Cut(line, "\n")
 		in.LatestAt = c.CreatedAt
 	}
-	if n.isLark(v.Task.Owner) {
-		in.OwnerAt = n.feishuID(v.Task.Owner)
-	}
 	if v.Assignee != "" && n.isLark(v.Assignee) {
-		in.AssigneeAt = n.feishuID(v.Assignee)
 		if v.Position.Status == flow.PhaseActive && v.NextActor == taskview.ActorAssignee && !n.agents[v.Assignee] {
 			in.Agents = n.agentsOf(ctx, v.Assignee)
 		}
@@ -407,7 +407,9 @@ func (n *Notifier) loadNames(ctx context.Context) error {
 		return err
 	}
 	n.names, n.active, n.agents = map[string]string{}, map[string]bool{}, map[string]bool{}
+	n.ownerMuted = map[string]bool{}
 	for _, m := range members {
+		n.ownerMuted[m.Subject] = m.LarkOwnerMuted
 		n.active[m.Subject] = true
 		n.agents[m.Subject] = m.Kind == "agent"
 		if m.Name != "" {

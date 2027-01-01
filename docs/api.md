@@ -244,6 +244,10 @@ AgentKit 的 `platform/taskloom` 读取本节与 `/me`、`/tasks?mine=true`、`/
 
 Taskloom 根据当前下一处理人生成变化动作和待办 ForMe。有所属人的 Agent 还要求所属人为有效人类成员，并符合以下一项：任务由所属人、自己或同属有效 Agent 负责，所属人直接分派给自己，或项目归所属人负责。其他来源不自动启动。通过上述鉴权后，任务等待子任务或处于显式等待期间，当前处理 Agent 的人类所属人追加留言或回答也会触发一次 ready，方便 Agent 回复和协调。该动作不改变 ForMe、子任务提交限制或显式依赖等待。读取不产生执行资格。AgentKit 按序消费 ready、update、stop，恢复时读取待办。AgentDock 的 server 模式仅隔离账号和路由会话。
 
+### Lark 负责人提醒
+
+GET `/me` 返回本人的 `LarkOwnerMention`（默认 true）和 `LarkMentionVersion`（初始 0）。有效人类成员可带 Idempotency-Key 向 `/account/lark-mention` POST 这两个必填字段，仅改本人在当前租户的设置。成功后版本加一，旧版本冲突时重新读取。存储升级使用 membership/007。范围见[飞书通知](configuration.md#飞书通知)。
+
 ### Agent 运行偏好
 
 以下路径相对 API 根。POST 使用既有身份与 Idempotency-Key。运行偏好独立于角色 Prompt 版本。

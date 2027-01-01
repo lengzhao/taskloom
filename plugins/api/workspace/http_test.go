@@ -359,6 +359,15 @@ func TestProfileAndAdminRenameRoutes(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	mention := map[string]any{"LarkOwnerMention": false, "LarkMentionVersion": 0}
+	must(request(user.Secret, "POST", "/account/lark-mention", "mute", mention), 200)
+	meMention := request(user.Secret, "GET", "/me", "", nil)
+	must(meMention, 200)
+	if !bytes.Contains(meMention.Body.Bytes(), []byte(`"LarkOwnerMention":false`)) || !bytes.Contains(meMention.Body.Bytes(), []byte(`"LarkMentionVersion":1`)) {
+		t.Fatal(meMention.Body.String())
+	}
+	mention["Subject"] = "admin"
+	must(request(user.Secret, "POST", "/account/lark-mention", "override", mention), 400)
 	must(request(user.Secret, "POST", "/account/profile", "self", map[string]any{"Name": "小明"}), 200)
 	desc := map[string]any{"Subject": "user", "Description": "开发", "DescriptionVersion": 0}
 	must(request(user.Secret, "POST", "/account/description", "describe", desc), 200)

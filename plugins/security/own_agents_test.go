@@ -378,3 +378,32 @@ func TestRuntimeChoiceOwnerVersionAndAgentReport(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLarkOwnerMentionSelfOnly(t *testing.T) {
+	v := newEnv(t)
+	owner, other := owners(t, v)
+	ctx := t.Context()
+	set := func(token, key string, enabled bool, version int64) error {
+		return v.Security.SetLarkOwnerMention(ctx, token, key, "zs", enabled, version)
+	}
+	check := func(muted bool, version int64) {
+		rows, err := v.Store.ListActiveMembers(ctx, "t", az.MemberQuery{Subject: "zs"})
+		if err != nil || len(rows) != 1 || rows[0].LarkOwnerMuted != muted || rows[0].LarkMentionVersion != version {
+			t.Fatalf("%+v %v", rows, err)
+		}
+	}
+	check(false, 0)
+	for range 2 {
+		if err := set(owner, "off", false, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if set(other, "wrong", true, 1) == nil || set(owner, "stale", true, 0) == nil {
+		t.Fatal("unauthorized or stale write")
+	}
+	check(true, 1)
+	if err := set(owner, "on", true, 1); err != nil {
+		t.Fatal(err)
+	}
+	check(false, 2)
+}

@@ -139,6 +139,7 @@ type Notifier struct {
 	// are the backoff wait (replies, long connection restarts) and the clock,
 	// replaced in tests.
 	names          map[string]string
+	ownerMuted     map[string]bool
 	active, agents map[string]bool
 	// topicsStart is the recorded sequence topics started from (nil until
 	// the first Sync with topics on reads it).

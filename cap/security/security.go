@@ -19,6 +19,7 @@ type AgentProfile struct {
 // Administration exposes ordinary authenticated administration, never bootstrap/recovery.
 type Administration interface {
 	CreateOwnAgentProfile(context.Context, string, string, string, AgentProfile) (string, error)
+	SetLarkOwnerMention(ctx context.Context, token, key, subject string, enabled bool, version int64) error
 	SetRuntime(context.Context, string, string, string, authorization.RuntimeChoice, int64) error
 	ReportRuntime(context.Context, string, string, string, string, int64) error
 	CreateUser(ctx context.Context, credential, key string, value UserInput) error
